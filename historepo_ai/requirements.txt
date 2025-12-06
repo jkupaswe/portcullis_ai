@@ -1,0 +1,23 @@
+# Core MCP Dependencies
+mcp>=1.0.0
+
+# Git Access
+gitpython>=3.1.40
+
+# LLM Orchestration
+httpx>=0.25.0
+
+# Graph Analysis (Temporal Coupling)
+networkx>=3.0
+
+# Data Validation
+pydantic>=2.0.0
+
+# Async Support
+anyio>=4.0.0
+
+# Environment
+python-dotenv>=1.0.0
+
+# GitHub API (Optional)
+PyGithub>=2.1.0
