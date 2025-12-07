@@ -4,6 +4,12 @@ Creates and maintains evolutionary summaries of code files.
 
 Enhanced to analyze actual code diffs, not just commit messages.
 Builds a layered understanding: Snapshot A → Changes → Snapshot B
+
+INCREMENTAL UPDATE SUPPORT:
+- Tracks last processed commit per file
+- Only analyzes new commits since last update
+- Merges new epochs with existing legend
+- Regenerates narrative only when new epochs are added
 """
 import os
 import sys
@@ -19,6 +25,8 @@ from dataclasses import dataclass, field
 from services.git_service import GitService
 from services.llm_service import LLMService
 from storage.base_store import BaseStore
+from services.extractors import get_extractor_for_file, ExtractorFactory
+from services.extractors.base_extractor import SymbolType
 
 
 @dataclass
@@ -71,10 +79,16 @@ class LivingLegend:
     key_functions: List[str] = field(default_factory=list)
     evolution_arc: str = ""
     complexity_trend: str = ""
+    # NEW: Track incremental update state
+    last_processed_commit: str = ""
+    version: int = 1  # Schema version for future migrations
 
 
 class LegendService:
     """Creates and maintains Living Legends - narrative histories of code files."""
+    
+    # Schema version - increment when changing legend format
+    LEGEND_VERSION = 2
     
     def __init__(
         self,
@@ -92,14 +106,45 @@ class LegendService:
     # ==================== PUBLIC API ====================
     
     async def get_or_create_legend(self, file_path: str) -> LivingLegend:
-        """Get existing legend or create a new one for a file."""
-        # Check for cached legend
+        """
+        Get existing legend or create/update one for a file.
+        
+        Uses incremental updates when possible:
+        1. If no cached legend exists → full generation
+        2. If cached legend exists and is current → return cached
+        3. If cached legend exists but has new commits → incremental update
+        """
         cached = await self.store.get_legend(self.repo_id, file_path)
         
-        if cached and self._is_legend_fresh(cached):
-            return self._deserialize_legend(cached)
+        if cached:
+            # Check if we can use incremental update
+            cached_legend = self._deserialize_legend(cached)
+            
+            # Check schema version
+            if cached_legend.version < self.LEGEND_VERSION:
+                print(f"[LegendService] Schema upgrade needed (v{cached_legend.version} → v{self.LEGEND_VERSION}), regenerating...", file=sys.stderr)
+                return await self._create_legend(file_path)
+            
+            # Check for new commits
+            new_commits = self._get_new_commits(file_path, cached_legend.last_processed_commit)
+            
+            if not new_commits:
+                # Legend is current, check freshness for time-based invalidation
+                if self._is_legend_fresh(cached):
+                    print(f"[LegendService] Using cached legend for {file_path} (no new commits)", file=sys.stderr)
+                    return cached_legend
+                else:
+                    # Time-based refresh (update metadata only)
+                    cached_legend.last_updated = datetime.utcnow()
+                    await self.store.save_legend(self.repo_id, file_path, self._serialize_legend(cached_legend))
+                    return cached_legend
+            
+            # Incremental update
+            print(f"[LegendService] Incremental update for {file_path}: {len(new_commits)} new commits", file=sys.stderr)
+            return await self._incremental_update(file_path, cached_legend, new_commits)
         
-        # Create new legend
+        # No cached legend - full generation
+        print(f"[LegendService] Creating new legend for {file_path}", file=sys.stderr)
         return await self._create_legend(file_path)
     
     async def get_quick_summary(self, file_path: str) -> str:
@@ -118,6 +163,137 @@ class LegendService:
             f"last modified by {last_commit.author.name}"
         )
     
+    async def invalidate_legend(self, file_path: str) -> bool:
+        """
+        Force invalidation of a cached legend.
+        Useful when user wants to regenerate from scratch.
+        """
+        try:
+            # Save an empty/invalid legend to force regeneration
+            await self.store.save_legend(self.repo_id, file_path, {"_invalidated": True})
+            print(f"[LegendService] Invalidated legend for {file_path}", file=sys.stderr)
+            return True
+        except Exception as e:
+            print(f"[LegendService] Failed to invalidate legend: {e}", file=sys.stderr)
+            return False
+    
+    # ==================== INCREMENTAL UPDATE ====================
+    
+    def _get_new_commits(self, file_path: str, last_processed_commit: str) -> List:
+        """
+        Get commits for a file that are newer than the last processed commit.
+        
+        Args:
+            file_path: The file to check
+            last_processed_commit: The hash of the last processed commit
+            
+        Returns:
+            List of new commits (oldest first for processing)
+        """
+        if not last_processed_commit:
+            return []
+        
+        try:
+            # Get all commits for this file
+            all_commits = self.git_service.get_file_commits(file_path, limit=100)
+            
+            if not all_commits:
+                return []
+            
+            # Find the index of the last processed commit
+            last_processed_idx = None
+            for idx, commit in enumerate(all_commits):
+                if commit.hexsha.startswith(last_processed_commit) or last_processed_commit.startswith(commit.hexsha[:8]):
+                    last_processed_idx = idx
+                    break
+            
+            if last_processed_idx is None:
+                # Last processed commit not found - might be rebased or ancient history
+                # Return empty to trigger full regeneration check
+                print(f"[LegendService] Last processed commit {last_processed_commit} not found in recent history", file=sys.stderr)
+                return []
+            
+            if last_processed_idx == 0:
+                # No new commits
+                return []
+            
+            # Return new commits (they come in reverse chronological order, so slice and reverse)
+            new_commits = all_commits[:last_processed_idx]
+            return list(reversed(new_commits))  # Oldest first for epoch building
+            
+        except Exception as e:
+            print(f"[LegendService] Error getting new commits: {e}", file=sys.stderr)
+            return []
+    
+    async def _incremental_update(self, file_path: str, existing_legend: LivingLegend, new_commits: List) -> LivingLegend:
+        """
+        Incrementally update a legend with new commits.
+        
+        Strategy:
+        1. Group new commits into epochs
+        2. Analyze each new epoch
+        3. Append new epochs to existing legend
+        4. Regenerate narrative with all epochs
+        5. Update metadata and save
+        """
+        print(f"[LegendService] Processing {len(new_commits)} new commits for {file_path}", file=sys.stderr)
+        
+        # Determine epoch numbering - continue from last epoch
+        existing_epoch_count = len(existing_legend.epochs)
+        
+        # Group new commits into epochs
+        new_epochs = []
+        for i in range(0, len(new_commits), self.epoch_size):
+            epoch_commits = new_commits[i:i + self.epoch_size]
+            epoch_id = f"epoch_{existing_epoch_count + (i // self.epoch_size)}"
+            
+            epoch_summary = await self._analyze_epoch_with_diffs(
+                file_path,
+                epoch_commits,
+                epoch_id
+            )
+            new_epochs.append(epoch_summary)
+        
+        if not new_epochs:
+            # No new epochs to add (shouldn't happen, but handle gracefully)
+            existing_legend.last_updated = datetime.utcnow()
+            await self.store.save_legend(self.repo_id, file_path, self._serialize_legend(existing_legend))
+            return existing_legend
+        
+        # Merge epochs
+        all_epochs = existing_legend.epochs + new_epochs
+        
+        # Regenerate narrative with all epochs
+        narrative = await self._generate_narrative(file_path, all_epochs)
+        
+        # Update state analysis
+        key_functions = self._extract_current_functions(file_path)
+        evolution_arc = self._determine_evolution_arc(all_epochs)
+        complexity_trend = self._determine_complexity_trend(all_epochs)
+        
+        # Get the latest commit hash for tracking
+        latest_commit = new_commits[-1].hexsha[:8] if new_commits else existing_legend.last_processed_commit
+        
+        # Build updated legend
+        updated_legend = LivingLegend(
+            file_path=file_path,
+            narrative=narrative,
+            epochs=all_epochs,
+            last_updated=datetime.utcnow(),
+            total_commits=existing_legend.total_commits + len(new_commits),
+            key_functions=key_functions,
+            evolution_arc=evolution_arc,
+            complexity_trend=complexity_trend,
+            last_processed_commit=latest_commit,
+            version=self.LEGEND_VERSION
+        )
+        
+        # Cache the updated legend
+        await self.store.save_legend(self.repo_id, file_path, self._serialize_legend(updated_legend))
+        
+        print(f"[LegendService] Incremental update complete: added {len(new_epochs)} epochs", file=sys.stderr)
+        return updated_legend
+    
     # ==================== LEGEND CREATION ====================
     
     async def _create_legend(self, file_path: str) -> LivingLegend:
@@ -133,8 +309,13 @@ class LegendService:
                 narrative="No commit history found for this file.",
                 epochs=[],
                 last_updated=datetime.utcnow(),
-                total_commits=0
+                total_commits=0,
+                last_processed_commit="",
+                version=self.LEGEND_VERSION
             )
+        
+        # Track the latest commit for incremental updates
+        latest_commit = commits[0].hexsha[:8]
         
         # Reverse to chronological order (oldest first)
         commits = list(reversed(commits))
@@ -168,7 +349,9 @@ class LegendService:
             total_commits=len(commits),
             key_functions=key_functions,
             evolution_arc=evolution_arc,
-            complexity_trend=complexity_trend
+            complexity_trend=complexity_trend,
+            last_processed_commit=latest_commit,
+            version=self.LEGEND_VERSION
         )
         
         # Cache the legend
@@ -288,8 +471,45 @@ class LegendService:
         
         return added, removed
     
-    def _extract_python_symbols(self, lines: List[str]) -> Dict[str, List[str]]:
-        """Extract Python functions, classes, and imports from lines."""
+    def _extract_symbols_from_lines(self, lines: List[str], file_path: str) -> Dict[str, List[str]]:
+        """
+        Extract symbols from code lines using language-appropriate extractor.
+        
+        Args:
+            lines: List of code lines
+            file_path: File path to determine language
+            
+        Returns:
+            Dict with keys: 'functions', 'classes', 'imports'
+        """
+        code = '\n'.join(lines)
+        
+        # Get appropriate extractor
+        extractor = get_extractor_for_file(file_path)
+        
+        if not extractor:
+            # Fallback to regex for unsupported languages
+            return self._extract_python_symbols_fallback(lines)
+        
+        try:
+            # Use Tree-sitter extraction
+            symbol_info = extractor.extract_symbols(code)
+            
+            # Convert SymbolInfo objects to simple name lists
+            return {
+                "functions": [s.name for s in symbol_info.get("functions", [])],
+                "classes": [s.name for s in symbol_info.get("classes", [])],
+                "imports": [s.name for s in symbol_info.get("imports", [])]
+            }
+        except Exception as e:
+            print(f"[LegendService] Tree-sitter extraction failed: {e}, using fallback", file=sys.stderr)
+            return self._extract_python_symbols_fallback(lines)
+    
+    def _extract_python_symbols_fallback(self, lines: List[str]) -> Dict[str, List[str]]:
+        """
+        Fallback regex-based extraction for when Tree-sitter fails.
+        Keeps the old logic as a backup.
+        """
         symbols = {"functions": [], "classes": [], "imports": []}
         
         for line in lines:
@@ -363,8 +583,9 @@ class LegendService:
             additions = len(added_lines)
             deletions = len(removed_lines)
         
-        added_symbols = self._extract_python_symbols(added_lines)
-        removed_symbols = self._extract_python_symbols(removed_lines)
+        # USE THE NEW EXTRACTOR (passing file_path)
+        added_symbols = self._extract_symbols_from_lines(added_lines, file_path)
+        removed_symbols = self._extract_symbols_from_lines(removed_lines, file_path)
         
         added_funcs = set(added_symbols["functions"])
         removed_funcs = set(removed_symbols["functions"])
@@ -481,7 +702,9 @@ class LegendService:
         try:
             content = self.git_service.repo.git.show(f"{commit_hash}:{file_path}")
             lines = content.split('\n')
-            symbols = self._extract_python_symbols(lines)
+            
+            # USE NEW EXTRACTOR
+            symbols = self._extract_symbols_from_lines(lines, file_path)
             
             parts = [f"{len(lines)} lines"]
             if symbols["classes"]:
@@ -542,7 +765,8 @@ class LegendService:
             with open(full_path, 'r') as f:
                 content = f.read()
             
-            symbols = self._extract_python_symbols(content.split('\n'))
+            # USE NEW EXTRACTOR
+            symbols = self._extract_symbols_from_lines(content.split('\n'), file_path)
             return symbols["functions"]
         except Exception:
             return []
@@ -583,6 +807,15 @@ class LegendService:
     def _is_legend_fresh(self, cached: Dict) -> bool:
         """Check if cached legend is still fresh and has valid format."""
         if not cached or "_meta" not in cached:
+            return False
+        
+        # Check for invalidation marker
+        if cached.get("_invalidated"):
+            return False
+        
+        # Check schema version
+        version = cached.get("version", 1)
+        if version < self.LEGEND_VERSION:
             return False
         
         # Check for required fields to ensure cache format is valid
@@ -631,7 +864,9 @@ class LegendService:
             "current_purpose": legend.current_purpose,
             "key_functions": legend.key_functions,
             "evolution_arc": legend.evolution_arc,
-            "complexity_trend": legend.complexity_trend
+            "complexity_trend": legend.complexity_trend,
+            "last_processed_commit": legend.last_processed_commit,
+            "version": legend.version
         }
     
     def _deserialize_legend(self, data: Dict[str, Any]) -> LivingLegend:
@@ -675,5 +910,7 @@ class LegendService:
             current_purpose=data.get("current_purpose", ""),
             key_functions=data.get("key_functions", []),
             evolution_arc=data.get("evolution_arc", ""),
-            complexity_trend=data.get("complexity_trend", "")
+            complexity_trend=data.get("complexity_trend", ""),
+            last_processed_commit=data.get("last_processed_commit", ""),
+            version=data.get("version", 1)
         )

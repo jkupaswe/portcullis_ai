@@ -21,3 +21,16 @@ python-dotenv>=1.0.0
 
 # GitHub API (Optional)
 PyGithub>=2.1.0
+
+# Language-Agnostic Symbol Extraction (Core)
+tree-sitter>=0.21.0
+
+# Language Grammars - Install as needed
+tree-sitter-python>=0.21.0
+tree-sitter-typescript>=0.21.0
+tree-sitter-java>=0.21.0
+tree-sitter-go>=0.21.0
+tree-sitter-rust>=0.21.0
+tree-sitter-c>=0.21.0
+tree-sitter-cpp>=0.21.0
+tree-sitter-c-sharp>=0.21.0
