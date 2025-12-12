@@ -14,6 +14,7 @@ import sys
 import time
 import asyncio
 import hashlib
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Any, Tuple, Set
@@ -41,6 +42,7 @@ from .insight_accumulator import InsightAccumulator
 from .diff_analyzer import DiffAnalyzer
 from .worktree_manager import WorktreeManager, WorktreeError
 from .worktree_indexer import WorktreeIndexer, WorktreeIndexTask, WorktreeIndexResult
+from .git_diff_utils import GitDiffUtils, FileDiffInfo
 try:
     from .symbol_name_resolver import SymbolNameResolver, ResolvedSymbolInfo, SymbolCategory
     HAS_SYMBOL_NAME_RESOLVER = True
@@ -163,6 +165,8 @@ class TemporalSCIPService:
         self.breaking_detector = BreakingChangeDetector(self.store, self.repo_id)
         self.insight_accumulator = InsightAccumulator(llm_service, self.store, self.repo_id)
         self.diff_analyzer = DiffAnalyzer(git_service)
+        self._git_diff_utils = GitDiffUtils(self.repo_path)
+
         
         # Unified symbol name resolver
         self._name_resolver: Optional[SymbolNameResolver] = None
@@ -178,7 +182,215 @@ class TemporalSCIPService:
         self._last_analysis_commit: Optional[str] = None
         self._nx_dependency_graph: Optional[NetworkXDependencyGraph] = None
         
-        print(f"[TemporalSCIP] Initialized with worktrees={use_worktrees}", file=sys.stderr)
+        print(f"[TemporalSCIP] Initialized with worktrees={use_worktrees}, incremental=True", file=sys.stderr)
+    
+    async def _index_all_commits_parallel(
+        self,
+        commits: List[str],
+        languages: Optional[List[str]],
+        errors: List[str]
+    ) -> Dict[str, IndexedCommit]:
+        """
+        Index all commits in parallel using git worktrees with INCREMENTAL indexing.
+        
+        For each commit, we:
+        1. Check if we have a cached full index
+        2. If not, find the nearest ancestor with a cached index
+        3. Get only the changed files between ancestor and current commit
+        4. Index only those files
+        5. Merge with ancestor's index to create full index
+        """
+        print(f"[TemporalSCIP] Starting INCREMENTAL parallel indexing of {len(commits)} commits", file=sys.stderr)
+        print(f"[TemporalSCIP] Using worktrees: {self._use_worktrees}", file=sys.stderr)
+        
+        # Check cache first
+        cached: Dict[str, IndexedCommit] = {}
+        uncached: List[str] = []
+        
+        for commit_hash in commits:
+            cached_index = await self.store.get_index(self.repo_id, commit_hash)
+            if cached_index:
+                print(f"[TemporalSCIP] ✓ Cache hit: {commit_hash[:8]}", file=sys.stderr)
+                indexed = self._create_indexed_commit_from_cache(commit_hash, cached_index)
+                cached[commit_hash] = indexed
+            else:
+                print(f"[TemporalSCIP] ✗ Cache miss: {commit_hash[:8]}", file=sys.stderr)
+                uncached.append(commit_hash)
+        
+        print(f"[TemporalSCIP] Cached: {len(cached)}, To index: {len(uncached)}", file=sys.stderr)
+        
+        if not uncached:
+            return cached
+        
+        # NEW: Build incremental indexing plan
+        indexing_plan = await self._build_incremental_indexing_plan(uncached, cached, languages)
+        
+        # Index uncached commits using worktrees with incremental support
+        if self._use_worktrees:
+            indexed_data, index_errors = await self._index_with_worktrees_incremental(
+                indexing_plan, languages
+            )
+        else:
+            indexed_data, index_errors = await self._index_sequential_fallback(
+                uncached, languages
+            )
+        
+        errors.extend(index_errors)
+        
+        # Convert indexed data to IndexedCommit objects and cache
+        for commit_hash, index_data in indexed_data.items():
+            indexed = self._create_indexed_commit(commit_hash, index_data)
+            cached[commit_hash] = indexed
+            # Cache the full merged index
+            await self._cache_index(commit_hash, index_data)
+        
+        print(f"[TemporalSCIP] Total indexed: {len(cached)}", file=sys.stderr)
+        return cached
+    
+    async def _build_incremental_indexing_plan(
+        self,
+        uncached_commits: List[str],
+        cached_commits: Dict[str, IndexedCommit],
+        languages: Optional[List[str]]
+    ) -> List[Dict[str, Any]]:
+        """
+        Build a plan for incremental indexing.
+        
+        For each uncached commit, find:
+        1. The nearest ancestor with a cached index (base commit)
+        2. The files changed between base and current commit
+        3. Handle renames/moves correctly
+        
+        Returns:
+            List of indexing tasks with base_commit, changed_files, etc.
+        """
+        print(f"[TemporalSCIP] Building incremental indexing plan for {len(uncached_commits)} commits", file=sys.stderr)
+        
+        plan = []
+        cached_set = set(cached_commits.keys())
+        
+        for commit_hash in uncached_commits:
+            # Find nearest cached ancestor
+            base_commit = self._find_nearest_cached_ancestor(commit_hash, cached_set)
+            
+            if base_commit:
+                # Get changed files between base and current
+                changed_files = self._git_diff_utils.get_changed_files(
+                    base_commit, commit_hash, languages
+                )
+                
+                # Get the base index to merge with
+                base_index = cached_commits[base_commit].index if base_commit in cached_commits else None
+                
+                print(f"[TemporalSCIP] {commit_hash[:8]}: {len(changed_files)} files changed since {base_commit[:8]}", 
+                      file=sys.stderr)
+                
+                plan.append({
+                    "commit_hash": commit_hash,
+                    "base_commit": base_commit,
+                    "base_index": base_index,
+                    "changed_files": changed_files,
+                    "is_incremental": True
+                })
+            else:
+                # No cached ancestor - full index required
+                print(f"[TemporalSCIP] {commit_hash[:8]}: Full index required (no cached ancestor)", 
+                      file=sys.stderr)
+                
+                plan.append({
+                    "commit_hash": commit_hash,
+                    "base_commit": None,
+                    "base_index": None,
+                    "changed_files": [],
+                    "is_incremental": False
+                })
+        
+        # Stats
+        incremental_count = sum(1 for p in plan if p["is_incremental"])
+        full_count = len(plan) - incremental_count
+        total_changed_files = sum(len(p["changed_files"]) for p in plan)
+        
+        print(f"[TemporalSCIP] Indexing plan:", file=sys.stderr)
+        print(f"[TemporalSCIP]   - Incremental: {incremental_count} commits", file=sys.stderr)
+        print(f"[TemporalSCIP]   - Full index: {full_count} commits", file=sys.stderr)
+        print(f"[TemporalSCIP]   - Total changed files: {total_changed_files}", file=sys.stderr)
+        
+        return plan
+    
+    def _find_nearest_cached_ancestor(
+        self,
+        commit_hash: str,
+        cached_commits: Set[str]
+    ) -> Optional[str]:
+        """
+        Find the nearest ancestor commit that has a cached index.
+        
+        Uses git rev-list to walk backwards through history.
+        """
+        if not cached_commits:
+            return None
+        
+        try:
+            # Get ancestors in reverse chronological order (most recent first)
+            result = subprocess.run(
+                ["git", "rev-list", "--max-count=50", f"{commit_hash}^"],
+                capture_output=True,
+                cwd=self.repo_path,
+                timeout=10
+            )
+            
+            if result.returncode != 0:
+                return None
+            
+            ancestors = result.stdout.decode().strip().split("\n")
+            
+            for ancestor in ancestors:
+                if ancestor and ancestor in cached_commits:
+                    return ancestor
+            
+            return None
+            
+        except Exception as e:
+            print(f"[TemporalSCIP] Error finding cached ancestor: {e}", file=sys.stderr)
+            return None
+    
+    async def _index_with_worktrees_incremental(
+        self,
+        indexing_plan: List[Dict[str, Any]],
+        languages: Optional[List[str]]
+    ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
+        """
+        Index commits using parallel worktrees with INCREMENTAL indexing.
+        
+        For each commit in the plan:
+        - If incremental: index only changed files, merge with base
+        - If full: index all files
+        """
+        print(f"[TemporalSCIP] Using worktree-based INCREMENTAL parallel indexing", file=sys.stderr)
+        
+        try:
+            indexer = self._get_worktree_indexer()
+            
+            # Create extractor factory
+            extractor_factory = self._create_extractor_factory()
+            
+            # Run parallel indexing with incremental support
+            indexed_data, errors = await indexer.index_commits_parallel_incremental(
+                indexing_plan=indexing_plan,
+                languages=languages,
+                extractor_factory=extractor_factory
+            )
+            
+            return indexed_data, errors
+            
+        except Exception as e:
+            print(f"[TemporalSCIP] Worktree indexing failed: {e}", file=sys.stderr)
+            print(f"[TemporalSCIP] Falling back to sequential indexing", file=sys.stderr)
+            
+            # Fallback to sequential
+            commits = [p["commit_hash"] for p in indexing_plan]
+            return await self._index_sequential_fallback(commits, languages)
+    
     
     def _get_name_resolver(self, index: Optional[Dict[str, Any]] = None) -> Optional[SymbolNameResolver]:
         """Get or create unified symbol name resolver."""
@@ -199,23 +411,45 @@ class TemporalSCIPService:
             self._worktree_indexer = WorktreeIndexer(
                 repo_path=self.repo_path,
                 max_workers=self.MAX_PARALLEL_INDEXERS,
-                timeout_seconds=self.INDEX_TIMEOUT_SECONDS
+                timeout_seconds=self.INDEX_TIMEOUT_SECONDS,
+                store=self.store,      # CRITICAL: Pass the store
+                repo_id=self.repo_id   # CRITICAL: Pass the repo_id
             )
         return self._worktree_indexer
     
     def _create_extractor_factory(self):
         """Create a factory function for SCIP extractors."""
+        # Capture store and repo_id in closure
+        store = self.store
+        repo_id = self.repo_id
+        
         def factory(repo_path: str) -> Dict[str, Any]:
-            """Create extractors for a given repo path (worktree)."""
+            """Factory that creates extractors with store configured."""
+            import sys
             extractors = {}
+            
+            print(f"[ExtractorFactory] Creating extractors for {repo_path}", file=sys.stderr)
+            print(f"[ExtractorFactory]   store is not None: {store is not None}", file=sys.stderr)
+            print(f"[ExtractorFactory]   repo_id: {repo_id}", file=sys.stderr)
             
             try:
                 from services.scip.python_scip_extractor import PythonSCIPExtractorWithFallback
-                extractors['python'] = PythonSCIPExtractorWithFallback(repo_path)
-            except ImportError:
-                pass
+                extractor = PythonSCIPExtractorWithFallback(repo_path)
+                
+                # CRITICAL: Configure store for persistent caching
+                if store is not None and repo_id is not None:
+                    extractor.set_store(store, repo_id)
+                    print(f"[ExtractorFactory] ✓ Configured store on python extractor", file=sys.stderr)
+                else:
+                    print(f"[ExtractorFactory] ⚠ No store - extractor won't find cached parents!", file=sys.stderr)
+                
+                extractors['python'] = extractor
+            except ImportError as e:
+                print(f"[ExtractorFactory] Could not import PythonSCIPExtractor: {e}", file=sys.stderr)
+            except Exception as e:
+                print(f"[ExtractorFactory] Error creating python extractor: {e}", file=sys.stderr)
             
-            # Add more extractors as needed
+            print(f"[ExtractorFactory] Returning {len(extractors)} extractors: {list(extractors.keys())}", file=sys.stderr)
             return extractors
         
         return factory

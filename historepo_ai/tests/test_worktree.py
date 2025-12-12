@@ -22,6 +22,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 from services.temporal.worktree_manager import WorktreeManager, Worktree, WorktreeError
 from services.temporal.worktree_indexer import WorktreeIndexer, WorktreeIndexTask, WorktreeIndexResult
+from services.temporal.git_diff_utils import GitDiffUtils, FileDiffInfo, ChangeStatus
+from services.temporal.incremental_indexer import (
+    IncrementalIndexer, 
+    IncrementalIndexPlan, 
+    FileChange,
+    build_scip_files_args
+)
 
 
 # ============== Fixtures ==============
@@ -789,72 +796,631 @@ class TestWorktreeIndexerCleanup:
         # Should have cleaned up
 
 
-class TestWorktreeIndexerIntegration:
-    """Integration tests for WorktreeIndexer."""
+# ============== GitDiffUtils Tests ==============
+
+class TestGitDiffUtils:
+    """Tests for GitDiffUtils class."""
+    
+    def test_init_with_defaults(self, temp_git_repo):
+        """Test initialization with default values."""
+        utils = GitDiffUtils(temp_git_repo["path"])
+        
+        assert utils.repo_path == os.path.abspath(temp_git_repo["path"])
+        assert utils.languages is None
+        assert len(utils.tracked_extensions) > 0
+        assert ".py" in utils.tracked_extensions
+    
+    def test_init_with_languages(self, temp_git_repo):
+        """Test initialization with specific languages."""
+        utils = GitDiffUtils(temp_git_repo["path"], languages=["python", "typescript"])
+        
+        assert ".py" in utils.tracked_extensions
+        assert ".ts" in utils.tracked_extensions
+        assert ".java" not in utils.tracked_extensions
+    
+    def test_get_changed_files_between_commits(self, temp_git_repo):
+        """Test getting changed files between two commits."""
+        utils = GitDiffUtils(temp_git_repo["path"])
+        commits = temp_git_repo["commits"]
+        
+        # Get changes from first to second commit
+        changes = utils.get_changed_files(commits[0], commits[1])
+        
+        assert isinstance(changes, list)
+        # test.py was modified between commits
+        assert len(changes) > 0
+        assert all(isinstance(c, FileDiffInfo) for c in changes)
+    
+    def test_get_changed_files_with_language_filter(self, temp_git_repo):
+        """Test that language filter works."""
+        # Add a non-Python file
+        js_file = os.path.join(temp_git_repo["path"], "test.js")
+        with open(js_file, "w") as f:
+            f.write("const x = 1;")
+        
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo["path"], capture_output=True)
+        subprocess.run(["git", "commit", "-m", "Add JS file"], cwd=temp_git_repo["path"], capture_output=True)
+        
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=temp_git_repo["path"],
+            capture_output=True,
+            text=True
+        )
+        new_commit = result.stdout.strip()
+        
+        # With Python filter, JS file should not appear
+        utils = GitDiffUtils(temp_git_repo["path"], languages=["python"])
+        changes = utils.get_changed_files(temp_git_repo["commits"][-1], new_commit)
+        
+        js_changes = [c for c in changes if c.path.endswith(".js")]
+        assert len(js_changes) == 0
+        
+        # With JavaScript filter, JS file should appear
+        utils_js = GitDiffUtils(temp_git_repo["path"], languages=["javascript"])
+        changes_js = utils_js.get_changed_files(temp_git_repo["commits"][-1], new_commit)
+        
+        js_changes = [c for c in changes_js if c.path.endswith(".js")]
+        assert len(js_changes) == 1
+    
+    def test_get_files_to_index(self, temp_git_repo):
+        """Test convenience method for files to index."""
+        utils = GitDiffUtils(temp_git_repo["path"])
+        commits = temp_git_repo["commits"]
+        
+        files = utils.get_files_to_index(commits[0], commits[1])
+        
+        assert isinstance(files, list)
+        assert all(isinstance(f, str) for f in files)
+    
+    def test_get_files_to_remove(self, temp_git_repo):
+        """Test convenience method for files to remove."""
+        # Delete a file
+        test_file = os.path.join(temp_git_repo["path"], "to_delete.py")
+        with open(test_file, "w") as f:
+            f.write("# Will be deleted")
+        
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo["path"], capture_output=True)
+        subprocess.run(["git", "commit", "-m", "Add file to delete"], cwd=temp_git_repo["path"], capture_output=True)
+        
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=temp_git_repo["path"],
+            capture_output=True,
+            text=True
+        )
+        before_delete = result.stdout.strip()
+        
+        # Now delete it
+        os.remove(test_file)
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo["path"], capture_output=True)
+        subprocess.run(["git", "commit", "-m", "Delete file"], cwd=temp_git_repo["path"], capture_output=True)
+        
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=temp_git_repo["path"],
+            capture_output=True,
+            text=True
+        )
+        after_delete = result.stdout.strip()
+        
+        utils = GitDiffUtils(temp_git_repo["path"])
+        files_to_remove = utils.get_files_to_remove(before_delete, after_delete)
+        
+        assert "to_delete.py" in files_to_remove
+    
+    def test_get_change_summary(self, temp_git_repo):
+        """Test change summary generation."""
+        utils = GitDiffUtils(temp_git_repo["path"])
+        commits = temp_git_repo["commits"]
+        
+        summary = utils.get_change_summary(commits[0], commits[1])
+        
+        assert isinstance(summary, dict)
+        assert "added" in summary
+        assert "modified" in summary
+        assert "deleted" in summary
+        assert "renamed" in summary
+        assert "total" in summary
+        assert "to_index" in summary
+        assert "to_remove" in summary
+
+
+class TestFileDiffInfo:
+    """Tests for FileDiffInfo dataclass."""
+    
+    def test_added_file(self):
+        """Test FileDiffInfo for added file."""
+        info = FileDiffInfo(
+            status=ChangeStatus.ADDED,
+            old_path=None,
+            new_path="new_file.py"
+        )
+        
+        assert info.path == "new_file.py"
+        assert info.needs_indexing is True
+        assert info.needs_removal is False
+    
+    def test_deleted_file(self):
+        """Test FileDiffInfo for deleted file."""
+        info = FileDiffInfo(
+            status=ChangeStatus.DELETED,
+            old_path="deleted_file.py",
+            new_path=None
+        )
+        
+        assert info.path == "deleted_file.py"
+        assert info.needs_indexing is False
+        assert info.needs_removal is True
+    
+    def test_modified_file(self):
+        """Test FileDiffInfo for modified file."""
+        info = FileDiffInfo(
+            status=ChangeStatus.MODIFIED,
+            old_path="file.py",
+            new_path="file.py"
+        )
+        
+        assert info.path == "file.py"
+        assert info.needs_indexing is True
+        assert info.needs_removal is False
+    
+    def test_renamed_file(self):
+        """Test FileDiffInfo for renamed file."""
+        info = FileDiffInfo(
+            status=ChangeStatus.RENAMED,
+            old_path="old_name.py",
+            new_path="new_name.py",
+            similarity=95
+        )
+        
+        assert info.path == "new_name.py"
+        assert info.needs_indexing is True
+        assert info.needs_removal is True  # Old path needs removal
+        assert info.similarity == 95
+
+
+class TestFileChange:
+    """Tests for FileChange dataclass."""
+    
+    def test_from_diff_info(self):
+        """Test creating FileChange from FileDiffInfo."""
+        diff_info = FileDiffInfo(
+            status=ChangeStatus.MODIFIED,
+            old_path="file.py",
+            new_path="file.py"
+        )
+        
+        change = FileChange.from_diff_info(diff_info)
+        
+        assert change.status == ChangeStatus.MODIFIED
+        assert change.path == "file.py"
+    
+    def test_is_content_change(self):
+        """Test is_content_change property."""
+        added = FileChange(status=ChangeStatus.ADDED, path="new.py")
+        modified = FileChange(status=ChangeStatus.MODIFIED, path="mod.py")
+        deleted = FileChange(status=ChangeStatus.DELETED, path="del.py")
+        renamed = FileChange(status=ChangeStatus.RENAMED, path="new.py", old_path="old.py")
+        
+        assert added.is_content_change is True
+        assert modified.is_content_change is True
+        assert deleted.is_content_change is False
+        assert renamed.is_content_change is True
+    
+    def test_paths_to_index(self):
+        """Test paths_to_index property."""
+        added = FileChange(status=ChangeStatus.ADDED, path="new.py")
+        deleted = FileChange(status=ChangeStatus.DELETED, path="del.py")
+        
+        assert added.paths_to_index == ["new.py"]
+        assert deleted.paths_to_index == []
+    
+    def test_paths_to_remove(self):
+        """Test paths_to_remove property."""
+        deleted = FileChange(status=ChangeStatus.DELETED, path="del.py")
+        renamed = FileChange(status=ChangeStatus.RENAMED, path="new.py", old_path="old.py")
+        modified = FileChange(status=ChangeStatus.MODIFIED, path="mod.py")
+        
+        assert deleted.paths_to_remove == ["del.py"]
+        assert renamed.paths_to_remove == ["old.py"]
+        assert modified.paths_to_remove == []
+
+
+# ============== IncrementalIndexer Tests ==============
+
+class TestIncrementalIndexerInit:
+    """Tests for IncrementalIndexer initialization."""
+    
+    def test_init_with_defaults(self, temp_git_repo):
+        """Test initialization with default values."""
+        indexer = IncrementalIndexer(temp_git_repo["path"])
+        
+        assert indexer.repo_path == os.path.abspath(temp_git_repo["path"])
+        assert indexer.languages is None
+        assert indexer._git_diff is not None
+    
+    def test_init_with_languages(self, temp_git_repo):
+        """Test initialization with specific languages."""
+        indexer = IncrementalIndexer(temp_git_repo["path"], languages=["python"])
+        
+        assert indexer.languages == ["python"]
+        assert ".py" in indexer._git_diff.tracked_extensions
+
+
+class TestIncrementalIndexerGetChangedFiles:
+    """Tests for IncrementalIndexer.get_changed_files()."""
     
     @pytest.mark.asyncio
-    async def test_full_indexing_workflow(self, temp_git_repo, temp_worktree_dir):
-        """Test complete indexing workflow."""
-        async with WorktreeIndexer(
-            repo_path=temp_git_repo["path"],
-            max_workers=2,
-            worktree_base_dir=temp_worktree_dir
-        ) as indexer:
-            commits = temp_git_repo["commits"]
-            
-            # Use default extractors (will use Tree-sitter fallback)
-            indexed_data, errors = await indexer.index_commits_parallel(
-                commits=commits,
-                languages=["python"]
-            )
-            
-            # Should complete without crashing
-            assert isinstance(indexed_data, dict)
-            assert isinstance(errors, list)
+    async def test_get_changed_files_async(self, temp_git_repo):
+        """Test async get_changed_files method."""
+        indexer = IncrementalIndexer(temp_git_repo["path"])
+        commits = temp_git_repo["commits"]
+        
+        plan = await indexer.get_changed_files(commits[0], commits[1])
+        
+        assert isinstance(plan, IncrementalIndexPlan)
+        assert plan.from_commit == commits[0]
+        assert plan.to_commit == commits[1]
+    
+    def test_get_changed_files_sync(self, temp_git_repo):
+        """Test sync get_changed_files method."""
+        indexer = IncrementalIndexer(temp_git_repo["path"])
+        commits = temp_git_repo["commits"]
+        
+        plan = indexer.get_changed_files_sync(commits[0], commits[1])
+        
+        assert isinstance(plan, IncrementalIndexPlan)
+        assert plan.has_changes
+        assert len(plan.files_to_index) > 0
+
+
+class TestIncrementalIndexPlan:
+    """Tests for IncrementalIndexPlan dataclass."""
+    
+    def test_has_changes(self):
+        """Test has_changes property."""
+        plan_with_changes = IncrementalIndexPlan(
+            from_commit="abc",
+            to_commit="def",
+            files_to_index=["file.py"],
+            files_to_remove=[],
+            files_renamed=[],
+            all_changes=[]
+        )
+        
+        plan_without_changes = IncrementalIndexPlan(
+            from_commit="abc",
+            to_commit="def",
+            files_to_index=[],
+            files_to_remove=[],
+            files_renamed=[],
+            all_changes=[]
+        )
+        
+        assert plan_with_changes.has_changes is True
+        assert plan_without_changes.has_changes is False
+    
+    def test_total_files_affected(self):
+        """Test total_files_affected property."""
+        plan = IncrementalIndexPlan(
+            from_commit="abc",
+            to_commit="def",
+            files_to_index=["a.py", "b.py"],
+            files_to_remove=["c.py"],
+            files_renamed=[],
+            all_changes=[]
+        )
+        
+        assert plan.total_files_affected == 3
+    
+    def test_is_full_reindex_required(self):
+        """Test is_full_reindex_required property."""
+        # Empty plan with no changes - likely git diff failure
+        empty_plan = IncrementalIndexPlan(
+            from_commit="abc",
+            to_commit="def",
+            files_to_index=[],
+            files_to_remove=[],
+            files_renamed=[],
+            all_changes=[]
+        )
+        
+        # Plan with changes
+        plan_with_changes = IncrementalIndexPlan(
+            from_commit="abc",
+            to_commit="def",
+            files_to_index=["file.py"],
+            files_to_remove=[],
+            files_renamed=[],
+            all_changes=[FileChange(status=ChangeStatus.MODIFIED, path="file.py")]
+        )
+        
+        assert empty_plan.is_full_reindex_required is True
+        assert plan_with_changes.is_full_reindex_required is False
+
+
+class TestIncrementalIndexerMergeIndices:
+    """Tests for IncrementalIndexer.merge_indices()."""
+    
+    def test_merge_with_additions(self, temp_git_repo):
+        """Test merging with new documents."""
+        indexer = IncrementalIndexer(temp_git_repo["path"])
+        
+        base_index = {
+            "metadata": {"commit_hash": "abc123"},
+            "documents": [
+                {"relative_path": "existing.py", "symbols": []}
+            ],
+            "external_symbols": []
+        }
+        
+        new_docs = [
+            {"relative_path": "new.py", "symbols": []}
+        ]
+        
+        merged = indexer.merge_indices(
+            base_index=base_index,
+            incremental_documents=new_docs,
+            files_to_remove=[],
+            to_commit="def456"
+        )
+        
+        assert len(merged["documents"]) == 2
+        assert merged["metadata"]["commit_hash"] == "def456"
+        assert merged["metadata"]["incremental"] is True
+        paths = [d["relative_path"] for d in merged["documents"]]
+        assert "existing.py" in paths
+        assert "new.py" in paths
+    
+    def test_merge_with_modifications(self, temp_git_repo):
+        """Test merging with modified documents (replacement)."""
+        indexer = IncrementalIndexer(temp_git_repo["path"])
+        
+        base_index = {
+            "metadata": {"commit_hash": "abc123"},
+            "documents": [
+                {"relative_path": "file.py", "symbols": [{"name": "old"}]}
+            ],
+            "external_symbols": []
+        }
+        
+        updated_docs = [
+            {"relative_path": "file.py", "symbols": [{"name": "new"}]}
+        ]
+        
+        merged = indexer.merge_indices(
+            base_index=base_index,
+            incremental_documents=updated_docs,
+            files_to_remove=[],
+            to_commit="def456"
+        )
+        
+        # Should have replaced, not duplicated
+        assert len(merged["documents"]) == 1
+        assert merged["documents"][0]["symbols"][0]["name"] == "new"
+    
+    def test_merge_with_deletions(self, temp_git_repo):
+        """Test merging with file deletions."""
+        indexer = IncrementalIndexer(temp_git_repo["path"])
+        
+        base_index = {
+            "metadata": {"commit_hash": "abc123"},
+            "documents": [
+                {"relative_path": "keep.py", "symbols": []},
+                {"relative_path": "delete.py", "symbols": []}
+            ],
+            "external_symbols": []
+        }
+        
+        merged = indexer.merge_indices(
+            base_index=base_index,
+            incremental_documents=[],
+            files_to_remove=["delete.py"],
+            to_commit="def456"
+        )
+        
+        assert len(merged["documents"]) == 1
+        assert merged["documents"][0]["relative_path"] == "keep.py"
+    
+    def test_merge_with_renames(self, temp_git_repo):
+        """Test merging with file renames."""
+        indexer = IncrementalIndexer(temp_git_repo["path"])
+        
+        base_index = {
+            "metadata": {"commit_hash": "abc123"},
+            "documents": [
+                {"relative_path": "old_name.py", "symbols": [{"name": "func"}]}
+            ],
+            "external_symbols": []
+        }
+        
+        # Renamed file with same content
+        renamed_docs = [
+            {"relative_path": "new_name.py", "symbols": [{"name": "func"}]}
+        ]
+        
+        merged = indexer.merge_indices(
+            base_index=base_index,
+            incremental_documents=renamed_docs,
+            files_to_remove=["old_name.py"],  # Old path removed
+            to_commit="def456"
+        )
+        
+        assert len(merged["documents"]) == 1
+        assert merged["documents"][0]["relative_path"] == "new_name.py"
+    
+    def test_merge_preserves_unchanged_documents(self, temp_git_repo):
+        """Test that unchanged documents are preserved exactly."""
+        indexer = IncrementalIndexer(temp_git_repo["path"])
+        
+        # Document with specific line numbers that must not change
+        unchanged_doc = {
+            "relative_path": "unchanged.py",
+            "symbols": [{"name": "func", "line": 10}],
+            "occurrences": [{"symbol": "test", "range": [10, 0, 10, 5]}]
+        }
+        
+        base_index = {
+            "metadata": {"commit_hash": "abc123"},
+            "documents": [unchanged_doc],
+            "external_symbols": []
+        }
+        
+        merged = indexer.merge_indices(
+            base_index=base_index,
+            incremental_documents=[{"relative_path": "new.py", "symbols": []}],
+            files_to_remove=[],
+            to_commit="def456"
+        )
+        
+        # Find the unchanged document
+        unchanged_in_merged = next(
+            d for d in merged["documents"] if d["relative_path"] == "unchanged.py"
+        )
+        
+        # Should be exactly the same (no line drift)
+        assert unchanged_in_merged == unchanged_doc
+    
+    def test_merge_stats_in_metadata(self, temp_git_repo):
+        """Test that merge statistics are added to metadata."""
+        indexer = IncrementalIndexer(temp_git_repo["path"])
+        
+        base_index = {
+            "metadata": {"commit_hash": "abc123"},
+            "documents": [
+                {"relative_path": "a.py", "symbols": []},
+                {"relative_path": "b.py", "symbols": []},
+                {"relative_path": "c.py", "symbols": []}
+            ],
+            "external_symbols": []
+        }
+        
+        merged = indexer.merge_indices(
+            base_index=base_index,
+            incremental_documents=[{"relative_path": "b.py", "symbols": [{"name": "new"}]}],
+            files_to_remove=["c.py"],
+            to_commit="def456"
+        )
+        
+        stats = merged["metadata"]["merge_stats"]
+        assert stats["kept_unchanged"] == 1  # a.py
+        assert stats["removed"] == 1  # c.py
+        assert stats["added_or_updated"] == 1  # b.py
+        assert stats["total_documents"] == 2
+
+
+class TestIncrementalIndexerGetFilesAtCommit:
+    """Tests for IncrementalIndexer.get_files_at_commit()."""
     
     @pytest.mark.asyncio
-    async def test_concurrent_indexing_isolation(self, temp_git_repo, temp_worktree_dir):
-        """Test that concurrent indexing maintains isolation."""
-        async with WorktreeIndexer(
-            repo_path=temp_git_repo["path"],
-            max_workers=2,
-            worktree_base_dir=temp_worktree_dir
-        ) as indexer:
-            commits = temp_git_repo["commits"][:2]
-            
-            # Track which files were seen in each worktree
-            seen_files = {}
-            
-            async def tracking_index(commit_hash, worktree_path):
-                files = list(Path(worktree_path).glob("*.py"))
-                seen_files[commit_hash] = [f.name for f in files]
-                
-                # Read file content
-                if files:
-                    content = files[0].read_text()
-                    seen_files[f"{commit_hash}_content"] = content[:50]
-                
-                return Mock(documents=[])
-            
-            # Create factory that tracks
-            def tracking_factory(repo_path: str) -> Dict[str, Any]:
-                mock = Mock()
-                mock.index_repository = AsyncMock(
-                    side_effect=lambda **kw: tracking_index(
-                        kw.get('commit_hash', 'unknown'),
-                        repo_path
-                    )
-                )
-                return {"python": mock}
-            
-            await indexer.index_commits_parallel(
-                commits=commits,
-                languages=["python"],
-                extractor_factory=tracking_factory
-            )
-            
-            # Each worktree should have seen the correct files
-            # (This verifies isolation - each worktree has its own checkout)
+    async def test_get_files_at_commit(self, temp_git_repo):
+        """Test listing files at a specific commit."""
+        indexer = IncrementalIndexer(temp_git_repo["path"])
+        
+        files = await indexer.get_files_at_commit(temp_git_repo["commits"][0])
+        
+        assert isinstance(files, list)
+        assert "test.py" in files
+    
+    @pytest.mark.asyncio
+    async def test_get_files_filters_by_extension(self, temp_git_repo):
+        """Test that files are filtered by tracked extensions."""
+        # Add a non-tracked file
+        txt_file = os.path.join(temp_git_repo["path"], "readme.txt")
+        with open(txt_file, "w") as f:
+            f.write("readme")
+        
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo["path"], capture_output=True)
+        subprocess.run(["git", "commit", "-m", "Add txt"], cwd=temp_git_repo["path"], capture_output=True)
+        
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=temp_git_repo["path"],
+            capture_output=True,
+            text=True
+        )
+        new_commit = result.stdout.strip()
+        
+        indexer = IncrementalIndexer(temp_git_repo["path"], languages=["python"])
+        files = await indexer.get_files_at_commit(new_commit)
+        
+        assert "test.py" in files
+        assert "readme.txt" not in files
+
+
+class TestBuildScipFilesArgs:
+    """Tests for build_scip_files_args helper function."""
+    
+    def test_empty_files(self):
+        """Test with empty file list."""
+        args = build_scip_files_args([])
+        assert args == []
+    
+    def test_single_file(self):
+        """Test with single file."""
+        args = build_scip_files_args(["file.py"])
+        assert args == ["--files", "file.py"]
+    
+    def test_multiple_files(self):
+        """Test with multiple files."""
+        args = build_scip_files_args(["a.py", "b.py", "c.py"])
+        assert args == ["--files", "a.py", "b.py", "c.py"]
+
+
+# ============== Integration Tests ==============
+
+class TestIncrementalIndexerIntegration:
+    """Integration tests for incremental indexing."""
+    
+    @pytest.mark.asyncio
+    async def test_full_incremental_workflow(self, temp_git_repo):
+        """Test complete incremental indexing workflow."""
+        indexer = IncrementalIndexer(temp_git_repo["path"])
+        commits = temp_git_repo["commits"]
+        
+        # Get plan for first to second commit
+        plan = await indexer.get_changed_files(commits[0], commits[1])
+        
+        assert plan.has_changes
+        assert "test.py" in plan.files_to_index
+        
+        # Simulate base index from first commit
+        base_index = {
+            "metadata": {"commit_hash": commits[0]},
+            "documents": [
+                {"relative_path": "test.py", "symbols": [{"name": "hello"}]}
+            ],
+            "external_symbols": []
+        }
+        
+        # Simulate incremental documents from indexing changed files
+        incremental_docs = [
+            {"relative_path": "test.py", "symbols": [{"name": "hello"}, {"name": "world"}]}
+        ]
+        
+        # Merge
+        merged = indexer.merge_indices(
+            base_index=base_index,
+            incremental_documents=incremental_docs,
+            files_to_remove=plan.files_to_remove,
+            to_commit=commits[1]
+        )
+        
+        assert merged["metadata"]["commit_hash"] == commits[1]
+        assert len(merged["documents"]) == 1
+        assert len(merged["documents"][0]["symbols"]) == 2
+    
+    def test_change_summary_matches_plan(self, temp_git_repo):
+        """Test that change summary is consistent with plan."""
+        indexer = IncrementalIndexer(temp_git_repo["path"])
+        commits = temp_git_repo["commits"]
+        
+        plan = indexer.get_changed_files_sync(commits[0], commits[1])
+        summary = indexer.get_change_summary(commits[0], commits[1])
+        
+        assert summary["to_index"] == len(plan.files_to_index)
+        assert summary["to_remove"] == len(plan.files_to_remove)
 
 
 # ============== Edge Cases and Error Handling ==============

@@ -600,3 +600,133 @@ class SCIPStore(BaseStore):
             resolved_names = await self.get_resolved_names(repo_id, commit_hash)
         
         return index, resolved_names
+    
+    async def get_document(
+        self,
+        repo_id: str,
+        commit_hash: str,
+        file_path: str
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Get a single document from a stored index.
+        
+        Useful for incremental indexing to check if a file's document
+        is already cached.
+        
+        Args:
+            repo_id: Repository identifier
+            commit_hash: Git commit hash
+            file_path: Relative file path
+            
+        Returns:
+            Document dict or None if not found
+        """
+        index = await self.get_index(repo_id, commit_hash)
+        if not index:
+            return None
+        
+        for doc in index.get("documents", []):
+            if doc.get("relative_path") == file_path:
+                return doc
+        
+        return None
+    
+    async def get_documents_for_files(
+        self,
+        repo_id: str,
+        commit_hash: str,
+        file_paths: List[str]
+    ) -> Dict[str, Dict[str, Any]]:
+        """
+        Get documents for specific files from a stored index.
+        
+        Args:
+            repo_id: Repository identifier
+            commit_hash: Git commit hash
+            file_paths: List of relative file paths
+            
+        Returns:
+            Dict mapping file_path -> document (for found docs only)
+        """
+        index = await self.get_index(repo_id, commit_hash)
+        if not index:
+            return {}
+        
+        file_set = set(file_paths)
+        result = {}
+        
+        for doc in index.get("documents", []):
+            path = doc.get("relative_path", "")
+            if path in file_set:
+                result[path] = doc
+        
+        return result
+    
+    async def save_incremental_index(
+        self,
+        repo_id: str,
+        commit_hash: str,
+        base_commit: str,
+        delta_documents: List[Dict[str, Any]],
+        affected_paths: List[str],
+        metadata: SCIPIndexMetadata
+    ) -> bool:
+        """
+        Save an incremental index that references a base commit.
+        
+        This stores only the changed documents plus metadata about
+        what base to merge with for reconstruction.
+        
+        Args:
+            repo_id: Repository identifier
+            commit_hash: New commit hash
+            base_commit: Base commit to merge with
+            delta_documents: Documents that changed
+            affected_paths: All paths that were affected (for removal)
+            metadata: Index metadata
+            
+        Returns:
+            True if saved successfully
+        """
+        incremental_data = {
+            "type": "incremental",
+            "base_commit": base_commit,
+            "affected_paths": affected_paths,
+            "documents": delta_documents,
+            "metadata": asdict(metadata)
+        }
+        
+        # Store in a separate incremental index file
+        return await self._save_incremental(repo_id, commit_hash, incremental_data)
+    
+    async def _save_incremental(
+        self,
+        repo_id: str,
+        commit_hash: str,
+        data: Dict[str, Any]
+    ) -> bool:
+        """Save incremental index data."""
+        try:
+            path = self._get_incremental_path(repo_id, commit_hash)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            
+            # Write to temp file first, then atomic rename
+            temp_path = path + ".tmp"
+            with gzip.open(temp_path, 'wt', encoding='utf-8') as f:
+                json.dump(data, f)
+            
+            os.rename(temp_path, path)
+            return True
+            
+        except Exception as e:
+            print(f"[SCIPStore] Error saving incremental index: {e}")
+            return False
+    
+    def _get_incremental_path(self, repo_id: str, commit_hash: str) -> str:
+        """Get path for incremental index file."""
+        return os.path.join(
+            self.base_path,
+            repo_id,
+            "incremental",
+            f"{commit_hash}.scip.incr.gz"
+        )

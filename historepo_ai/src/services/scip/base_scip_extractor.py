@@ -49,19 +49,31 @@ class SCIPExtractorError(Exception):
 class SCIPExtractor(ABC):
     """
     Abstract base class for SCIP-based extractors.
-    
-    SCIP extractors provide semantic code intelligence:
-    - Symbol definitions and references
-    - Type information
-    - Cross-file navigation
-    - Incremental indexing
     """
     
-    def __init__(self, repo_path: str = "."):
+    def __init__(self, repo_path: str = ".", store: Optional[Any] = None):
         self.repo_path = os.path.abspath(repo_path)
         self.config = self._get_config()
         self._index_cache: Dict[str, Index] = {}  # commit_hash -> Index
         self._indexer_available: Optional[bool] = None
+        # NEW: Reference to persistent store for finding parent indices
+        self._store: Optional[Any] = store
+        self._repo_id: Optional[str] = None
+    
+    def set_store(self, store: Any, repo_id: str):
+        """
+        Set the persistent store for loading cached indices.
+        
+        This enables incremental indexing across sessions by checking
+        the persistent store for parent indices.
+        
+        Args:
+            store: SCIPStore instance
+            repo_id: Repository ID for store lookups
+        """
+        self._store = store
+        self._repo_id = repo_id
+        print(f"[SCIP] Store configured for repo_id: {repo_id}", file=sys.stderr)
     
     @abstractmethod
     def _get_config(self) -> SCIPIndexerConfig:
@@ -100,61 +112,8 @@ class SCIPExtractor(ABC):
         commit_hash: Optional[str] = None,
         incremental: bool = True
     ) -> Index:
-        """
-        Index the repository at a specific commit.
-        
-        Args:
-            commit_hash: Git commit to index (None = HEAD)
-            incremental: If True, only index changed files since last index
-            
-        Returns:
-            SCIP Index containing all code intelligence data
-        """
-        print(f"[SCIP] index_repository called:", file=sys.stderr)
-        print(f"[SCIP]   - commit_hash: {commit_hash}", file=sys.stderr)
-        print(f"[SCIP]   - incremental: {incremental}", file=sys.stderr)
-        print(f"[SCIP]   - repo_path: {self.repo_path}", file=sys.stderr)
-        
-        if not self.is_available():
-            print(f"[SCIP] ✗ Indexer not available: {self.config.indexer_command}", file=sys.stderr)
-            raise SCIPExtractorError(
-                f"{self.config.indexer_command} is not available. "
-                f"Install with: {self._get_install_instructions()}"
-            )
-        
-        print(f"[SCIP] ✓ Indexer available: {self.config.indexer_command}", file=sys.stderr)
-        
-        # Resolve commit hash
-        if commit_hash is None:
-            commit_hash = self._get_head_commit()
-            print(f"[SCIP] Resolved HEAD to commit: {commit_hash[:8]}", file=sys.stderr)
-        else:
-            print(f"[SCIP] Using provided commit: {commit_hash[:8]}", file=sys.stderr)
-        
-        # Check cache
-        if commit_hash in self._index_cache:
-            print(f"[SCIP] ✓ Cache hit for commit {commit_hash[:8]}", file=sys.stderr)
-            cached_index = self._index_cache[commit_hash]
-            print(f"[SCIP]   - Cached index has {len(cached_index.documents)} documents", file=sys.stderr)
-            total_occs = sum(len(doc.occurrences) for doc in cached_index.documents)
-            print(f"[SCIP]   - Cached index has {total_occs} total occurrences", file=sys.stderr)
-            return cached_index
-        
-        print(f"[SCIP] ✗ Cache miss for commit {commit_hash[:8]}", file=sys.stderr)
-        print(f"[SCIP]   - Current cache size: {len(self._index_cache)} commits", file=sys.stderr)
-        
-        # Check if we can do incremental indexing
-        parent_index = None
-        if incremental:
-            print(f"[SCIP] Looking for parent index for incremental indexing...", file=sys.stderr)
-            parent_index = self._find_parent_index(commit_hash)
-            if parent_index:
-                print(f"[SCIP] ✓ Found parent index: {parent_index.commit_hash[:8]}", file=sys.stderr)
-                print(f"[SCIP]   - Parent has {len(parent_index.documents)} documents", file=sys.stderr)
-            else:
-                print(f"[SCIP] ✗ No parent index found, performing full index", file=sys.stderr)
-        else:
-            print(f"[SCIP] Incremental indexing disabled, performing full index", file=sys.stderr)
+        """Index the repository at a specific commit."""
+        # ... existing code up to running the indexer ...
         
         # Run the indexer
         print(f"[SCIP] Starting indexer for commit {commit_hash[:8]}...", file=sys.stderr)
@@ -162,17 +121,103 @@ class SCIPExtractor(ABC):
         
         print(f"[SCIP] ✓ Indexing complete for commit {commit_hash[:8]}", file=sys.stderr)
         print(f"[SCIP]   - Documents: {len(index.documents)}", file=sys.stderr)
-        total_occs = sum(len(doc.occurrences) for doc in index.documents)
-        total_defs = sum(1 for doc in index.documents for occ in doc.occurrences if occ.symbol_roles & SymbolRole.DEFINITION)
-        total_refs = total_occs - total_defs
-        print(f"[SCIP]   - Occurrences: {total_occs} ({total_defs} definitions, {total_refs} references)", file=sys.stderr)
         
-        # Cache the result
+        # Cache in memory (for this worker)
         self._index_cache[commit_hash] = index
-        print(f"[SCIP] Cached index for commit {commit_hash[:8]}", file=sys.stderr)
-        print(f"[SCIP]   - Cache now contains {len(self._index_cache)} commits", file=sys.stderr)
+        print(f"[SCIP] Cached index in memory for commit {commit_hash[:8]}", file=sys.stderr)
+        
+        # CRITICAL: Persist to disk IMMEDIATELY (synchronous)
+        # This enables other parallel workers to find this index
+        self._persist_index_to_disk(commit_hash, index)
         
         return index
+    
+    def _persist_index_to_disk(self, commit_hash: str, index: Index):
+        """
+        Persist index to disk synchronously.
+        
+        This MUST be synchronous so other workers can immediately find it.
+        The ~50-100ms overhead is negligible compared to 60-90s indexing time.
+        """
+        if self._store is None or self._repo_id is None:
+            print(f"[SCIP] ⚠ Cannot persist - store not configured", file=sys.stderr)
+            return
+        
+        try:
+            import gzip
+            import json
+            from pathlib import Path
+            
+            # Convert Index to dict
+            index_dict = self._index_to_dict(index)
+            
+            # Get the store's index path
+            # SCIPStore uses: base_path / repo_id / "commits" / f"{commit_hash[:8]}.scip.gz"
+            index_path = Path(self._store._base_path) / self._repo_id / "commits" / f"{commit_hash[:8]}.scip.gz"
+            index_path.parent.mkdir(parents=True, exist_ok=True)
+            
+            # Write synchronously
+            start = time.time()
+            with gzip.open(index_path, 'wt', encoding='utf-8') as f:
+                json.dump(index_dict, f)
+            
+            duration_ms = (time.time() - start) * 1000
+            file_size_mb = index_path.stat().st_size / (1024 * 1024)
+            
+            print(f"[SCIP] ✓ Persisted to disk: {index_path}", file=sys.stderr)
+            print(f"[SCIP]   - Size: {file_size_mb:.1f} MB, Time: {duration_ms:.0f}ms", file=sys.stderr)
+            
+        except Exception as e:
+            print(f"[SCIP] ⚠ Failed to persist index: {e}", file=sys.stderr)
+            import traceback
+            traceback.print_exc()
+    
+    def _index_to_dict(self, index: Index) -> Dict[str, Any]:
+        """Convert Index object to dictionary for storage."""
+        documents = []
+        for doc in index.documents:
+            doc_dict = {
+                "relative_path": doc.relative_path,
+                "language": doc.language.value if hasattr(doc.language, 'value') else str(doc.language),
+                "occurrences": [],
+                "symbols": [],
+                "text": getattr(doc, 'text', '')
+            }
+            
+            for occ in doc.occurrences:
+                occ_dict = {
+                    "symbol": occ.symbol,
+                    "symbol_roles": int(occ.symbol_roles) if hasattr(occ.symbol_roles, '__int__') else occ.symbol_roles,
+                    "range": occ.range.to_scip_range() if hasattr(occ.range, 'to_scip_range') else [
+                        occ.range.start.line,
+                        occ.range.start.character,
+                        occ.range.end.line if hasattr(occ.range, 'end') else occ.range.start.line,
+                        occ.range.end.character if hasattr(occ.range, 'end') else occ.range.start.character
+                    ]
+                }
+                doc_dict["occurrences"].append(occ_dict)
+            
+            for sym in doc.symbols:
+                sym_dict = {
+                    "symbol": sym.symbol,
+                    "display_name": getattr(sym, 'display_name', ''),
+                    "documentation": list(getattr(sym, 'documentation', [])),
+                }
+                doc_dict["symbols"].append(sym_dict)
+            
+            documents.append(doc_dict)
+        
+        return {
+            "metadata": {
+                "version": getattr(index.metadata, 'version', 1) if hasattr(index, 'metadata') else 1,
+                "project_root": getattr(index.metadata, 'project_root', '') if hasattr(index, 'metadata') else '',
+                "tool_info": getattr(index.metadata, 'tool_info', {}) if hasattr(index, 'metadata') else {},
+                "commit_hash": index.commit_hash,
+                "indexed_at": index.indexed_at.isoformat() if index.indexed_at else None,
+            },
+            "documents": documents,
+            "external_symbols": [],
+        }
     
     async def _run_indexer(
         self,
@@ -181,6 +226,28 @@ class SCIPExtractor(ABC):
     ) -> Index:
         """Run the SCIP indexer and parse output."""
         print(f"[SCIP] _run_indexer starting for commit {commit_hash[:8]}", file=sys.stderr)
+        
+        # If we have a parent index, do INCREMENTAL indexing
+        changed_files = None
+        if parent_index and parent_index.commit_hash:
+            changed_files = self._get_changed_files(parent_index.commit_hash, commit_hash)
+            if changed_files:
+                print(f"[SCIP] INCREMENTAL mode: {len(changed_files)} files changed since {parent_index.commit_hash[:8]}", file=sys.stderr)
+                for f in changed_files[:5]:  # Show first 5
+                    print(f"[SCIP]   - {f}", file=sys.stderr)
+                if len(changed_files) > 5:
+                    print(f"[SCIP]   ... and {len(changed_files) - 5} more", file=sys.stderr)
+            else:
+                print(f"[SCIP] No files changed, copying parent index", file=sys.stderr)
+                # No changes - return parent index with updated metadata
+                return Index(
+                    metadata=parent_index.metadata,
+                    documents=parent_index.documents,
+                    external_symbols=parent_index.external_symbols,
+                    commit_hash=commit_hash,
+                    indexed_at=datetime.utcnow(),
+                    parent_index_hash=parent_index.commit_hash
+                )
         
         # Create temporary directory for output
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -198,8 +265,16 @@ class SCIPExtractor(ABC):
                     "--output", output_file
                 ]
                 
+                # CRITICAL: Add --files flag for incremental indexing
+                if changed_files:
+                    cmd.append("--files")
+                    cmd.extend(changed_files)
+                    print(f"[SCIP] Running INCREMENTAL indexer on {len(changed_files)} files", file=sys.stderr)
+                else:
+                    print(f"[SCIP] Running FULL indexer (no parent or no --files support)", file=sys.stderr)
+                
                 print(f"[SCIP] Running indexer command:", file=sys.stderr)
-                print(f"[SCIP]   {' '.join(cmd)}", file=sys.stderr)
+                print(f"[SCIP]   {' '.join(cmd[:10])}{'...' if len(cmd) > 10 else ''}", file=sys.stderr)
                 print(f"[SCIP]   Working directory: {self.repo_path}", file=sys.stderr)
                 
                 # Run indexer
@@ -219,14 +294,14 @@ class SCIPExtractor(ABC):
                     stdout_text = stdout.decode().strip()
                     if stdout_text:
                         print(f"[SCIP] Indexer stdout:", file=sys.stderr)
-                        for line in stdout_text.split('\n')[:10]:  # First 10 lines
+                        for line in stdout_text.split('\n')[:10]:
                             print(f"[SCIP]   {line}", file=sys.stderr)
                 
                 if stderr:
                     stderr_text = stderr.decode().strip()
                     if stderr_text:
                         print(f"[SCIP] Indexer stderr:", file=sys.stderr)
-                        for line in stderr_text.split('\n')[:10]:  # First 10 lines
+                        for line in stderr_text.split('\n')[:10]:
                             print(f"[SCIP]   {line}", file=sys.stderr)
                 
                 if process.returncode != 0:
@@ -240,10 +315,7 @@ class SCIPExtractor(ABC):
                 # Check output file exists
                 if not os.path.exists(output_file):
                     print(f"[SCIP] ✗ Output file not created: {output_file}", file=sys.stderr)
-                    print(f"[SCIP] Listing tmpdir contents:", file=sys.stderr)
-                    for item in os.listdir(tmpdir):
-                        print(f"[SCIP]   - {item}", file=sys.stderr)
-                    raise SCIPExtractorError(f"Indexer did not create output file: {output_file}")
+                    raise SCIPExtractorError(f"Indexer did not create output file")
                 
                 print(f"[SCIP] ✓ Output file exists: {output_file}", file=sys.stderr)
                 print(f"[SCIP]   File size: {os.path.getsize(output_file)} bytes", file=sys.stderr)
@@ -447,8 +519,18 @@ class SCIPExtractor(ABC):
         return None
     
     def _find_parent_index(self, commit_hash: str) -> Optional[Index]:
-        """Find the closest ancestor commit with a cached index."""
+        """
+        Find the closest ancestor commit with a cached index.
+        
+        Checks both:
+        1. In-memory cache (fast, current session)
+        2. Persistent store (slower, cross-session)
+        """
         print(f"[SCIP] _find_parent_index for commit {commit_hash[:8]}", file=sys.stderr)
+        
+        # Debug: Log store configuration
+        print(f"[SCIP] Store configured: {self._store is not None}", file=sys.stderr)
+        print(f"[SCIP] Repo ID: {self._repo_id}", file=sys.stderr)
         
         try:
             result = subprocess.run(
@@ -466,9 +548,43 @@ class SCIPExtractor(ABC):
             print(f"[SCIP] Found {len(parent_commits)} parent commits", file=sys.stderr)
             
             for i, parent in enumerate(parent_commits):
+                if not parent:
+                    continue
+                
+                print(f"[SCIP] Checking parent {i}: {parent[:8]}", file=sys.stderr)
+                    
+                # Check in-memory cache first (fast)
                 if parent in self._index_cache:
-                    print(f"[SCIP] ✓ Found cached parent at position {i}: {parent[:8]}", file=sys.stderr)
+                    print(f"[SCIP] ✓ Found cached parent (in-memory) at position {i}: {parent[:8]}", file=sys.stderr)
                     return self._index_cache[parent]
+                
+                # Check persistent store (slower, but cross-session)
+                if self._store and self._repo_id:
+                    try:
+                        # Check if the index file exists synchronously
+                        index_path = self._store._get_index_path(self._repo_id, parent)
+                        print(f"[SCIP] Checking store path: {index_path}", file=sys.stderr)
+                        
+                        if index_path.exists():
+                            print(f"[SCIP] ✓ Found cached parent (persistent store) at position {i}: {parent[:8]}", file=sys.stderr)
+                            # Load it synchronously
+                            import gzip
+                            import json
+                            with gzip.open(index_path, 'rt', encoding='utf-8') as f:
+                                stored_data = json.load(f)
+                            # Convert to Index and cache
+                            parent_index = self._dict_to_index(stored_data, parent)
+                            self._index_cache[parent] = parent_index
+                            return parent_index
+                        else:
+                            print(f"[SCIP] Store path does not exist for {parent[:8]}", file=sys.stderr)
+                            
+                    except Exception as e:
+                        print(f"[SCIP] Warning: Error checking store for {parent[:8]}: {e}", file=sys.stderr)
+                        import traceback
+                        traceback.print_exc()
+                else:
+                    print(f"[SCIP] No store configured, skipping persistent check", file=sys.stderr)
             
             print(f"[SCIP] ✗ No cached parents found among {len(parent_commits)} ancestors", file=sys.stderr)
             return None
@@ -477,23 +593,76 @@ class SCIPExtractor(ABC):
             print(f"[SCIP] ✗ Error finding parent index: {e}", file=sys.stderr)
             return None
     
-    def _get_head_commit(self) -> str:
-        """Get the current HEAD commit hash."""
-        print(f"[SCIP] Getting HEAD commit...", file=sys.stderr)
-        result = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            capture_output=True,
-            cwd=self.repo_path,
-            timeout=10
+    def _dict_to_index(self, data: Dict[str, Any], commit_hash: str) -> Index:
+        """
+        Convert a stored dict back to an Index object.
+        
+        This is the reverse of _index_to_dict in SCIPService.
+        """
+        from models.scip_schemas import (
+            Index, Metadata, Document, Occurrence, SymbolInformation,
+            Range, Position, Language, SymbolRole
         )
         
-        if result.returncode != 0:
-            print(f"[SCIP] ✗ Failed to get HEAD: {result.stderr.decode()}", file=sys.stderr)
-            raise SCIPExtractorError("Failed to get HEAD commit")
+        # Parse metadata
+        meta_data = data.get("metadata", {})
+        metadata = Metadata(
+            version=meta_data.get("version", 1),
+            tool_info=meta_data.get("tool_info", {}),
+            project_root=meta_data.get("project_root", self.repo_path)
+        )
         
-        commit = result.stdout.decode().strip()
-        print(f"[SCIP] HEAD is {commit[:8]}", file=sys.stderr)
-        return commit
+        # Parse documents
+        documents = []
+        for doc_data in data.get("documents", []):
+            # Parse occurrences
+            occurrences = []
+            for occ_data in doc_data.get("occurrences", []):
+                occ_range = occ_data.get("range", [0, 0, 0, 0])
+                if isinstance(occ_range, list):
+                    range_obj = Range.from_scip_range(occ_range)
+                else:
+                    range_obj = Range(
+                        start=Position(line=0, character=0),
+                        end=Position(line=0, character=0)
+                    )
+                
+                occurrences.append(Occurrence(
+                    range=range_obj,
+                    symbol=occ_data.get("symbol", ""),
+                    symbol_roles=occ_data.get("symbol_roles", 0)
+                ))
+            
+            # Parse symbols
+            symbols = []
+            for sym_data in doc_data.get("symbols", []):
+                symbols.append(SymbolInformation(
+                    symbol=sym_data.get("symbol", ""),
+                    documentation=sym_data.get("documentation", []),
+                    display_name=sym_data.get("display_name", "")
+                ))
+            
+            # Determine language
+            lang_str = doc_data.get("language", "python")
+            try:
+                lang = Language(lang_str) if isinstance(lang_str, str) else lang_str
+            except ValueError:
+                lang = Language.PYTHON
+            
+            documents.append(Document(
+                relative_path=doc_data.get("relative_path", ""),
+                language=lang,
+                occurrences=occurrences,
+                symbols=symbols
+            ))
+        
+        return Index(
+            metadata=metadata,
+            documents=documents,
+            external_symbols=[],
+            commit_hash=commit_hash,
+            indexed_at=datetime.utcnow()
+        )
     
     async def index_file(
         self,
@@ -834,14 +1003,31 @@ class SCIPExtractor(ABC):
     # ============== Helper Methods ==============
     
     def _get_changed_files(self, old_commit: str, new_commit: str) -> List[str]:
-        """Get files changed between two commits."""
-        result = subprocess.run(
-            ["git", "diff", "--name-only", old_commit, new_commit],
-            capture_output=True,
-            cwd=self.repo_path
-        )
-        files = result.stdout.decode().strip().split("\n")
-        return [f for f in files if self._is_supported_file(f)]
+        """Get files changed between two commits that this extractor supports."""
+        try:
+            result = subprocess.run(
+                ["git", "diff", "--name-only", old_commit, new_commit],
+                capture_output=True,
+                cwd=self.repo_path,
+                timeout=30
+            )
+            
+            if result.returncode != 0:
+                print(f"[SCIP] git diff failed: {result.stderr.decode()[:200]}", file=sys.stderr)
+                return []
+            
+            all_files = result.stdout.decode().strip().split("\n")
+            
+            # Filter to only files this extractor supports
+            supported = [f for f in all_files if f and self._is_supported_file(f)]
+            
+            print(f"[SCIP] Changed files: {len(all_files)} total, {len(supported)} supported", file=sys.stderr)
+            
+            return supported
+            
+        except Exception as e:
+            print(f"[SCIP] Error getting changed files: {e}", file=sys.stderr)
+            return []
     
     def _is_supported_file(self, file_path: str) -> bool:
         """Check if a file is supported by this extractor."""

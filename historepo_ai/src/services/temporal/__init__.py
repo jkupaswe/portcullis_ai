@@ -6,6 +6,8 @@ from .dependency_tracker import DependencyTracker
 from .breaking_change_detector import BreakingChangeDetector
 from .insight_accumulator import InsightAccumulator
 from .diff_analyzer import DiffAnalyzer
+from .git_diff_utils import GitDiffUtils, FileDiffInfo, ChangeStatus
+from .incremental_indexer import IncrementalIndexer, IncrementalIndexPlan, FileChange
 
 # Symbol name resolution (NEW)
 try:
@@ -62,6 +64,12 @@ __all__ = [
     "BreakingChangeDetector",
     "InsightAccumulator",
     "DiffAnalyzer",
+    "GitDiffUtils",
+    "FileDiffInfo",
+    "ChangeStatus",
+    "IncrementalIndexer",
+    "IncrementalIndexPlan",
+    "FileChange",
     
     # Symbol name resolution (NEW)
     "SymbolNameResolver",

@@ -693,12 +693,16 @@ class NetworkXDependencyGraph:
         if centrality_type == "in_degree":
             # Normalize in-degree by max possible
             in_degrees = dict(self._graph.in_degree())
-            max_degree = max(in_degrees.values()) if in_degrees else 1
+            max_degree = max(in_degrees.values()) if in_degrees else 0
+            if max_degree == 0:
+                return {node: 0.0 for node in in_degrees}
             return {node: degree / max_degree for node, degree in in_degrees.items()}
         
         elif centrality_type == "out_degree":
             out_degrees = dict(self._graph.out_degree())
-            max_degree = max(out_degrees.values()) if out_degrees else 1
+            max_degree = max(out_degrees.values()) if out_degrees else 0
+            if max_degree == 0:
+                return {node: 0.0 for node in out_degrees}
             return {node: degree / max_degree for node, degree in out_degrees.items()}
         
         elif centrality_type == "betweenness":
@@ -716,9 +720,11 @@ class NetworkXDependencyGraph:
         else:
             # Default to in-degree
             in_degrees = dict(self._graph.in_degree())
-            max_degree = max(in_degrees.values()) if in_degrees else 1
+            max_degree = max(in_degrees.values()) if in_degrees else 0
+            if max_degree == 0:
+                return {node: 0.0 for node in in_degrees}
             return {node: degree / max_degree for node, degree in in_degrees.items()}
-
+        
     # ==================== LLM-Friendly Serialization ====================
     
     def to_llm_summary(self, max_symbols: int = 20, max_deps: int = 30) -> str:

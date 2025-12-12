@@ -133,6 +133,9 @@ class SCIPService:
             try:
                 extractor = get_scip_extractor(lang, repo_path)
                 if extractor and extractor.is_available():
+                    # NEW: Connect extractor to persistent store for cross-session caching
+                    if hasattr(extractor, 'set_store'):
+                        extractor.set_store(self.store, self.repo_id)
                     self._extractors[lang] = extractor
             except Exception as e:
                 print(f"[SCIPService] Failed to init {lang} extractor: {e}")

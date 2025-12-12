@@ -113,6 +113,142 @@ class PythonSCIPExtractor(SCIPExtractor):
             return SymbolType.CONSTANT
         
         return SymbolType.VARIABLE
+    
+    async def index_files(
+        self,
+        files: List[str],
+        commit_hash: Optional[str] = None
+    ) -> Index:
+        """
+        Index specific files only using --files flag.
+        
+        This is the key optimization for incremental indexing.
+        Instead of indexing the entire repository, only index
+        the specified files.
+        
+        Args:
+            files: List of file paths (relative to repo root)
+            commit_hash: Git commit hash for metadata
+            
+        Returns:
+            Index containing only the specified files
+        """
+        if not files:
+            # Return empty index
+            return Index(
+                metadata=Metadata(
+                    version=1,
+                    tool_info={"name": "scip-python", "version": "incremental"},
+                    project_root=self.repo_path
+                ),
+                documents=[],
+                commit_hash=commit_hash or ""
+            )
+        
+        if not self.is_available():
+            # Fall back to tree-sitter for individual files
+            return await self._index_files_with_tree_sitter(files, commit_hash)
+        
+        print(f"[PythonSCIP] Indexing {len(files)} specific files", file=sys.stderr)
+        
+        # Create temporary directory for output
+        with tempfile.TemporaryDirectory() as tmpdir:
+            output_file = os.path.join(tmpdir, "index.scip")
+            
+            # Build command with --files flag
+            cmd = [
+                self.config.indexer_command
+            ] + self.config.indexer_args + [
+                "--output", output_file,
+                "--files"
+            ] + files
+            
+            print(f"[PythonSCIP] Running: {' '.join(cmd[:10])}... ({len(files)} files)", file=sys.stderr)
+            
+            try:
+                result = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    cwd=self.repo_path,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE
+                )
+                
+                stdout, stderr = await asyncio.wait_for(
+                    result.communicate(),
+                    timeout=120  # 2 minutes for incremental
+                )
+                
+                if result.returncode != 0:
+                    error_msg = stderr.decode()[:500]
+                    print(f"[PythonSCIP] Indexer failed: {error_msg}", file=sys.stderr)
+                    # Fall back to tree-sitter
+                    return await self._index_files_with_tree_sitter(files, commit_hash)
+                
+                # Parse output
+                if os.path.exists(output_file):
+                    return self._parse_scip_output(output_file, commit_hash or "", None)
+                else:
+                    print(f"[PythonSCIP] No output file generated", file=sys.stderr)
+                    return await self._index_files_with_tree_sitter(files, commit_hash)
+                    
+            except asyncio.TimeoutError:
+                print(f"[PythonSCIP] Timeout indexing files", file=sys.stderr)
+                return await self._index_files_with_tree_sitter(files, commit_hash)
+            except Exception as e:
+                print(f"[PythonSCIP] Error: {e}", file=sys.stderr)
+                return await self._index_files_with_tree_sitter(files, commit_hash)
+    
+    async def _index_files_with_tree_sitter(
+        self,
+        files: List[str],
+        commit_hash: Optional[str] = None
+    ) -> Index:
+        """
+        Index specific files using tree-sitter fallback.
+        
+        Used when scip-python is not available or fails.
+        """
+        print(f"[PythonSCIP] Using tree-sitter for {len(files)} files", file=sys.stderr)
+        
+        documents = []
+        fallback = self._get_tree_sitter_fallback() if hasattr(self, '_get_tree_sitter_fallback') else None
+        
+        for file_path in files:
+            try:
+                full_path = os.path.join(self.repo_path, file_path)
+                
+                if not os.path.exists(full_path):
+                    continue
+                
+                with open(full_path, 'r', encoding='utf-8', errors='replace') as f:
+                    content = f.read()
+                
+                if fallback:
+                    symbols = fallback.extract_symbols(content)
+                    doc = self._symbols_to_document(file_path, content, symbols)
+                else:
+                    # Minimal document without symbol extraction
+                    doc = Document(
+                        relative_path=file_path,
+                        language=Language.PYTHON,
+                        text=content
+                    )
+                
+                documents.append(doc)
+                
+            except Exception as e:
+                print(f"[PythonSCIP] Error indexing {file_path}: {e}", file=sys.stderr)
+                continue
+        
+        return Index(
+            metadata=Metadata(
+                version=1,
+                tool_info={"name": "tree-sitter", "version": "fallback-incremental"},
+                project_root=self.repo_path
+            ),
+            documents=documents,
+            commit_hash=commit_hash or ""
+        )
 
 
 class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
