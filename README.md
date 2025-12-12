@@ -216,16 +216,3 @@ MIT License—use freely, attribute back.
 Inspired by SCIP (Sourcegraph), MCP (Anthropic), and NetworkX. Thanks to jkupaswe for solo development.
 
 For issues: [GitHub Issues](https://github.com/jkupaswe/historepo_ai/issues).
-
----
-
-### Key Citations
-- [Real Python: Creating Great README Files](https://realpython.com/readme-python-project/)
-- [freeCodeCamp: How to Structure Your README](https://www.freecodecamp.org/news/how-to-structure-your-readme-file/)
-- [GitHub: How to Write a Good README](https://github.com/banesullivan/README)
-- [Medium: Ultimate Guide to README.md](https://medium.com/@kc_clintone/the-ultimate-guide-to-writing-a-great-readme-md-for-your-project-3d49c2023357)
-- [Cornell: Writing READMEs for Research Code](https://data.research.cornell.edu/data-management/sharing/writing-readmes-for-research-code-software/)
-- [Stack Overflow: Python Docstrings to README](https://stackoverflow.com/questions/36237477/python-docstrings-to-github-readme-md)
-- [Prosamik: Best Practices for Project README](https://prosamik.com/blogs/best-practices-for-writing-a-clear-and-effective-project-readme)
-- [Dev.to: Organizing Python Codebases](https://dev.to/olgabraginskaya/12-steps-to-organize-and-maintain-your-python-codebase-for-beginners-18bb)
-- [Reddit: How to Write a README](https://www.reddit.com/r/learnprogramming/comments/vxfku6/how_to_write_a_readme/)
