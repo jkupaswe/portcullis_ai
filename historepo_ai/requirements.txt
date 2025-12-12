@@ -8,7 +8,7 @@ gitpython>=3.1.40
 httpx>=0.25.0
 
 # Graph Analysis (Temporal Coupling)
-networkx>=3.0
+networkx>=3.2.1
 
 # Data Validation
 pydantic>=2.0.0
@@ -22,10 +22,12 @@ python-dotenv>=1.0.0
 # GitHub API (Optional)
 PyGithub>=2.1.0
 
-# Language-Agnostic Symbol Extraction (Core)
+# ==================== Symbol Extraction ====================
+
+# Tree-sitter Core (In-process parsing)
 tree-sitter>=0.21.0
 
-# Language Grammars - Install as needed
+# Tree-sitter Language Grammars
 tree-sitter-python>=0.21.0
 tree-sitter-typescript>=0.21.0
 tree-sitter-java>=0.21.0
@@ -34,3 +36,56 @@ tree-sitter-rust>=0.21.0
 tree-sitter-c>=0.21.0
 tree-sitter-cpp>=0.21.0
 tree-sitter-c-sharp>=0.21.0
+
+# ==================== SCIP Indexers ====================
+
+# Note: SCIP indexers are installed separately as system tools:
+#
+# Python:
+#   npm install -g @sourcegraph/scip-python
+#   Requires: Node.js v16+ and Python 3.10+
+#
+# TypeScript/JavaScript:
+#   npm install -g @sourcegraph/scip-typescript
+#
+# Java:
+#   Download from https://github.com/sourcegraph/scip-java/releases
+#   Or: cs install --contrib scip-java
+#
+# Go:
+#   go install github.com/sourcegraph/scip-go@latest
+#
+# Rust:
+#   rust-analyzer scip . (built into rust-analyzer)
+#
+# C/C++:
+#   Download scip-clang from https://github.com/nicovank/scip-clang/releases
+#   Requires: compile_commands.json (cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON)
+#
+# C#:
+#   dotnet tool install --global scip-dotnet
+#   Requires: .NET SDK 6.0+
+
+# ==================== SCIP Protocol Support ====================
+
+# Protocol Buffers (for parsing SCIP output)
+protobuf>=4.21.0
+grpcio-tools>=1.59.0
+
+# TOML parsing (for Rust Cargo.toml)
+toml>=0.10.0
+
+# ==================== Testing ====================
+
+pytest>=7.0.0
+pytest-asyncio>=0.21.0
+pytest-cov>=4.0.0
+pytest-mock>=3.10.0
+
+# ==================== Development ====================
+
+# Type checking
+mypy>=1.0.0
+
+# Linting
+ruff>=0.1.0

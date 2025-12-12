@@ -1,6 +1,6 @@
 """
 Historepo.AI MCP Server
-Enhanced with Temporal Coupling and Living Legend features.
+Enhanced with Temporal Coupling, Living Legend, and Temporal SCIP features.
 
 Auto-detects git repository from workspace - no configuration needed.
 """
@@ -22,6 +22,19 @@ from services.coupling_service import CouplingService
 from services.legend_service import LegendService
 from storage.json_store import JSONStore
 
+# Import SCIP tools with absolute imports
+from server.scip_tools import get_scip_tools, handle_scip_tool
+from services.scip_service import SCIPService
+
+# Import installer tools
+from server.installer_tools import get_installer_tools, handle_installer_tool
+
+# Import temporal tools (NEW)
+from server.temporal_tools import get_temporal_tools, handle_temporal_tool
+
+# NEW: Import semantic tools
+from server.semantic_tools import get_semantic_tools, handle_semantic_tool
+
 # Initialize MCP Server
 server = Server("historepo-ai")
 
@@ -32,7 +45,7 @@ _services = {}
 def _find_git_root(start_path: str) -> str:
     """Find git repository root by searching upward from start_path."""
     current = os.path.abspath(start_path)
-    for _ in range(15):  # Increased search depth
+    for _ in range(15):
         git_dir = os.path.join(current, '.git')
         if os.path.isdir(git_dir):
             return current
@@ -40,47 +53,30 @@ def _find_git_root(start_path: str) -> str:
         if parent == current:
             break
         current = parent
-    return None  # Return None if no git repo found
+    return None
 
 
 def _resolve_repo_path(repo_path: str) -> str:
-    """
-    Resolve the actual git repository path from a given path.
-    
-    This is called for EVERY request to ensure we use the correct repo.
-    """
+    """Resolve the actual git repository path from a given path."""
     if not repo_path or repo_path == "." or repo_path == "./":
-        # Use current working directory
         repo_path = os.getcwd()
     
     repo_path = os.path.abspath(repo_path)
-    
-    # Find the git root from this path
     git_root = _find_git_root(repo_path)
     
     if git_root:
         return git_root
     
-    # If not found, try the environment variable (set at startup)
     auto_repo = os.environ.get('HISTOREPO_AUTO_REPO')
     if auto_repo and os.path.isdir(os.path.join(auto_repo, '.git')):
         return auto_repo
     
-    # Last resort: return the original path
     return repo_path
 
 
 def get_services(repo_path: str = None):
-    """
-    Get or create service instances for a repository.
-    
-    IMPORTANT: This properly resolves the repo_path for each call,
-    allowing the same MCP server to work with multiple repositories.
-    """
-    # Resolve the actual git repository path
+    """Get or create service instances for a repository."""
     resolved_path = _resolve_repo_path(repo_path)
-    
-    # Normalize for caching
     cache_key = os.path.normpath(resolved_path)
     
     if cache_key not in _services:
@@ -89,13 +85,11 @@ def get_services(repo_path: str = None):
         git_service = None
         actual_repo_path = None
         
-        # Try the resolved path
         try:
             git_service = GitService(resolved_path)
             actual_repo_path = resolved_path
         except Exception as e:
             print(f"[Historepo.AI] GitService failed for {resolved_path}: {e}", file=sys.stderr)
-            # Try parent directories
             current = resolved_path
             for _ in range(5):
                 parent = os.path.dirname(current)
@@ -109,18 +103,13 @@ def get_services(repo_path: str = None):
                     current = parent
         
         if not git_service:
-            raise ValueError(
-                f"No git repository found.\n"
-                f"Requested path: {repo_path}\n"
-                f"Resolved to: {resolved_path}\n"
-                f"Current working directory: {os.getcwd()}"
-            )
+            raise ValueError(f"No git repository found at {resolved_path}")
         
         print(f"[Historepo.AI] Using git repo: {actual_repo_path}", file=sys.stderr)
         
         store = JSONStore()
         
-        # LLM service - may fail if no API key configured
+        # LLM service
         llm_service = None
         llm_error = None
         try:
@@ -137,7 +126,7 @@ def get_services(repo_path: str = None):
         except ImportError:
             pass
         
-        # Legend service (requires LLM)
+        # Legend service
         legend_service = None
         legend_error = None
         if llm_service:
@@ -148,7 +137,8 @@ def get_services(repo_path: str = None):
         else:
             legend_error = llm_error
         
-        _services[cache_key] = {
+        # Build services dict
+        services_dict = {
             "git": git_service,
             "store": store,
             "llm": llm_service,
@@ -156,8 +146,37 @@ def get_services(repo_path: str = None):
             "legend": legend_service,
             "repo_path": actual_repo_path,
             "llm_error": llm_error,
-            "legend_error": legend_error
+            "legend_error": legend_error,
+            "scip": None,
+            "temporal": None  # NEW: Temporal service
         }
+        
+        # Add SCIP service
+        try:
+            scip_service = SCIPService(git_service)
+            services_dict["scip"] = scip_service
+            print(f"[MCP] SCIP service initialized", file=sys.stderr)
+        except Exception as e:
+            print(f"[MCP] SCIP service not available: {e}", file=sys.stderr)
+        
+        # Add Temporal SCIP service (NEW)
+        try:
+            from services.temporal import create_temporal_service
+            from storage.scip_store import SCIPStore
+            
+            scip_store = SCIPStore()
+            temporal_service = create_temporal_service(
+                git_service=git_service,
+                scip_service=services_dict.get("scip"),
+                llm_service=llm_service,
+                store=scip_store
+            )
+            services_dict["temporal"] = temporal_service
+            print(f"[MCP] Temporal SCIP service initialized", file=sys.stderr)
+        except Exception as e:
+            print(f"[MCP] Temporal SCIP service not available: {e}", file=sys.stderr)
+        
+        _services[cache_key] = services_dict
     
     return _services[cache_key]
 
@@ -165,209 +184,115 @@ def get_services(repo_path: str = None):
 @server.list_tools()
 async def list_tools():
     """Expose available tools to GitHub Copilot."""
-    return [
+    tools = [
         # === Original Tools ===
         Tool(
             name="get_file_history",
-            description="Returns the commit history and evolution story of a specific file. Use when asking 'Why does this file exist?' or 'Who changed this?'",
+            description="Returns the commit history and evolution story of a specific file.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "file_path": {
-                        "type": "string",
-                        "description": "Path to the file relative to repo root"
-                    },
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Absolute path to the git repository. Required when analyzing files outside the default workspace.",
-                        "default": "."
-                    }
+                    "file_path": {"type": "string", "description": "Path to the file"},
+                    "repo_path": {"type": "string", "description": "Repository path", "default": "."}
                 },
                 "required": ["file_path"]
             }
         ),
         Tool(
             name="get_commit_intent",
-            description="Analyzes a specific commit and explains the business intent behind the changes.",
+            description="Analyzes a specific commit and explains the business intent.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "commit_hash": {
-                        "type": "string",
-                        "description": "The commit SHA to analyze"
-                    },
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Absolute path to the git repository",
-                        "default": "."
-                    }
+                    "commit_hash": {"type": "string", "description": "The commit SHA"},
+                    "repo_path": {"type": "string", "default": "."}
                 },
                 "required": ["commit_hash"]
             }
         ),
         Tool(
             name="get_recent_changes",
-            description="Returns a narrative summary of recent commits in the repository.",
+            description="Returns a narrative summary of recent commits.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Absolute path to the git repository",
-                        "default": "."
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "description": "Number of recent commits to analyze",
-                        "default": 10
-                    }
+                    "repo_path": {"type": "string", "default": "."},
+                    "limit": {"type": "integer", "default": 10}
                 }
             }
         ),
         Tool(
-            name="search_commits_by_author",
-            description="Find all commits by a specific author.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "author_name": {
-                        "type": "string",
-                        "description": "Name or email of the commit author"
-                    },
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Absolute path to the git repository",
-                        "default": "."
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "description": "Maximum number of commits to return",
-                        "default": 20
-                    }
-                },
-                "required": ["author_name"]
-            }
-        ),
-        Tool(
-            name="get_file_blame",
-            description="Get line-by-line attribution for a file showing who wrote each section.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "file_path": {
-                        "type": "string",
-                        "description": "Path to the file relative to repo root"
-                    },
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Absolute path to the git repository",
-                        "default": "."
-                    }
-                },
-                "required": ["file_path"]
-            }
-        ),
-        
-        # === Temporal Coupling Tool ===
-        Tool(
             name="get_impact_analysis",
-            description="Analyzes temporal coupling to identify files that frequently change together. Use when modifying a file to see what other files might need changes.",
+            description="Analyzes temporal coupling to identify files that frequently change together.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "file_path": {
-                        "type": "string",
-                        "description": "Path to the file you are modifying"
-                    },
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Absolute path to the git repository",
-                        "default": "."
-                    },
-                    "threshold": {
-                        "type": "number",
-                        "description": "Minimum coupling percentage to report (0-100)",
-                        "default": 50
-                    }
+                    "file_path": {"type": "string", "description": "Path to the file"},
+                    "repo_path": {"type": "string", "default": "."},
+                    "threshold": {"type": "number", "default": 50}
                 },
                 "required": ["file_path"]
             }
         ),
-        
-        # === Living Legend Tool ===
         Tool(
             name="get_living_legend",
-            description="Returns an AI-generated narrative story of how a file evolved over time. Analyzes actual code diffs, not just commit messages. Shows snapshots before/after each epoch.",
+            description="Returns an AI-generated narrative story of how a file evolved over time.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "file_path": {
-                        "type": "string",
-                        "description": "Path to the file relative to repo root"
-                    },
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Absolute path to the git repository",
-                        "default": "."
-                    }
+                    "file_path": {"type": "string"},
+                    "repo_path": {"type": "string", "default": "."}
                 },
                 "required": ["file_path"]
             }
         ),
-        
-        # === Quick Summary Tool ===
         Tool(
             name="get_file_summary",
-            description="Get a quick one-line summary of a file's history without full analysis.",
+            description="Get a quick one-line summary of a file's history.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "file_path": {
-                        "type": "string",
-                        "description": "Path to the file relative to repo root"
-                    },
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Absolute path to the git repository",
-                        "default": "."
-                    }
+                    "file_path": {"type": "string"},
+                    "repo_path": {"type": "string", "default": "."}
                 },
                 "required": ["file_path"]
             }
         ),
-        
-        # === Coupling Stats Tool ===
         Tool(
             name="get_coupling_stats",
             description="Get statistics about file coupling in the repository.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Absolute path to the git repository",
-                        "default": "."
-                    }
+                    "repo_path": {"type": "string", "default": "."}
                 }
             }
         ),
-        
-        # === Debug Tool ===
         Tool(
             name="historepo_status",
-            description="Check the status of Historepo.AI services and configuration. Shows which repository is being analyzed.",
+            description="Check the status of Historepo.AI services and configuration.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Absolute path to the git repository to check",
-                        "default": "."
-                    }
+                    "repo_path": {"type": "string", "default": "."}
                 }
             }
         )
     ]
+    
+    # Add SCIP tools
+    tools.extend(get_scip_tools())
+    
+    # Add installer tools
+    tools.extend(get_installer_tools())
+    
+    # Add temporal tools (NEW)
+    tools.extend(get_temporal_tools())
+    
+    # Add semantic tools (NEW)
+    tools.extend(get_semantic_tools())
+    
+    return tools
 
 
 @server.call_tool()
@@ -375,30 +300,92 @@ async def call_tool(name: str, arguments: dict):
     """Handle tool invocations from GitHub Copilot."""
     repo_path = arguments.get("repo_path", ".")
     
-    # Log the request for debugging
-    print(f"[Historepo.AI] Tool: {name}, repo_path arg: {repo_path}", file=sys.stderr)
+    print(f"[Historepo.AI] Tool: {name}, repo_path: {repo_path}", file=sys.stderr)
     
     try:
+        # Check if it's a SCIP tool
+        scip_tool_names = [t.name for t in get_scip_tools()]
+        if name in scip_tool_names:
+            services = get_services(repo_path)
+            if services.get("scip") is None:
+                return [TextContent(type="text", text="SCIP service not available.")]
+            return await handle_scip_tool(name, arguments, services["scip"])
+        
+        # Check if it's an installer tool
+        installer_tool_names = [t.name for t in get_installer_tools()]
+        if name in installer_tool_names:
+            services = get_services(repo_path)
+            return await handle_installer_tool(name, arguments, services["repo_path"])
+        
+        # Check if it's a temporal tool (NEW)
+        temporal_tool_names = [t.name for t in get_temporal_tools()]
+        if name in temporal_tool_names:
+            services = get_services(repo_path)
+            if services.get("temporal") is None:
+                return [TextContent(
+                    type="text",
+                    text="⚠️ **Temporal SCIP service not available**\n\n"
+                         "This may be because:\n"
+                         "1. SCIP service is not initialized\n"
+                         "2. Required dependencies are missing\n\n"
+                         "Run `historepo_status` to check service availability."
+                )]
+            return await handle_temporal_tool(name, arguments, services["temporal"])
+        
+        # Check if it's a semantic tool (NEW)
+        semantic_tool_names = [t.name for t in get_semantic_tools()]
+        if name in semantic_tool_names:
+            services = get_services(repo_path)
+            # Get SCIP index for semantic analysis
+            scip_service = services.get("scip")
+            scip_index = {}
+            if scip_service:
+                try:
+                    # Get the current commit's index
+                    current_commit = services["git"].repo.head.commit.hexsha
+                    
+                    # IMPORTANT: Use the correct repo_id for this repository
+                    repo_id = scip_service.repo_id
+                    print(f"[Historepo.AI] Getting SCIP index for repo_id={repo_id}, commit={current_commit[:8]}", file=sys.stderr)
+                    
+                    scip_index = await scip_service.store.get_index(
+                        repo_id,  # Use repo_id from scip_service, not hardcoded
+                        current_commit
+                    ) or {}
+                    
+                    # If no cached index, try to generate one
+                    if not scip_index:
+                        print(f"[Historepo.AI] No cached index, generating...", file=sys.stderr)
+                        index_result = await scip_service.index_current_commit()
+                        # Get the first language's index that has documents
+                        for lang, data in index_result.items():
+                            if isinstance(data, dict) and data.get("documents"):
+                                scip_index = data
+                                break
+                    
+                    # Verify the index is for the correct repository
+                    if scip_index:
+                        docs = scip_index.get("documents", [])
+                        if docs:
+                            first_path = docs[0].get("relative_path", "")
+                            print(f"[Historepo.AI] Index contains {len(docs)} documents, first: {first_path}", file=sys.stderr)
+                            
+                except Exception as e:
+                    print(f"[Historepo.AI] Failed to get SCIP index: {e}", file=sys.stderr)
+            
+            return await handle_semantic_tool(name, arguments, scip_index, services["repo_path"])
+        
+        # Handle original tools
         services = get_services(repo_path)
         git_service = services["git"]
         
-        # Log which repo we're actually using
-        print(f"[Historepo.AI] Using repo: {services['repo_path']}", file=sys.stderr)
-        
-        # === Debug Status Tool ===
+        # === historepo_status ===
         if name == "historepo_status":
             status = "# 🔍 Historepo.AI Status\n\n"
-            status += f"**Requested Path:** {repo_path}\n"
-            status += f"**Resolved Repository:** {services['repo_path']}\n"
-            status += f"**Branch:** {git_service.get_current_branch()}\n"
-            status += f"**Server CWD:** {os.getcwd()}\n\n"
+            status += f"**Repository:** {services['repo_path']}\n"
+            status += f"**Branch:** {git_service.get_current_branch()}\n\n"
             
-            # Show cached repos
-            status += "## 🗂️ Cached Repositories\n\n"
-            for cached_path in _services.keys():
-                status += f"- `{cached_path}`\n"
-            
-            status += "\n## Services\n\n"
+            status += "## Services\n\n"
             status += f"- Git Service: ✅ Active\n"
             status += f"- Storage: ✅ {services['store'].base_path}\n"
             
@@ -418,14 +405,16 @@ async def call_tool(name: str, arguments: dict):
             else:
                 status += f"- Legend Service: ❌ {services.get('legend_error', 'Requires LLM')}\n"
             
-            # Show recent commits to verify repo
-            status += "\n## 📜 Recent Commits (verification)\n\n"
-            try:
-                commits = git_service.get_commit_history(limit=3)
-                for c in commits:
-                    status += f"- `{c.hexsha[:8]}`: {c.message.strip()[:50]}\n"
-            except Exception as e:
-                status += f"- Error: {e}\n"
+            if services.get('scip'):
+                status += f"- SCIP Service: ✅ Active\n"
+            else:
+                status += f"- SCIP Service: ❌ Not available\n"
+            
+            # NEW: Temporal service status
+            if services.get('temporal'):
+                status += f"- Temporal SCIP Service: ✅ Active\n"
+            else:
+                status += f"- Temporal SCIP Service: ❌ Not available\n"
             
             return [TextContent(type="text", text=status)]
         

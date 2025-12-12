@@ -1,0 +1,670 @@
+"""
+Temporal SCIP data models for tracking code evolution.
+"""
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Dict, List, Optional, Set, Tuple, Any
+from enum import Enum
+
+
+class ChangeType(Enum):
+    """Type of change to a symbol."""
+    CREATED = "created"
+    MODIFIED = "modified"
+    RENAMED = "renamed"
+    MOVED = "moved"
+    SIGNATURE_CHANGED = "signature_changed"
+    DEPRECATED = "deprecated"
+    DELETED = "deleted"
+    VISIBILITY_CHANGED = "visibility_changed"
+
+
+class BreakingChangeRisk(Enum):
+    """Risk level for breaking changes."""
+    NONE = "none"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
+class DependencyType(Enum):
+    """Type of dependency relationship."""
+    IMPORT = "import"
+    CALL = "call"
+    INHERITANCE = "inheritance"
+    IMPLEMENTATION = "implementation"
+    TYPE_REFERENCE = "type_reference"
+    INSTANTIATION = "instantiation"
+    PARAMETER = "parameter"
+    RETURN_TYPE = "return_type"
+
+
+@dataclass
+class SymbolSnapshot:
+    """Snapshot of a symbol at a specific commit."""
+    symbol_id: str
+    name: str
+    qualified_name: str
+    kind: str  # function, class, variable, etc.
+    file_path: str
+    line_number: int
+    signature: str
+    documentation: str
+    visibility: str  # public, private, protected
+    dependencies: List[str] = field(default_factory=list)
+    dependents: List[str] = field(default_factory=list)
+    commit_hash: str = ""
+    timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    
+    def to_dict(self) -> Dict:
+        """Convert to dictionary for serialization."""
+        return {
+            "symbol_id": self.symbol_id,
+            "name": self.name,
+            "qualified_name": self.qualified_name,
+            "kind": self.kind,
+            "file_path": self.file_path,
+            "line_number": self.line_number,
+            "signature": self.signature,
+            "documentation": self.documentation,
+            "visibility": self.visibility,
+            "dependencies": self.dependencies,
+            "dependents": self.dependents,
+            "commit_hash": self.commit_hash,
+            "timestamp": self.timestamp.isoformat()
+        }
+    
+    @classmethod
+    def from_dict(cls, data: Dict) -> "SymbolSnapshot":
+        """Create from dictionary."""
+        timestamp = data.get("timestamp")
+        if isinstance(timestamp, str):
+            # Handle ISO format strings
+            timestamp = datetime.fromisoformat(timestamp.replace('Z', '+00:00'))
+        elif timestamp is None:
+            timestamp = datetime.now(timezone.utc)
+        
+        return cls(
+            symbol_id=data["symbol_id"],
+            name=data["name"],
+            qualified_name=data["qualified_name"],
+            kind=data["kind"],
+            file_path=data["file_path"],
+            line_number=data["line_number"],
+            signature=data["signature"],
+            documentation=data["documentation"],
+            visibility=data["visibility"],
+            dependencies=data.get("dependencies", []),
+            dependents=data.get("dependents", []),
+            commit_hash=data.get("commit_hash", ""),
+            timestamp=timestamp
+        )
+
+
+@dataclass
+class SymbolChange:
+    """Represents a change to a symbol between commits."""
+    symbol_id: str
+    change_type: ChangeType
+    before: Optional[SymbolSnapshot]
+    after: Optional[SymbolSnapshot]
+    commit_hash: str
+    commit_message: str
+    author: str
+    timestamp: datetime
+    
+    # Detailed change info
+    signature_diff: Optional[str] = None
+    breaking_change_risk: BreakingChangeRisk = BreakingChangeRisk.NONE
+    affected_dependents: List[str] = field(default_factory=list)
+    migration_notes: str = ""
+    
+    def to_dict(self) -> Dict:
+        """Convert to dictionary for serialization."""
+        return {
+            "symbol_id": self.symbol_id,
+            "change_type": self.change_type.value,
+            "before": self.before.to_dict() if self.before else None,
+            "after": self.after.to_dict() if self.after else None,
+            "commit_hash": self.commit_hash,
+            "commit_message": self.commit_message,
+            "author": self.author,
+            "timestamp": self.timestamp.isoformat(),
+            "signature_diff": self.signature_diff,
+            "breaking_change_risk": self.breaking_change_risk.value,
+            "affected_dependents": self.affected_dependents,
+            "migration_notes": self.migration_notes
+        }
+    
+    @classmethod
+    def from_dict(cls, data: Dict) -> "SymbolChange":
+        """Create from dictionary."""
+        timestamp = data.get("timestamp")
+        if isinstance(timestamp, str):
+            timestamp = datetime.fromisoformat(timestamp)
+        elif timestamp is None:
+            timestamp = datetime.utcnow()
+        
+        return cls(
+            symbol_id=data.get("symbol_id", ""),
+            change_type=ChangeType(data.get("change_type", "modified")),
+            before=SymbolSnapshot.from_dict(data["before"]) if data.get("before") else None,
+            after=SymbolSnapshot.from_dict(data["after"]) if data.get("after") else None,
+            commit_hash=data.get("commit_hash", ""),
+            commit_message=data.get("commit_message", ""),
+            author=data.get("author", ""),
+            timestamp=timestamp,
+            signature_diff=data.get("signature_diff"),
+            breaking_change_risk=BreakingChangeRisk(data.get("breaking_change_risk", "none")),
+            affected_dependents=data.get("affected_dependents", []),
+            migration_notes=data.get("migration_notes", "")
+        )
+
+
+@dataclass
+class SymbolTimeline:
+    """Complete history of a symbol across commits."""
+    symbol_id: str
+    current_name: str
+    first_seen_commit: str
+    last_modified_commit: str
+    changes: List[SymbolChange] = field(default_factory=list)
+    total_modifications: int = 0
+    stability_score: float = 1.0  # 0.0 (volatile) to 1.0 (stable)
+    
+    # Accumulated insights
+    purpose_summary: str = ""
+    evolution_narrative: str = ""
+    common_change_patterns: List[str] = field(default_factory=list)
+    
+    def to_dict(self) -> Dict:
+        """Convert to dictionary for serialization."""
+        return {
+            "symbol_id": self.symbol_id,
+            "current_name": self.current_name,
+            "first_seen_commit": self.first_seen_commit,
+            "last_modified_commit": self.last_modified_commit,
+            "changes": [c.to_dict() for c in self.changes],
+            "total_modifications": self.total_modifications,
+            "stability_score": self.stability_score,
+            "purpose_summary": self.purpose_summary,
+            "evolution_narrative": self.evolution_narrative,
+            "common_change_patterns": self.common_change_patterns
+        }
+    
+    @classmethod
+    def from_dict(cls, data: Dict) -> "SymbolTimeline":
+        """Create from dictionary."""
+        return cls(
+            symbol_id=data.get("symbol_id", ""),
+            current_name=data.get("current_name", ""),
+            first_seen_commit=data.get("first_seen_commit", ""),
+            last_modified_commit=data.get("last_modified_commit", ""),
+            changes=[SymbolChange.from_dict(c) for c in data.get("changes", [])],
+            total_modifications=data.get("total_modifications", 0),
+            stability_score=data.get("stability_score", 1.0),
+            purpose_summary=data.get("purpose_summary", ""),
+            evolution_narrative=data.get("evolution_narrative", ""),
+            common_change_patterns=data.get("common_change_patterns", [])
+        )
+
+
+@dataclass
+class DependencyEdge:
+    """A dependency relationship between symbols with resolved names."""
+    source_symbol: str                # The symbol that depends (SCIP ID or display name)
+    target_symbol: str                # The symbol being depended on (SCIP ID)
+    dependency_type: str              # import, call, inheritance, etc.
+    first_seen: str                   # Commit where relationship started
+    last_seen: str                    # Most recent commit with relationship
+    is_active: bool = True
+    strength: float = 1.0             # How "strong" the coupling is
+    
+    # Location context
+    source_file: str = ""
+    source_range: Tuple[int, int] = (0, 0)  # (start_line, start_col)
+    
+    # Human-friendly resolved names
+    target_display_name: str = ""     # e.g., "SemanticAwareCompressionEngine"
+    target_qualified_name: str = ""   # e.g., "engine.semantic_compression_engine.SemanticAwareCompressionEngine"
+    target_category: str = ""         # e.g., "class", "function", "method"
+    source_display_name: str = ""     # Resolved source name
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return {
+            "source_symbol": self.source_symbol,
+            "target_symbol": self.target_symbol,
+            "dependency_type": self.dependency_type,
+            "first_seen": self.first_seen,
+            "last_seen": self.last_seen,
+            "is_active": self.is_active,
+            "strength": self.strength,
+            "source_file": self.source_file,
+            "source_range": list(self.source_range),
+            "target_display_name": self.target_display_name,
+            "target_qualified_name": self.target_qualified_name,
+            "target_category": self.target_category,
+            "source_display_name": self.source_display_name
+        }
+    
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "DependencyEdge":
+        """Create from dictionary."""
+        source_range = data.get("source_range", [0, 0])
+        if isinstance(source_range, list):
+            source_range = tuple(source_range)
+        
+        return cls(
+            source_symbol=data.get("source_symbol", ""),
+            target_symbol=data.get("target_symbol", ""),
+            dependency_type=data.get("dependency_type", ""),
+            first_seen=data.get("first_seen", ""),
+            last_seen=data.get("last_seen", ""),
+            is_active=data.get("is_active", True),
+            strength=data.get("strength", 1.0),
+            source_file=data.get("source_file", ""),
+            source_range=source_range,
+            target_display_name=data.get("target_display_name", ""),
+            target_qualified_name=data.get("target_qualified_name", ""),
+            target_category=data.get("target_category", ""),
+            source_display_name=data.get("source_display_name", "")
+        )
+    
+    def to_llm_description(self) -> str:
+        """Generate LLM-friendly description of this dependency."""
+        source = self.source_display_name or self.source_symbol
+        target = self.target_display_name or self.target_symbol
+        
+        if self.target_category:
+            return f"{source} → {self.target_category} `{target}` ({self.dependency_type})"
+        return f"{source} → `{target}` ({self.dependency_type})"
+    
+    def to_llm_detailed_description(self) -> str:
+        """Generate detailed LLM-friendly description with context."""
+        source = self.source_display_name or self.source_symbol
+        target = self.target_display_name or self.target_symbol
+        
+        parts = []
+        
+        # Main relationship
+        if self.target_category:
+            parts.append(f"**{source}** uses {self.target_category} **{target}**")
+        else:
+            parts.append(f"**{source}** depends on **{target}**")
+        
+        # Dependency type
+        parts.append(f"  - Type: {self.dependency_type}")
+        
+        # Location context
+        if self.source_file:
+            location = f"{self.source_file}"
+            if self.source_range and self.source_range[0] > 0:
+                location += f":{self.source_range[0]}"
+            parts.append(f"  - Location: `{location}`")
+        
+        # Qualified name if available
+        if self.target_qualified_name and self.target_qualified_name != target:
+            parts.append(f"  - Full path: `{self.target_qualified_name}`")
+        
+        # Temporal context
+        if self.first_seen:
+            if self.first_seen == self.last_seen:
+                parts.append(f"  - Seen in: commit `{self.first_seen[:8]}`")
+            else:
+                parts.append(f"  - First seen: `{self.first_seen[:8]}`, Last seen: `{self.last_seen[:8]}`")
+        
+        # Status
+        if not self.is_active:
+            parts.append(f"  - ⚠️ **Inactive** (dependency was removed)")
+        
+        # Strength indicator
+        if self.strength != 1.0:
+            strength_label = "weak" if self.strength < 0.5 else "moderate" if self.strength < 0.8 else "strong"
+            parts.append(f"  - Coupling strength: {strength_label} ({self.strength:.2f})")
+        
+        return "\n".join(parts)
+
+
+@dataclass
+class DependencyGraph:
+    """Dependency graph at a specific commit."""
+    commit_hash: str
+    edges: List[DependencyEdge] = field(default_factory=list)
+    nodes: Dict[str, SymbolSnapshot] = field(default_factory=dict)
+    
+    # Computed metrics
+    hotspots: List[str] = field(default_factory=list)
+    circular_deps: List[Tuple[str, str]] = field(default_factory=list)
+    
+    def to_dict(self) -> Dict:
+        """Convert to dictionary for serialization."""
+        return {
+            "commit_hash": self.commit_hash,
+            "edges": [e.to_dict() for e in self.edges],
+            "nodes": {k: v.to_dict() for k, v in self.nodes.items()},
+            "hotspots": self.hotspots,
+            "circular_deps": self.circular_deps
+        }
+    
+    @classmethod
+    def from_dict(cls, data: Dict) -> "DependencyGraph":
+        """Create from dictionary."""
+        return cls(
+            commit_hash=data.get("commit_hash", ""),
+            edges=[DependencyEdge.from_dict(e) for e in data.get("edges", [])],
+            nodes={k: SymbolSnapshot.from_dict(v) for k, v in data.get("nodes", {}).items()},
+            hotspots=data.get("hotspots", []),
+            circular_deps=[tuple(c) for c in data.get("circular_deps", [])]
+        )
+    
+    def to_networkx(self) -> "nx.DiGraph":
+        """
+        Convert to a NetworkX DiGraph for advanced analysis.
+        
+        Nodes contain symbol metadata, edges contain dependency info.
+        Use this for algorithms like:
+        - nx.ancestors(G, node) - find all dependents
+        - nx.descendants(G, node) - find all dependencies
+        - nx.simple_cycles(G) - find circular dependencies
+        - nx.in_degree_centrality(G) - find hotspots
+        
+        Returns:
+            NetworkX DiGraph with symbol and dependency attributes
+        
+        Raises:
+            ImportError: If NetworkX is not installed
+        """
+        try:
+            import networkx as nx
+        except ImportError:
+            raise ImportError(
+                "NetworkX is required for graph analysis. "
+                "Install with: pip install networkx"
+            )
+        
+        G = nx.DiGraph(commit_hash=self.commit_hash)
+        
+        # Add nodes with symbol metadata
+        for symbol_id, snapshot in self.nodes.items():
+            G.add_node(
+                symbol_id,
+                name=snapshot.name,
+                qualified_name=snapshot.qualified_name,
+                kind=snapshot.kind,
+                file_path=snapshot.file_path,
+                line_number=snapshot.line_number,
+                signature=snapshot.signature,
+                documentation=snapshot.documentation,
+                visibility=snapshot.visibility
+            )
+        
+        # Add edges with dependency metadata
+        for edge in self.edges:
+            if edge.is_active:
+                G.add_edge(
+                    edge.source_symbol,
+                    edge.target_symbol,
+                    type=edge.dependency_type,
+                    weight=edge.strength,
+                    first_seen=edge.first_seen,
+                    last_seen=edge.last_seen,
+                    source_file=edge.source_file,
+                    source_range=edge.source_range
+                )
+        
+        return G
+    
+    @classmethod
+    def from_networkx(cls, G: "nx.DiGraph") -> "DependencyGraph":
+        """
+        Create a DependencyGraph from a NetworkX DiGraph.
+        
+        Args:
+            G: NetworkX DiGraph with node and edge attributes
+            
+        Returns:
+            DependencyGraph instance
+        """
+        commit_hash = G.graph.get("commit_hash", "")
+        
+        # Convert nodes
+        nodes = {}
+        for node, data in G.nodes(data=True):
+            nodes[node] = SymbolSnapshot(
+                symbol_id=node,
+                name=data.get("name", ""),
+                qualified_name=data.get("qualified_name", node),
+                kind=data.get("kind", "unknown"),
+                file_path=data.get("file_path", ""),
+                line_number=data.get("line_number", 0),
+                signature=data.get("signature", ""),
+                documentation=data.get("documentation", ""),
+                visibility=data.get("visibility", "public"),
+                commit_hash=commit_hash
+            )
+        
+        # Convert edges
+        edges = []
+        for u, v, data in G.edges(data=True):
+            edges.append(DependencyEdge(
+                source_symbol=u,
+                target_symbol=v,
+                dependency_type=data.get("type", "unknown"),
+                first_seen=data.get("first_seen", ""),
+                last_seen=data.get("last_seen", ""),
+                is_active=True,
+                strength=data.get("weight", 1.0),
+                source_file=data.get("source_file", ""),
+                source_range=data.get("source_range", [])
+            ))
+        
+        return cls(
+            commit_hash=commit_hash,
+            edges=edges,
+            nodes=nodes
+        )
+
+
+@dataclass
+class BreakingChangeAlert:
+    """Alert for a potential breaking change."""
+    alert_id: str
+    symbol_id: str
+    change_type: ChangeType
+    risk_level: BreakingChangeRisk
+    affected_files: List[str] = field(default_factory=list)
+    affected_symbols: List[str] = field(default_factory=list)
+    explanation: str = ""
+    suggested_actions: List[str] = field(default_factory=list)
+    historical_context: str = ""
+    commit_hash: str = ""
+    timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    
+    def to_dict(self) -> Dict:
+        """Convert to dictionary for serialization."""
+        return {
+            "alert_id": self.alert_id,
+            "symbol_id": self.symbol_id,
+            "change_type": self.change_type.value,
+            "risk_level": self.risk_level.value,
+            "affected_files": self.affected_files,
+            "affected_symbols": self.affected_symbols,
+            "explanation": self.explanation,
+            "suggested_actions": self.suggested_actions,
+            "historical_context": self.historical_context,
+            "commit_hash": self.commit_hash,
+            "timestamp": self.timestamp.isoformat()
+        }
+    
+    @classmethod
+    def from_dict(cls, data: Dict) -> "BreakingChangeAlert":
+        """Create from dictionary."""
+        timestamp = data.get("timestamp")
+        if isinstance(timestamp, str):
+            timestamp = datetime.fromisoformat(timestamp)
+        elif timestamp is None:
+            timestamp = datetime.utcnow()
+        
+        return cls(
+            alert_id=data.get("alert_id", ""),
+            symbol_id=data.get("symbol_id", ""),
+            change_type=ChangeType(data.get("change_type", "modified")),
+            risk_level=BreakingChangeRisk(data.get("risk_level", "none")),
+            affected_files=data.get("affected_files", []),
+            affected_symbols=data.get("affected_symbols", []),
+            explanation=data.get("explanation", ""),
+            suggested_actions=data.get("suggested_actions", []),
+            historical_context=data.get("historical_context", ""),
+            commit_hash=data.get("commit_hash", ""),
+            timestamp=timestamp
+        )
+
+
+@dataclass
+class TemporalInsight:
+    """An accumulated insight about the codebase."""
+    insight_id: str
+    category: str  # architecture, patterns, risks, etc.
+    title: str
+    description: str
+    evidence: List[str] = field(default_factory=list)
+    confidence: float = 0.8
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    related_symbols: List[str] = field(default_factory=list)
+    
+    def to_dict(self) -> Dict:
+        """Convert to dictionary for serialization."""
+        return {
+            "insight_id": self.insight_id,
+            "category": self.category,
+            "title": self.title,
+            "description": self.description,
+            "evidence": self.evidence,
+            "confidence": self.confidence,
+            "created_at": self.created_at.isoformat(),
+            "updated_at": self.updated_at.isoformat(),
+            "related_symbols": self.related_symbols
+        }
+    
+    @classmethod
+    def from_dict(cls, data: Dict) -> "TemporalInsight":
+        """Create from dictionary."""
+        created_at = data.get("created_at")
+        if isinstance(created_at, str):
+            created_at = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+        elif created_at is None:
+            created_at = datetime.now(timezone.utc)
+        
+        updated_at = data.get("updated_at")
+        if isinstance(updated_at, str):
+            updated_at = datetime.fromisoformat(updated_at.replace('Z', '+00:00'))
+        elif updated_at is None:
+            updated_at = datetime.now(timezone.utc)
+        
+        return cls(
+            insight_id=data.get("insight_id", ""),
+            category=data.get("category", ""),
+            title=data.get("title", ""),
+            description=data.get("description", ""),
+            evidence=data.get("evidence", []),
+            confidence=data.get("confidence", 0.8),
+            created_at=created_at,
+            updated_at=updated_at,
+            related_symbols=data.get("related_symbols", [])
+        )
+
+
+@dataclass
+class TemporalContext:
+    """
+    Complete temporal context for the LLM.
+    This is what gets passed to understand "why" things are the way they are.
+    """
+    # Current state
+    current_commit: str
+    repository_age_days: int
+    total_commits_analyzed: int
+    
+    # Symbol-level insights
+    symbol_timelines: Dict[str, SymbolTimeline] = field(default_factory=dict)
+    
+    # Dependency insights
+    current_dependency_graph: Optional[DependencyGraph] = None
+    dependency_evolution: List[Dict] = field(default_factory=list)
+    
+    # Risk analysis
+    recent_breaking_changes: List[BreakingChangeAlert] = field(default_factory=list)
+    high_risk_symbols: List[str] = field(default_factory=list)
+    
+    # Accumulated understanding
+    architectural_insights: List[TemporalInsight] = field(default_factory=list)
+    pattern_insights: List[TemporalInsight] = field(default_factory=list)
+    
+    # Predictive
+    predicted_impacts: Dict[str, List[str]] = field(default_factory=dict)
+    
+    def to_dict(self) -> Dict:
+        """Convert to dictionary for serialization."""
+        return {
+            "current_commit": self.current_commit,
+            "repository_age_days": self.repository_age_days,
+            "total_commits_analyzed": self.total_commits_analyzed,
+            "symbol_timelines": {k: v.to_dict() for k, v in self.symbol_timelines.items()},
+            "current_dependency_graph": self.current_dependency_graph.to_dict() if self.current_dependency_graph else None,
+            "dependency_evolution": self.dependency_evolution,
+            "recent_breaking_changes": [a.to_dict() for a in self.recent_breaking_changes],
+            "high_risk_symbols": self.high_risk_symbols,
+            "architectural_insights": [i.to_dict() for i in self.architectural_insights],
+            "pattern_insights": [i.to_dict() for i in self.pattern_insights],
+            "predicted_impacts": self.predicted_impacts
+        }
+    
+    @classmethod
+    def from_dict(cls, data: Dict) -> "TemporalContext":
+        """Create from dictionary."""
+        dep_graph_data = data.get("current_dependency_graph")
+        
+        return cls(
+            current_commit=data.get("current_commit", ""),
+            repository_age_days=data.get("repository_age_days", 0),
+            total_commits_analyzed=data.get("total_commits_analyzed", 0),
+            symbol_timelines={
+                k: SymbolTimeline.from_dict(v) 
+                for k, v in data.get("symbol_timelines", {}).items()
+            },
+            current_dependency_graph=DependencyGraph.from_dict(dep_graph_data) if dep_graph_data else None,
+            dependency_evolution=data.get("dependency_evolution", []),
+            recent_breaking_changes=[
+                BreakingChangeAlert.from_dict(a) 
+                for a in data.get("recent_breaking_changes", [])
+            ],
+            high_risk_symbols=data.get("high_risk_symbols", []),
+            architectural_insights=[
+                TemporalInsight.from_dict(i) 
+                for i in data.get("architectural_insights", [])
+            ],
+            pattern_insights=[
+                TemporalInsight.from_dict(i) 
+                for i in data.get("pattern_insights", [])
+            ],
+            predicted_impacts=data.get("predicted_impacts", {})
+        )
+
+
+# Convenience exports
+__all__ = [
+    "ChangeType",
+    "BreakingChangeRisk",
+    "DependencyType",
+    "SymbolSnapshot",
+    "SymbolChange",
+    "SymbolTimeline",
+    "DependencyEdge",
+    "DependencyGraph",
+    "BreakingChangeAlert",
+    "TemporalInsight",
+    "TemporalContext",
+]

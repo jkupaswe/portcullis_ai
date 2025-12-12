@@ -1,0 +1,602 @@
+"""Storage layer for SCIP indices with commit-based versioning and temporal data."""
+import os
+import json
+import gzip
+import hashlib
+from pathlib import Path
+from datetime import datetime, timezone
+from typing import Dict, List, Tuple, Optional, Any
+from dataclasses import dataclass, asdict
+
+from .base_store import BaseStore
+
+
+@dataclass
+class SCIPIndexMetadata:
+    """Metadata for a stored SCIP index."""
+    commit_hash: str
+    indexed_at: datetime
+    language: str
+    file_count: int
+    symbol_count: int
+    reference_count: int
+    index_size_bytes: int
+    indexer_version: str
+
+
+@dataclass
+class IncrementalIndexDelta:
+    """Represents changes between two SCIP indices."""
+    base_commit: str
+    target_commit: str
+    added_files: List[str]
+    modified_files: List[str]
+    deleted_files: List[str]
+    added_symbols: List[Dict[str, Any]]
+    removed_symbols: List[str]
+
+
+class SCIPStore(BaseStore):
+    """
+    Persistent storage for SCIP indices with:
+    - Commit-based versioning
+    - Incremental delta storage
+    - Compression for efficiency
+    - Temporal data storage (timelines, insights, graphs)
+    - Resolved symbol name caching
+    """
+    
+    def __init__(self, base_path: str = None):
+        self.base_path = Path(base_path or Path.home() / ".historepo" / "scip_indices")
+        self.base_path.mkdir(parents=True, exist_ok=True)
+    
+    # ============== Path Helpers ==============
+    
+    def _hash_path(self, file_path: str) -> str:
+        """Create a safe filename hash from a file path."""
+        return hashlib.sha256(file_path.encode()).hexdigest()[:16]
+    
+    def _get_repo_path(self, repo_id: str) -> Path:
+        """Get storage path for a repository."""
+        return self.base_path / repo_id
+    
+    def _get_index_path(self, repo_id: str, commit_hash: str) -> Path:
+        """Get path for a specific commit's index."""
+        repo_path = self._get_repo_path(repo_id)
+        return repo_path / "commits" / f"{commit_hash[:8]}.scip.gz"
+    
+    def _get_temporal_path(self, repo_id: str) -> Path:
+        """Get path for temporal data."""
+        path = self._get_repo_path(repo_id) / "temporal"
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+    
+    # ============== BaseStore Implementations ==============
+    
+    async def get_legend(self, repo_id: str, file_path: str) -> Optional[Dict[str, Any]]:
+        """Get a stored legend for a file."""
+        legend_path = self._get_repo_path(repo_id) / "legends" / f"{self._hash_path(file_path)}.json"
+        if legend_path.exists():
+            with open(legend_path, 'r') as f:
+                return json.load(f)
+        return None
+    
+    async def save_legend(self, repo_id: str, file_path: str, legend: Dict[str, Any]) -> bool:
+        """Save a legend for a file."""
+        try:
+            legends_path = self._get_repo_path(repo_id) / "legends"
+            legends_path.mkdir(parents=True, exist_ok=True)
+            legend_path = legends_path / f"{self._hash_path(file_path)}.json"
+            with open(legend_path, 'w') as f:
+                json.dump(legend, f, indent=2, default=str)
+            return True
+        except Exception:
+            return False
+    
+    async def get_epoch_summaries(self, repo_id: str, file_path: str) -> List[Dict[str, Any]]:
+        """Get epoch summaries for a file."""
+        epochs_path = self._get_repo_path(repo_id) / "epochs" / f"{self._hash_path(file_path)}.json"
+        if epochs_path.exists():
+            with open(epochs_path, 'r') as f:
+                return json.load(f)
+        return []
+    
+    async def save_epoch_summary(self, repo_id: str, file_path: str, epoch: Dict[str, Any]) -> bool:
+        """Save an epoch summary for a file."""
+        try:
+            epochs_path = self._get_repo_path(repo_id) / "epochs"
+            epochs_path.mkdir(parents=True, exist_ok=True)
+            file_epochs_path = epochs_path / f"{self._hash_path(file_path)}.json"
+            
+            existing = []
+            if file_epochs_path.exists():
+                with open(file_epochs_path, 'r') as f:
+                    existing = json.load(f)
+            
+            existing.append(epoch)
+            
+            with open(file_epochs_path, 'w') as f:
+                json.dump(existing, f, indent=2, default=str)
+            return True
+        except Exception:
+            return False
+    
+    async def get_coupling_graph(self, repo_id: str) -> Optional[Dict[str, Any]]:
+        """Get the coupling graph for a repository."""
+        graph_path = self._get_repo_path(repo_id) / "coupling_graph.json"
+        if graph_path.exists():
+            with open(graph_path, 'r') as f:
+                return json.load(f)
+        return None
+    
+    async def save_coupling_graph(self, repo_id: str, graph: Dict[str, Any]) -> bool:
+        """Save the coupling graph for a repository."""
+        try:
+            self._get_repo_path(repo_id).mkdir(parents=True, exist_ok=True)
+            graph_path = self._get_repo_path(repo_id) / "coupling_graph.json"
+            with open(graph_path, 'w') as f:
+                json.dump(graph, f, indent=2, default=str)
+            return True
+        except Exception:
+            return False
+    
+    async def get_last_processed_commit(self, repo_id: str) -> Optional[str]:
+        """Get the last processed commit hash."""
+        meta_path = self._get_repo_path(repo_id) / "metadata.json"
+        if meta_path.exists():
+            with open(meta_path, 'r') as f:
+                data = json.load(f)
+                return data.get("last_processed_commit")
+        return None
+    
+    async def set_last_processed_commit(self, repo_id: str, commit_hash: str) -> bool:
+        """Set the last processed commit hash."""
+        try:
+            self._get_repo_path(repo_id).mkdir(parents=True, exist_ok=True)
+            meta_path = self._get_repo_path(repo_id) / "metadata.json"
+            
+            data = {}
+            if meta_path.exists():
+                with open(meta_path, 'r') as f:
+                    data = json.load(f)
+            
+            data["last_processed_commit"] = commit_hash
+            data["updated_at"] = datetime.now(timezone.utc).isoformat()
+            
+            with open(meta_path, 'w') as f:
+                json.dump(data, f, indent=2)
+            return True
+        except Exception:
+            return False
+    
+    # ============== SCIP Index Storage ==============
+    
+    async def save_index(
+        self, 
+        repo_id: str, 
+        commit_hash: str, 
+        index_data: Dict[str, Any],
+        metadata: SCIPIndexMetadata
+    ) -> bool:
+        """Save a SCIP index for a specific commit."""
+        try:
+            index_path = self._get_index_path(repo_id, commit_hash)
+            index_path.parent.mkdir(parents=True, exist_ok=True)
+            
+            with gzip.open(index_path, 'wt', encoding='utf-8') as f:
+                json.dump(index_data, f, default=str)
+            
+            await self._update_metadata(repo_id, commit_hash, metadata)
+            return True
+        except Exception as e:
+            print(f"[SCIPStore] Failed to save index: {e}")
+            return False
+    
+    async def get_index(self, repo_id: str, commit_hash: str) -> Optional[Dict[str, Any]]:
+        """Retrieve a SCIP index for a specific commit."""
+        index_path = self._get_index_path(repo_id, commit_hash)
+        
+        if not index_path.exists():
+            # Try short hash
+            commits_dir = self._get_repo_path(repo_id) / "commits"
+            if commits_dir.exists():
+                for f in commits_dir.glob(f"{commit_hash[:8]}*.scip.gz"):
+                    index_path = f
+                    break
+        
+        if not index_path.exists():
+            return None
+        
+        try:
+            with gzip.open(index_path, 'rt', encoding='utf-8') as f:
+                return json.load(f)
+        except Exception as e:
+            print(f"[SCIPStore] Failed to load index: {e}")
+            return None
+    
+    async def _update_metadata(
+        self, 
+        repo_id: str, 
+        commit_hash: str, 
+        metadata: SCIPIndexMetadata
+    ):
+        """Update repository metadata after indexing."""
+        meta_path = self._get_repo_path(repo_id) / "metadata.json"
+        
+        data = {}
+        if meta_path.exists():
+            with open(meta_path, 'r') as f:
+                data = json.load(f)
+        
+        data["last_commit"] = commit_hash
+        data["updated_at"] = datetime.now(timezone.utc).isoformat()  # Fixed
+        
+        if "indexed_commits" not in data:
+            data["indexed_commits"] = []
+        
+        data["indexed_commits"].append({
+            "commit_hash": commit_hash,
+            "indexed_at": metadata.indexed_at.isoformat(),
+            "language": metadata.language,
+            "file_count": metadata.file_count,
+            "symbol_count": metadata.symbol_count
+        })
+        
+        data["last_indexed_commit"] = commit_hash
+        data["updated_at"] = datetime.now(timezone.utc).isoformat()  # Fixed
+        
+        with open(meta_path, 'w') as f:
+            json.dump(data, f, indent=2)
+    
+    async def get_available_commits(self, repo_id: str) -> List[str]:
+        """Get list of commits with stored indices."""
+        commits_dir = self._get_repo_path(repo_id) / "commits"
+        if not commits_dir.exists():
+            return []
+        
+        return [f.stem.replace(".scip", "") for f in commits_dir.glob("*.scip.gz")]
+    
+    # ============== Temporal Data Storage (NEW) ==============
+    
+    async def save_symbol_timeline(
+        self, 
+        repo_id: str, 
+        symbol_id: str, 
+        timeline: Dict[str, Any]
+    ) -> bool:
+        """Save a symbol timeline."""
+        try:
+            timelines_path = self._get_temporal_path(repo_id) / "timelines"
+            timelines_path.mkdir(parents=True, exist_ok=True)
+            
+            timeline_path = timelines_path / f"{self._hash_path(symbol_id)}.json"
+            with open(timeline_path, 'w') as f:
+                json.dump(timeline, f, indent=2, default=str)
+            return True
+        except Exception as e:
+            print(f"[SCIPStore] Failed to save timeline: {e}")
+            return False
+    
+    async def get_symbol_timeline(
+        self, 
+        repo_id: str, 
+        symbol_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """Get a symbol timeline."""
+        timeline_path = self._get_temporal_path(repo_id) / "timelines" / f"{self._hash_path(symbol_id)}.json"
+        if timeline_path.exists():
+            with open(timeline_path, 'r') as f:
+                return json.load(f)
+        return None
+    
+    async def get_all_timelines(self, repo_id: str) -> List[Dict[str, Any]]:
+        """Get all symbol timelines."""
+        timelines_path = self._get_temporal_path(repo_id) / "timelines"
+        if not timelines_path.exists():
+            return []
+        
+        timelines = []
+        for f in timelines_path.glob("*.json"):
+            try:
+                with open(f, 'r') as file:
+                    timelines.append(json.load(file))
+            except Exception:
+                continue
+        return timelines
+    
+    async def save_dependency_graph(
+        self, 
+        repo_id: str, 
+        commit_hash: str, 
+        graph: Dict[str, Any]
+    ) -> bool:
+        """Save a dependency graph for a commit."""
+        try:
+            graphs_path = self._get_temporal_path(repo_id) / "dependency_graphs"
+            graphs_path.mkdir(parents=True, exist_ok=True)
+            
+            graph_path = graphs_path / f"{commit_hash[:8]}.json.gz"
+            with gzip.open(graph_path, 'wt', encoding='utf-8') as f:
+                json.dump(graph, f, default=str)
+            return True
+        except Exception as e:
+            print(f"[SCIPStore] Failed to save dependency graph: {e}")
+            return False
+    
+    async def get_dependency_graph(
+        self, 
+        repo_id: str, 
+        commit_hash: str
+    ) -> Optional[Dict[str, Any]]:
+        """Get a dependency graph for a commit."""
+        graph_path = self._get_temporal_path(repo_id) / "dependency_graphs" / f"{commit_hash[:8]}.json.gz"
+        if graph_path.exists():
+            try:
+                with gzip.open(graph_path, 'rt', encoding='utf-8') as f:
+                    return json.load(f)
+            except Exception:
+                pass
+        return None
+    
+    async def save_insight(
+        self, 
+        repo_id: str, 
+        insight: Dict[str, Any]
+    ) -> bool:
+        """Save a temporal insight."""
+        try:
+            insights_path = self._get_temporal_path(repo_id) / "insights"
+            insights_path.mkdir(parents=True, exist_ok=True)
+            
+            insight_id = insight.get("insight_id", hashlib.sha256(str(insight).encode()).hexdigest()[:16])
+            insight_path = insights_path / f"{insight_id}.json"
+            
+            with open(insight_path, 'w') as f:
+                json.dump(insight, f, indent=2, default=str)
+            return True
+        except Exception as e:
+            print(f"[SCIPStore] Failed to save insight: {e}")
+            return False
+    
+    async def get_all_insights(self, repo_id: str) -> List[Dict[str, Any]]:
+        """Get all temporal insights."""
+        insights_path = self._get_temporal_path(repo_id) / "insights"
+        if not insights_path.exists():
+            return []
+        
+        insights = []
+        for f in insights_path.glob("*.json"):
+            try:
+                with open(f, 'r') as file:
+                    insights.append(json.load(file))
+            except Exception:
+                continue
+        return insights
+    
+    async def save_breaking_change_alert(
+        self, 
+        repo_id: str, 
+        alert: Dict[str, Any]
+    ) -> bool:
+        """Save a breaking change alert."""
+        try:
+            alerts_path = self._get_temporal_path(repo_id) / "breaking_changes"
+            alerts_path.mkdir(parents=True, exist_ok=True)
+            
+            alert_id = alert.get("alert_id", hashlib.sha256(str(alert).encode()).hexdigest()[:16])
+            alert_path = alerts_path / f"{alert_id}.json"
+            
+            with open(alert_path, 'w') as f:
+                json.dump(alert, f, indent=2, default=str)
+            return True
+        except Exception as e:
+            print(f"[SCIPStore] Failed to save alert: {e}")
+            return False
+    
+    async def get_recent_breaking_changes(
+        self, 
+        repo_id: str, 
+        limit: int = 50
+    ) -> List[Dict[str, Any]]:
+        """Get recent breaking change alerts."""
+        alerts_path = self._get_temporal_path(repo_id) / "breaking_changes"
+        if not alerts_path.exists():
+            return []
+        
+        alerts = []
+        for f in sorted(alerts_path.glob("*.json"), reverse=True)[:limit]:
+            try:
+                with open(f, 'r') as file:
+                    alerts.append(json.load(file))
+            except Exception:
+                continue
+        return alerts
+    
+    async def save_temporal_context(
+        self, 
+        repo_id: str, 
+        context: Dict[str, Any]
+    ) -> bool:
+        """Save the current temporal context."""
+        try:
+            context_path = self._get_temporal_path(repo_id) / "context.json.gz"
+            with gzip.open(context_path, 'wt', encoding='utf-8') as f:
+                json.dump(context, f, default=str)
+            return True
+        except Exception as e:
+            print(f"[SCIPStore] Failed to save context: {e}")
+            return False
+    
+    async def get_temporal_context(self, repo_id: str) -> Optional[Dict[str, Any]]:
+        """Get the saved temporal context."""
+        context_path = self._get_temporal_path(repo_id) / "context.json.gz"
+        if context_path.exists():
+            try:
+                with gzip.open(context_path, 'rt', encoding='utf-8') as f:
+                    return json.load(f)
+            except Exception:
+                pass
+        return None
+    
+    async def cleanup_old_indices(
+        self, 
+        repo_id: str, 
+        keep_count: int = 50
+    ):
+        """Remove old indices to save space."""
+        commits_dir = self._get_repo_path(repo_id) / "commits"
+        if not commits_dir.exists():
+            return
+        
+        files = sorted(commits_dir.glob("*.scip.gz"), key=lambda f: f.stat().st_mtime)
+        
+        if len(files) > keep_count:
+            for f in files[:-keep_count]:
+                try:
+                    f.unlink()
+                except Exception:
+                    pass
+    
+    # ============== Resolved Names Storage ==============
+    
+    async def save_resolved_names(
+        self,
+        repo_id: str,
+        commit_hash: str,
+        resolved_names: Dict[str, Dict[str, Any]]
+    ) -> bool:
+        """
+        Save resolved symbol names for a commit.
+        
+        This enables fast lookup of human-friendly names without
+        re-running the name resolver on subsequent runs.
+        """
+        try:
+            names_dir = self._get_repo_path(repo_id) / "resolved_names"
+            names_dir.mkdir(parents=True, exist_ok=True)
+            
+            names_path = names_dir / f"{commit_hash[:8]}.json.gz"
+            
+            with gzip.open(names_path, 'wt', encoding='utf-8') as f:
+                json.dump(resolved_names, f)
+            
+            return True
+        except Exception as e:
+            print(f"[SCIPStore] Failed to save resolved names: {e}")
+            return False
+    
+    async def get_resolved_names(
+        self,
+        repo_id: str,
+        commit_hash: str
+    ) -> Optional[Dict[str, Dict[str, Any]]]:
+        """
+        Get cached resolved symbol names for a commit.
+        
+        Returns None if not cached.
+        """
+        names_path = self._get_repo_path(repo_id) / "resolved_names" / f"{commit_hash[:8]}.json.gz"
+        
+        if not names_path.exists():
+            return None
+        
+        try:
+            with gzip.open(names_path, 'rt', encoding='utf-8') as f:
+                return json.load(f)
+        except Exception as e:
+            print(f"[SCIPStore] Failed to load resolved names: {e}")
+            return None
+    
+    async def merge_resolved_names(
+        self,
+        repo_id: str,
+        commit_hash: str,
+        new_names: Dict[str, Dict[str, Any]]
+    ) -> bool:
+        """
+        Merge new resolved names with existing cache.
+        
+        This is useful for incremental updates where only some
+        symbols need to be resolved.
+        """
+        try:
+            existing = await self.get_resolved_names(repo_id, commit_hash) or {}
+            existing.update(new_names)
+            return await self.save_resolved_names(repo_id, commit_hash, existing)
+        except Exception as e:
+            print(f"[SCIPStore] Failed to merge resolved names: {e}")
+            return False
+    
+    async def get_all_resolved_names(self, repo_id: str) -> Dict[str, Dict[str, Any]]:
+        """
+        Get all resolved names across all commits.
+        
+        Useful for building a comprehensive symbol name cache.
+        """
+        all_names: Dict[str, Dict[str, Any]] = {}
+        names_dir = self._get_repo_path(repo_id) / "resolved_names"
+        
+        if not names_dir.exists():
+            return all_names
+        
+        for names_file in names_dir.glob("*.json.gz"):
+            try:
+                with gzip.open(names_file, 'rt', encoding='utf-8') as f:
+                    commit_names = json.load(f)
+                    all_names.update(commit_names)
+            except Exception as e:
+                print(f"[SCIPStore] Failed to load {names_file}: {e}")
+        
+        return all_names
+    
+    async def save_enriched_index(
+        self,
+        repo_id: str,
+        commit_hash: str,
+        index_data: Dict[str, Any],
+        resolved_names: Dict[str, Dict[str, Any]],
+        metadata: SCIPIndexMetadata
+    ) -> bool:
+        """
+        Save an enriched index with resolved names embedded.
+        
+        This creates a single file that contains both the SCIP index
+        and the resolved human-friendly names, making it self-contained
+        for future lookups.
+        """
+        try:
+            # Embed resolved names in the index
+            enriched = index_data.copy()
+            enriched["_resolved_names"] = resolved_names
+            enriched["_enriched_at"] = datetime.now(timezone.utc).isoformat()
+            
+            # Save the enriched index
+            return await self.save_index(repo_id, commit_hash, enriched, metadata)
+        except Exception as e:
+            print(f"[SCIPStore] Failed to save enriched index: {e}")
+            return False
+    
+    async def get_enriched_index(
+        self,
+        repo_id: str,
+        commit_hash: str
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Dict[str, Any]]]]:
+        """
+        Get an enriched index with resolved names.
+        
+        Returns:
+            Tuple of (index_data, resolved_names)
+            Both may be None if not found
+        """
+        index = await self.get_index(repo_id, commit_hash)
+        if not index:
+            return None, None
+        
+        # Extract embedded resolved names
+        resolved_names = index.pop("_resolved_names", None)
+        
+        # If not embedded, try loading from separate file
+        if resolved_names is None:
+            resolved_names = await self.get_resolved_names(repo_id, commit_hash)
+        
+        return index, resolved_names
