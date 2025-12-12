@@ -632,10 +632,11 @@ async def handle_temporal_tool(
     elif name == "get_temporal_context":
         context = await temporal_service.get_temporal_context()
         
-        if not context:
+        # Check if there was an error loading context
+        if context.get('error'):
             return [TextContent(
                 type="text",
-                text="❌ No temporal context available.\n\n"
+                text=f"❌ {context['error']}\n\n"
                      "Run `analyze_repository_temporal` first to build the context."
             )]
         

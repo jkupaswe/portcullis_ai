@@ -35,10 +35,10 @@ from models.temporal_schemas import (
 )
 
 
-# Skip all tests if NetworkX is not available
+# Skip all tests if no graph library is available
 pytestmark = pytest.mark.skipif(
     not HAS_NETWORKX_GRAPH,
-    reason="NetworkX graph implementation not available"
+    reason="No graph library available (rustworkx or networkx)"
 )
 
 
@@ -801,59 +801,51 @@ class TestPerformance:
 # ============== NetworkX-Specific Feature Tests ==============
 
 class TestNetworkXFeatures:
-    """Test NetworkX-specific features."""
+    """Test graph library-specific features."""
     
     def test_raw_graph_access(self, simple_graph):
-        """Test accessing the raw NetworkX graph."""
+        """Test accessing the raw graph."""
         raw_graph = simple_graph._graph
         
         assert raw_graph is not None
-        # Should be a DiGraph
-        assert raw_graph.is_directed()
+        # rustworkx PyDiGraph is always directed
+        # Check it's a rustworkx graph
+        import rustworkx as rx
+        assert isinstance(raw_graph, rx.PyDiGraph)
     
     def test_graph_centrality(self, complex_graph):
-        """Test computing centrality metrics."""
-        import networkx as nx
+        """Test computing centrality metrics using wrapper method."""
+        # Use our wrapper method instead of raw NetworkX
+        centrality = complex_graph.get_centrality("in_degree")
         
-        raw_graph = complex_graph._graph
+        assert len(centrality) == complex_graph.total_nodes
         
-        # Should be able to compute various centrality metrics
-        in_degree = nx.in_degree_centrality(raw_graph)
-        out_degree = nx.out_degree_centrality(raw_graph)
-        
-        assert len(in_degree) == complex_graph.total_nodes
-        assert len(out_degree) == complex_graph.total_nodes
+        # All values should be between 0 and 1
+        for symbol, score in centrality.items():
+            assert 0.0 <= score <= 1.0
     
     def test_graph_ancestors_descendants(self, complex_graph):
-        """Test finding ancestors and descendants."""
-        import networkx as nx
-        
-        raw_graph = complex_graph._graph
-        
-        # Find all ancestors (things that depend on User)
-        ancestors = nx.ancestors(raw_graph, "models/User#")
+        """Test finding ancestors and descendants using wrapper methods."""
+        # Use our transitive methods instead of NetworkX
+        # Find all symbols that transitively depend on User (ancestors in dependency sense)
+        dependents = complex_graph.get_transitive_dependents("models/User#")
         
         # Should find symbols that transitively depend on User
-        assert len(ancestors) > 0
+        assert len(dependents) > 0
     
     def test_shortest_path(self, complex_graph):
         """Test finding shortest path between symbols."""
-        import networkx as nx
-        
-        raw_graph = complex_graph._graph
+        # Use our find_path method instead of NetworkX
+        path = complex_graph.find_path(
+            "api/Handler#handle()",
+            "models/User#"
+        )
         
         # There should be a path from Handler to User
-        try:
-            path = nx.shortest_path(
-                raw_graph,
-                "api/Handler#handle()",
-                "models/User#"
-            )
+        if path:
             assert len(path) > 1
-        except nx.NetworkXNoPath:
-            # Path might not exist depending on graph structure
-            pass
-
+            assert path[0] == "api/Handler#handle()"
+            assert path[-1] == "models/User#"
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

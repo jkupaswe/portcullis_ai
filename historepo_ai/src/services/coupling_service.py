@@ -8,9 +8,17 @@ import sys
 # Ensure src is in path for absolute imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 from dataclasses import dataclass
 from collections import defaultdict
+
+# Try rustworkx first, fall back to networkx
+try:
+    import rustworkx as rx
+    HAS_RUSTWORKX = True
+except ImportError:
+    HAS_RUSTWORKX = False
+    rx = None
 
 try:
     import networkx as nx
@@ -18,6 +26,8 @@ try:
 except ImportError:
     HAS_NETWORKX = False
     nx = None
+
+HAS_GRAPH_LIBRARY = HAS_RUSTWORKX or HAS_NETWORKX
 
 from services.git_service import GitService
 from storage.base_store import BaseStore
@@ -28,8 +38,8 @@ class CouplingResult:
     """Result of coupling analysis for a file."""
     file_path: str
     coupled_files: List[Dict[str, any]]
-    warning_files: List[str]  # Files that should be checked
-    total_commits_analyzed: int
+    total_commits: int
+    coupling_strength: float
 
 
 class CouplingService:
@@ -51,43 +61,67 @@ class CouplingService:
         self.coupling_threshold = coupling_threshold
         self.repo_id = git_service.repo_path
         
-        if not HAS_NETWORKX:
+        if not HAS_GRAPH_LIBRARY:
             raise ImportError(
-                "networkx is required for coupling analysis. "
-                "Install with: pip install networkx"
+                "rustworkx or networkx is required for coupling analysis. "
+                "Install with: pip install rustworkx"
             )
         
-        self._graph: Optional[nx.Graph] = None
+        # Use rustworkx if available, otherwise networkx
+        self._use_rustworkx = HAS_RUSTWORKX
+        
+        if self._use_rustworkx:
+            self._graph: Optional[rx.PyGraph] = None
+            self._node_to_idx: Dict[str, int] = {}
+            self._idx_to_node: Dict[int, str] = {}
+        else:
+            self._graph: Optional[nx.Graph] = None
+        
         self._file_commit_count: Dict[str, int] = {}
         self._co_occurrence: Dict[Tuple[str, str], int] = defaultdict(int)
     
-    async def build_coupling_graph(self, max_commits: int = 500) -> nx.Graph:
-        """
-        Build the temporal coupling graph from commit history.
-        
-        Args:
-            max_commits: Maximum number of commits to analyze
-            
-        Returns:
-            NetworkX graph with files as nodes and coupling strength as edges
-        """
+    async def build_coupling_graph(self, max_commits: int = 500):
+        """Build the temporal coupling graph from commit history."""
         # Check if we have a cached graph
         cached = await self.store.get_coupling_graph(self.repo_id)
         if cached and "_graph_edges" in cached:
-            self._graph = nx.Graph()
-            self._graph.add_nodes_from(cached.get("_nodes", []))
-            for edge in cached.get("_graph_edges", []):
-                self._graph.add_edge(
-                    edge["source"], 
-                    edge["target"], 
-                    weight=edge["weight"],
-                    co_occurrences=edge["co_occurrences"]
-                )
+            if self._use_rustworkx:
+                self._graph = rx.PyGraph()
+                self._node_to_idx = {}
+                self._idx_to_node = {}
+                for node in cached.get("_nodes", []):
+                    idx = self._graph.add_node(node)
+                    self._node_to_idx[node] = idx
+                    self._idx_to_node[idx] = node
+                for edge in cached.get("_graph_edges", []):
+                    source_idx = self._node_to_idx.get(edge["source"])
+                    target_idx = self._node_to_idx.get(edge["target"])
+                    if source_idx is not None and target_idx is not None:
+                        self._graph.add_edge(
+                            source_idx, target_idx,
+                            {"weight": edge["weight"], "co_occurrences": edge["co_occurrences"]}
+                        )
+            else:
+                self._graph = nx.Graph()
+                self._graph.add_nodes_from(cached.get("_nodes", []))
+                for edge in cached.get("_graph_edges", []):
+                    self._graph.add_edge(
+                        edge["source"], 
+                        edge["target"], 
+                        weight=edge["weight"],
+                        co_occurrences=edge["co_occurrences"]
+                    )
             self._file_commit_count = cached.get("_file_counts", {})
             return self._graph
         
         # Build fresh graph
-        self._graph = nx.Graph()
+        if self._use_rustworkx:
+            self._graph = rx.PyGraph()
+            self._node_to_idx = {}
+            self._idx_to_node = {}
+        else:
+            self._graph = nx.Graph()
+        
         self._file_commit_count = defaultdict(int)
         self._co_occurrence = defaultdict(int)
         
@@ -106,8 +140,14 @@ class CouplingService:
             # Update individual file counts
             for file in changed_files:
                 self._file_commit_count[file] += 1
-                if not self._graph.has_node(file):
-                    self._graph.add_node(file)
+                if self._use_rustworkx:
+                    if file not in self._node_to_idx:
+                        idx = self._graph.add_node(file)
+                        self._node_to_idx[file] = idx
+                        self._idx_to_node[idx] = file
+                else:
+                    if not self._graph.has_node(file):
+                        self._graph.add_node(file)
             
             # Update co-occurrence counts
             for i, file_a in enumerate(changed_files):
@@ -124,12 +164,21 @@ class CouplingService:
             if min_commits > 0:
                 coupling_strength = co_count / min_commits
                 if coupling_strength >= 0.1:  # Only add edges with >= 10% coupling
-                    self._graph.add_edge(
-                        file_a, 
-                        file_b, 
-                        weight=coupling_strength,
-                        co_occurrences=co_count
-                    )
+                    if self._use_rustworkx:
+                        idx_a = self._node_to_idx.get(file_a)
+                        idx_b = self._node_to_idx.get(file_b)
+                        if idx_a is not None and idx_b is not None:
+                            self._graph.add_edge(
+                                idx_a, idx_b,
+                                {"weight": coupling_strength, "co_occurrences": co_count}
+                            )
+                    else:
+                        self._graph.add_edge(
+                            file_a, 
+                            file_b, 
+                            weight=coupling_strength,
+                            co_occurrences=co_count
+                        )
         
         # Cache the graph
         await self._save_graph_to_store()
@@ -138,32 +187,54 @@ class CouplingService:
     
     async def _save_graph_to_store(self) -> None:
         """Save the coupling graph to storage."""
-        if not self._graph:
+        if self._graph is None:
             return
         
-        edges = []
-        for u, v, data in self._graph.edges(data=True):
-            edges.append({
-                "source": u,
-                "target": v,
-                "weight": data.get("weight", 0),
-                "co_occurrences": data.get("co_occurrences", 0)
-            })
+        if self._use_rustworkx:
+            nodes = list(self._node_to_idx.keys())
+            edges = []
+            for edge_idx in self._graph.edge_indices():
+                endpoints = self._graph.get_edge_endpoints_by_index(edge_idx)
+                if endpoints:
+                    source_idx, target_idx = endpoints
+                    if source_idx in self._idx_to_node and target_idx in self._idx_to_node:
+                        edge_data = self._graph.get_edge_data_by_index(edge_idx)
+                        edges.append({
+                            "source": self._idx_to_node[source_idx],
+                            "target": self._idx_to_node[target_idx],
+                            "weight": edge_data.get("weight", 0) if edge_data else 0,
+                            "co_occurrences": edge_data.get("co_occurrences", 0) if edge_data else 0
+                        })
+        else:
+            nodes = list(self._graph.nodes())
+            edges = [
+                {
+                    "source": u,
+                    "target": v,
+                    "weight": d.get("weight", 0),
+                    "co_occurrences": d.get("co_occurrences", 0)
+                }
+                for u, v, d in self._graph.edges(data=True)
+            ]
         
-        await self.store.save_coupling_graph(self.repo_id, {
-            "_nodes": list(self._graph.nodes()),
-            "_graph_edges": edges,
-            "_file_counts": dict(self._file_commit_count),
-            "total_files": len(self._graph.nodes()),
-            "total_edges": len(edges)
-        })
+        await self.store.save_coupling_graph(
+            self.repo_id,
+            {
+                "_nodes": nodes,
+                "_graph_edges": edges,
+                "_file_counts": dict(self._file_commit_count)
+            }
+        )
     
     def _should_ignore_file(self, file_path: str) -> bool:
         """Check if a file should be ignored in coupling analysis."""
         ignore_patterns = [
-            ".lock", ".min.", "package-lock", "yarn.lock",
-            ".pyc", "__pycache__", ".git", ".idea", ".vscode",
-            "node_modules", "dist/", "build/", ".egg-info"
+            '.git/', 'node_modules/', '__pycache__/', '.pyc',
+            '.lock', 'package-lock.json', 'yarn.lock',
+            '.min.js', '.min.css', '.map',
+            'dist/', 'build/', '.egg-info/',
+            '.md', '.txt', '.rst', '.json', '.yaml', '.yml',
+            '.png', '.jpg', '.gif', '.svg', '.ico',
         ]
         return any(pattern in file_path for pattern in ignore_patterns)
     
@@ -172,99 +243,119 @@ class CouplingService:
         file_path: str, 
         threshold: Optional[float] = None
     ) -> List[Dict[str, any]]:
-        """
-        Get files that are temporally coupled with the given file.
-        
-        Args:
-            file_path: The file to analyze
-            threshold: Minimum coupling strength (default: self.coupling_threshold)
-            
-        Returns:
-            List of coupled files with their coupling strength
-        """
+        """Get files that are temporally coupled with the given file."""
         if not self._graph:
             await self.build_coupling_graph()
         
         if threshold is None:
             threshold = self.coupling_threshold
         
-        if file_path not in self._graph:
-            return []
-        
-        coupled = []
-        for neighbor in self._graph.neighbors(file_path):
-            edge_data = self._graph.edges[file_path, neighbor]
-            weight = edge_data.get("weight", 0)
+        if self._use_rustworkx:
+            if file_path not in self._node_to_idx:
+                return []
             
-            if weight >= threshold:
-                coupled.append({
-                    "file": neighbor,
-                    "coupling_strength": round(weight * 100, 1),  # As percentage
-                    "co_occurrences": edge_data.get("co_occurrences", 0),
-                    "file_commits": self._file_commit_count.get(neighbor, 0)
-                })
+            idx = self._node_to_idx[file_path]
+            coupled = []
+            
+            for neighbor_idx in self._graph.neighbors(idx):
+                if neighbor_idx not in self._idx_to_node:
+                    continue
+                neighbor = self._idx_to_node[neighbor_idx]
+                edge_data = self._graph.get_edge_data(idx, neighbor_idx)
+                weight = edge_data.get("weight", 0) if edge_data else 0
+                
+                if weight >= threshold:
+                    coupled.append({
+                        "file": neighbor,
+                        "coupling_strength": weight,
+                        "co_occurrences": edge_data.get("co_occurrences", 0) if edge_data else 0
+                    })
+        else:
+            if file_path not in self._graph:
+                return []
+            
+            coupled = []
+            for neighbor in self._graph.neighbors(file_path):
+                edge_data = self._graph.edges[file_path, neighbor]
+                weight = edge_data.get("weight", 0)
+                
+                if weight >= threshold:
+                    coupled.append({
+                        "file": neighbor,
+                        "coupling_strength": weight,
+                        "co_occurrences": edge_data.get("co_occurrences", 0)
+                    })
         
-        # Sort by coupling strength (descending)
-        coupled.sort(key=lambda x: x["coupling_strength"], reverse=True)
+        return sorted(coupled, key=lambda x: x["coupling_strength"], reverse=True)
+    
+    def get_graph_stats(self) -> Dict[str, Any]:
+        """Get statistics about the coupling graph."""
+        if self._graph is None:
+            return {
+                "total_files": 0,
+                "total_coupling_edges": 0,
+                "average_coupling": 0.0,
+                "most_coupled_files": []
+            }
         
-        return coupled
+        if self._use_rustworkx:
+            total_files = self._graph.num_nodes()
+            total_edges = self._graph.num_edges()
+            
+            # Calculate average coupling from edge weights
+            total_weight = 0.0
+            for edge_idx in self._graph.edge_indices():
+                edge_data = self._graph.get_edge_data_by_index(edge_idx)
+                if edge_data:
+                    total_weight += edge_data.get("weight", 0)
+            
+            average_coupling = total_weight / total_edges if total_edges > 0 else 0.0
+            
+            # Find most coupled files (by degree)
+            degrees = []
+            for idx in self._graph.node_indices():
+                if idx in self._idx_to_node:
+                    degree = self._graph.degree(idx)
+                    degrees.append((self._idx_to_node[idx], degree))
+            
+            degrees.sort(key=lambda x: x[1], reverse=True)
+            most_coupled = degrees[:10]
+        else:
+            total_files = self._graph.number_of_nodes()
+            total_edges = self._graph.number_of_edges()
+            
+            # Calculate average coupling from edge weights
+            total_weight = sum(
+                data.get("weight", 0) 
+                for _, _, data in self._graph.edges(data=True)
+            )
+            average_coupling = total_weight / total_edges if total_edges > 0 else 0.0
+            
+            # Find most coupled files (by degree)
+            degrees = [(node, self._graph.degree(node)) for node in self._graph.nodes()]
+            degrees.sort(key=lambda x: x[1], reverse=True)
+            most_coupled = degrees[:10]
+        
+        return {
+            "total_files": total_files,
+            "total_coupling_edges": total_edges,
+            "average_coupling": average_coupling,
+            "most_coupled_files": most_coupled
+        }
     
     async def analyze_impact(self, file_path: str) -> CouplingResult:
-        """
-        Analyze the potential impact of changing a file.
-        Checks if coupled files are currently modified in the working tree.
-        
-        Args:
-            file_path: The file being changed
-            
-        Returns:
-            CouplingResult with coupled files and warnings
-        """
+        """Analyze the impact of changing a file based on temporal coupling."""
         coupled_files = await self.get_coupled_files(file_path)
         
-        # Get currently modified files in the working tree
-        try:
-            dirty_files = set()
-            if self.git_service.repo.is_dirty():
-                # Get unstaged changes
-                for item in self.git_service.repo.index.diff(None):
-                    dirty_files.add(item.a_path)
-                # Get staged changes
-                for item in self.git_service.repo.index.diff("HEAD"):
-                    dirty_files.add(item.a_path)
-        except Exception:
-            dirty_files = set()
-        
-        # Check which coupled files are NOT being modified
-        warning_files = []
-        for coupled in coupled_files:
-            coupled_file = coupled["file"]
-            if coupled_file not in dirty_files and coupled["coupling_strength"] >= 70:
-                warning_files.append(coupled_file)
+        total_commits = self._file_commit_count.get(file_path, 0)
+        avg_coupling = (
+            sum(f["coupling_strength"] for f in coupled_files) / len(coupled_files)
+            if coupled_files else 0.0
+        )
         
         return CouplingResult(
             file_path=file_path,
             coupled_files=coupled_files,
-            warning_files=warning_files,
-            total_commits_analyzed=sum(self._file_commit_count.values()) // 2
+            total_commits=total_commits,
+            coupling_strength=avg_coupling
         )
-    
-    def get_graph_stats(self) -> Dict[str, any]:
-        """Get statistics about the coupling graph."""
-        if not self._graph:
-            return {"error": "Graph not built. Call build_coupling_graph() first."}
-        
-        return {
-            "total_files": self._graph.number_of_nodes(),
-            "total_coupling_edges": self._graph.number_of_edges(),
-            "average_coupling": round(
-                sum(d["weight"] for _, _, d in self._graph.edges(data=True)) / 
-                max(self._graph.number_of_edges(), 1), 
-                3
-            ),
-            "most_coupled_files": sorted(
-                [(n, self._graph.degree(n)) for n in self._graph.nodes()],
-                key=lambda x: x[1],
-                reverse=True
-            )[:10]
-        }

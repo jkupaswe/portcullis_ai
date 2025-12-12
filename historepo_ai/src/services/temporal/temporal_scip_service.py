@@ -2236,35 +2236,26 @@ class TemporalSCIPService:
         print(f"[TemporalSCIP]   Computing centrality...", file=sys.stderr)
         centrality_start = time.time()
         
-        if is_large_graph:
-            # For large graphs, just use in-degree directly (no normalization overhead)
-            centrality = {node: deg for node, deg in dep_graph._graph.in_degree()}
-        else:
-            centrality = dep_graph.get_centrality("in_degree")
+        # Use the graph's built-in method instead of direct rustworkx API
+        centrality = dep_graph.get_centrality("in_degree")
         
         print(f"[TemporalSCIP]   Centrality computed in {time.time() - centrality_start:.2f}s", file=sys.stderr)
         
-        # OPTIMIZATION: Limit timeline iteration
-        print(f"[TemporalSCIP]   Filtering {len(timelines)} timelines...", file=sys.stderr)
-        filter_start = time.time()
-        
-        # For very large timeline sets, sample instead of iterating all
-        if len(timelines) > 2000:
-            # Quick filter: only timelines with modifications or in centrality
+        # OPTIMIZATION: Limit timelines stored in context
+        if len(timelines) > 1000:
+            # Only keep most significant timelines
+            print(f"[TemporalSCIP]   Limiting timelines from {len(timelines)} to 1000...", file=sys.stderr)
             scored_timelines = []
             for sym_id, timeline in timelines.items():
-                # Quick score without expensive lookups
-                score = timeline.total_modifications * 2
-                if sym_id in centrality:
-                    score += centrality[sym_id] * 0.1  # Raw degree, not normalized
-                if timeline.stability_score < 0.5:
-                    score += 10
-                
-                if score > 5:  # Only include if minimally interesting
-                    scored_timelines.append((score, sym_id, timeline))
+                score = (
+                    timeline.total_modifications * 2 +
+                    centrality.get(sym_id, 0) * 10 +
+                    (10 if timeline.stability_score < 0.5 else 0)
+                )
+                scored_timelines.append((score, sym_id, timeline))
             
             scored_timelines.sort(key=lambda x: x[0], reverse=True)
-            limited_timelines = {sym_id: tl for _, sym_id, tl in scored_timelines[:500]}
+            limited_timelines = {sym_id: t for _, sym_id, t in scored_timelines[:1000]}
         else:
             # Original logic for smaller sets
             scored_timelines = []
@@ -2277,14 +2268,9 @@ class TemporalSCIPService:
                 scored_timelines.append((score, sym_id, timeline))
             
             scored_timelines.sort(key=lambda x: x[0], reverse=True)
-            limited_timelines = {sym_id: tl for _, sym_id, tl in scored_timelines[:500]}
+            limited_timelines = timelines
         
-        print(f"[TemporalSCIP]   Filtered to {len(limited_timelines)} timelines in {time.time() - filter_start:.2f}s", file=sys.stderr)
-        
-        # OPTIMIZATION: Filter breaking changes - just slice, don't iterate all
-        print(f"[TemporalSCIP]   Filtering breaking changes...", file=sys.stderr)
-        
-        # Pre-sort by risk level if not already
+        # Filter breaking alerts
         high_risk_alerts = []
         for alert in breaking_alerts:
             if alert.risk_level in (BreakingChangeRisk.CRITICAL, BreakingChangeRisk.HIGH):
@@ -2325,13 +2311,14 @@ class TemporalSCIPService:
                     file_path = sym_data.get("file_path", "")
                     if file_path:
                         dependents = dep_graph.get_dependents(h)[:10]
-                        affected = set()
-                        for d in dependents:
-                            d_data = dep_graph.get_symbol(d)
-                            if d_data:
-                                affected.add(d_data.get("file_path", ""))
-                        if affected:
-                            predicted_impacts[file_path] = list(affected)[:10]
+                        if dependents:
+                            affected = set()
+                            for d in dependents:
+                                d_data = dep_graph.get_symbol(d)
+                                if d_data:
+                                    affected.add(d_data.get("file_path", ""))
+                            if affected:
+                                predicted_impacts[file_path] = list(affected)[:10]
         
         print(f"[TemporalSCIP]   Impacts computed in {time.time() - impact_start:.2f}s", file=sys.stderr)
         
@@ -2353,7 +2340,7 @@ class TemporalSCIPService:
         
         total_time = time.time() - start
         print(f"[TemporalSCIP]   Context built in {total_time:.2f}s: {len(limited_timelines)} timelines, {len(high_risk_alerts)} breaking changes", file=sys.stderr)
-    
+        
     async def find_symbol_renames(self, symbol_name: str) -> List[Dict[str, Any]]:
         """
         Find all renames of a symbol over time.
@@ -2500,6 +2487,10 @@ class TemporalSCIPService:
         """
         Get the complete temporal context for understanding the codebase.
         """
+        # Try to load from storage if not in memory
+        if not self._current_context and self.store:
+            await self._load_analysis_state()
+        
         if not self._current_context:
             return {
                 'error': 'No temporal analysis available. Run analyze_repository_temporal first.',
@@ -2568,13 +2559,35 @@ class TemporalSCIPService:
         Returns:
             Human-readable summary string
         """
-        if self.insight_accumulator:
-            return self.insight_accumulator.get_context_summary()
+        # Note: This is sync, so we can't call async _load_analysis_state here
+        # The caller should ensure get_temporal_context() is called first
         
         if not self._current_context:
             return "No temporal context available. Run analyze_repository_temporal first."
         
         ctx = self._current_context
+        
+        # Try insight accumulator if it has actual insights
+        if self.insight_accumulator:
+            insight_summary = self.insight_accumulator.get_context_summary()
+            if "No temporal analysis" not in insight_summary and "# Temporal Analysis Insights" in insight_summary:
+                return insight_summary
+        
+        # Get dependency info from NetworkX graph if available
+        if hasattr(self, '_nx_dependency_graph') and self._nx_dependency_graph:
+            nx_graph = self._nx_dependency_graph
+            dep_count = nx_graph.total_edges
+            hotspots = nx_graph.find_hotspots()[:10]
+            hotspot_names = [nx_graph.get_display_name(h) for h in hotspots]
+            circular_count = len(nx_graph.find_circular_dependencies(limit=20))
+        elif ctx.current_dependency_graph:
+            dep_count = len(ctx.current_dependency_graph.edges)
+            hotspot_names = ctx.current_dependency_graph.hotspots[:10]
+            circular_count = len(ctx.current_dependency_graph.circular_deps)
+        else:
+            dep_count = 0
+            hotspot_names = []
+            circular_count = 0
         
         summary = f"""# Temporal Codebase Understanding
 
@@ -2585,61 +2598,149 @@ class TemporalSCIPService:
 - Symbols tracked: {len(ctx.symbol_timelines)}
 
 ## Dependency Analysis
-- Total dependencies: {len(ctx.current_dependency_graph.edges) if ctx.current_dependency_graph else 0}
-- Hotspots: {len(ctx.current_dependency_graph.hotspots) if ctx.current_dependency_graph else 0}
-- Circular dependencies: {len(ctx.current_dependency_graph.circular_deps) if ctx.current_dependency_graph else 0}
+- Total dependencies: {dep_count}
+- Hotspots: {len(hotspot_names)}
+- Circular dependencies: {circular_count}
 
 ## Risk Assessment
 - High-risk symbols: {len(ctx.high_risk_symbols)}
 - Recent breaking changes: {len(ctx.recent_breaking_changes)}
 """
         
+        if hotspot_names:
+            summary += "\n## Top Hotspots\n"
+            for h in hotspot_names[:5]:
+                summary += f"- `{h}`\n"
+        
+        if ctx.high_risk_symbols:
+            summary += "\n## High-Risk Symbols\n"
+            for sym in ctx.high_risk_symbols[:5]:
+                display = self._nx_dependency_graph.get_display_name(sym) if hasattr(self, '_nx_dependency_graph') and self._nx_dependency_graph else sym
+                summary += f"- `{display}`\n"
+        
         return summary
     
     async def _save_analysis_state(self):
         """Persist the analysis state to storage."""
-        if not self._current_context:
+        if not self.store or not self._current_context:
             return
         
         try:
-            # Save temporal context
-            context_dict = self._current_context.to_dict()
-            await self.store.save_temporal_context(self.repo_id, context_dict)
+            repo_id = self._compute_repo_id()
             
-            # Save symbol timelines
-            for sym_id, timeline in self._symbol_timelines.items():
-                timeline_dict = timeline.to_dict()
-                await self.store.save_symbol_timeline(self.repo_id, sym_id, timeline_dict)
+            # Serialize context
+            context_dict = {
+                'current_commit': self._current_context.current_commit,
+                'repository_age_days': self._current_context.repository_age_days,
+                'total_commits_analyzed': self._current_context.total_commits_analyzed,
+                'symbol_timelines': {
+                    k: v.to_dict() for k, v in self._current_context.symbol_timelines.items()
+                },
+                'dependency_evolution': self._current_context.dependency_evolution,
+                'recent_breaking_changes': [
+                    a.to_dict() for a in self._current_context.recent_breaking_changes
+                ],
+                'high_risk_symbols': self._current_context.high_risk_symbols,
+                'architectural_insights': [
+                    i.to_dict() for i in self._current_context.architectural_insights
+                ],
+                'pattern_insights': [
+                    i.to_dict() for i in self._current_context.pattern_insights
+                ],
+                'predicted_impacts': self._current_context.predicted_impacts,
+                'commit_order': self._commit_order,
+                'last_analysis_commit': self._last_analysis_commit
+            }
             
-            # Save last processed commit
-            if self._last_analysis_commit:
-                await self.store.set_last_processed_commit(self.repo_id, self._last_analysis_commit)
-            
-            # Save dependency graph - prefer NetworkX if available
+            # Save dependency graph separately if available
             if hasattr(self, '_nx_dependency_graph') and self._nx_dependency_graph:
-                graph_dict = self._nx_dependency_graph.to_dict()
-                await self.store.save_dependency_graph(
-                    self.repo_id, 
-                    self._current_context.current_commit,
-                    graph_dict
-                )
-            elif self._current_context.current_dependency_graph:
-                graph_dict = self._current_context.current_dependency_graph.to_dict()
-                await self.store.save_dependency_graph(
-                    self.repo_id, 
-                    self._current_context.current_commit,
-                    graph_dict
-                )
+                context_dict['dependency_graph'] = self._nx_dependency_graph.to_dict()
             
-            # Save breaking change alerts
-            for alert in self._current_context.recent_breaking_changes:
-                alert_dict = alert.to_dict()
-                await self.store.save_breaking_change_alert(self.repo_id, alert_dict)
-            
-            print(f"[TemporalSCIP] Saved analysis state for {self.repo_id}", file=sys.stderr)
+            await self.store.save_temporal_context(repo_id, context_dict)
+            print(f"[TemporalSCIP] Saved analysis state to storage", file=sys.stderr)
             
         except Exception as e:
             print(f"[TemporalSCIP] Failed to save analysis state: {e}", file=sys.stderr)
+
+    async def _load_analysis_state(self):
+        """Load analysis state from storage."""
+        if not self.store:
+            return
+        
+        try:
+            repo_id = self._compute_repo_id()
+            context_dict = await self.store.get_temporal_context(repo_id)
+            
+            if not context_dict:
+                print(f"[TemporalSCIP] No saved analysis state found", file=sys.stderr)
+                return
+            
+            print(f"[TemporalSCIP] Loading saved analysis state...", file=sys.stderr)
+            
+            # Restore commit order and last analysis commit
+            self._commit_order = context_dict.get('commit_order', [])
+            self._last_analysis_commit = context_dict.get('last_analysis_commit')
+            
+            # Restore dependency graph
+            if 'dependency_graph' in context_dict:
+                from services.graph import create_dependency_graph
+                self._nx_dependency_graph = create_dependency_graph(
+                    from_dict=context_dict['dependency_graph']
+                )
+            
+            # Restore timelines
+            from models.temporal_schemas import (
+                SymbolTimeline, BreakingChangeAlert, TemporalInsight,
+                DependencyGraph as LegacyDependencyGraph
+            )
+            
+            timelines = {}
+            for k, v in context_dict.get('symbol_timelines', {}).items():
+                timelines[k] = SymbolTimeline.from_dict(v)
+            
+            breaking_changes = []
+            for a in context_dict.get('recent_breaking_changes', []):
+                breaking_changes.append(BreakingChangeAlert.from_dict(a))
+            
+            architectural_insights = []
+            for i in context_dict.get('architectural_insights', []):
+                architectural_insights.append(TemporalInsight.from_dict(i))
+            
+            pattern_insights = []
+            for i in context_dict.get('pattern_insights', []):
+                pattern_insights.append(TemporalInsight.from_dict(i))
+            
+            # Create lightweight graph for context
+            lightweight_graph = LegacyDependencyGraph(
+                commit_hash=context_dict.get('current_commit', ''),
+                edges=[],
+                nodes={},
+                hotspots=[],
+                circular_deps=[]
+            )
+            
+            # Rebuild context
+            self._current_context = TemporalContext(
+                current_commit=context_dict.get('current_commit', ''),
+                repository_age_days=context_dict.get('repository_age_days', 0),
+                total_commits_analyzed=context_dict.get('total_commits_analyzed', 0),
+                symbol_timelines=timelines,
+                current_dependency_graph=lightweight_graph,
+                dependency_evolution=context_dict.get('dependency_evolution', []),
+                recent_breaking_changes=breaking_changes,
+                high_risk_symbols=context_dict.get('high_risk_symbols', []),
+                architectural_insights=architectural_insights,
+                pattern_insights=pattern_insights,
+                predicted_impacts=context_dict.get('predicted_impacts', {})
+            )
+            
+            print(f"[TemporalSCIP] Restored context: {len(timelines)} timelines, "
+                  f"{len(breaking_changes)} breaking changes", file=sys.stderr)
+            
+        except Exception as e:
+            print(f"[TemporalSCIP] Failed to load analysis state: {e}", file=sys.stderr)
+            import traceback
+            traceback.print_exc()
 
     # ============== Helper Methods ==============
     

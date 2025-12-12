@@ -7,7 +7,10 @@ gitpython>=3.1.40
 # LLM Orchestration
 httpx>=0.25.0
 
-# Graph Analysis (Temporal Coupling)
+# Graph Analysis - rustworkx (5-50x faster than NetworkX)
+rustworkx>=0.14.0
+
+# NetworkX kept as fallback
 networkx>=3.2.1
 
 # Data Validation
