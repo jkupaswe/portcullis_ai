@@ -113,7 +113,23 @@ class SCIPExtractor(ABC):
         incremental: bool = True
     ) -> Index:
         """Index the repository at a specific commit."""
-        # ... existing code up to running the indexer ...
+        # Get current commit if not specified
+        if commit_hash is None:
+            commit_hash = self._get_head_commit()
+        
+        # Check cache first
+        if commit_hash in self._index_cache:
+            print(f"[SCIP] Cache hit for commit {commit_hash[:8]}", file=sys.stderr)
+            return self._index_cache[commit_hash]
+        
+        # Find parent index for incremental indexing
+        parent_index = None
+        if incremental:
+            parent_index = self._find_parent_index(commit_hash)
+            if parent_index:
+                print(f"[SCIP] Found parent index: {parent_index.commit_hash[:8]}", file=sys.stderr)
+            else:
+                print(f"[SCIP] No parent index found, doing full index", file=sys.stderr)
         
         # Run the indexer
         print(f"[SCIP] Starting indexer for commit {commit_hash[:8]}...", file=sys.stderr)
@@ -132,6 +148,23 @@ class SCIPExtractor(ABC):
         
         return index
     
+    def _get_head_commit(self) -> str:
+        """Get the current HEAD commit hash."""
+        try:
+            result = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                cwd=self.repo_path,
+                timeout=10
+            )
+            if result.returncode == 0:
+                return result.stdout.strip()
+        except Exception:
+            pass
+        return "unknown"
+    
+    
     def _persist_index_to_disk(self, commit_hash: str, index: Index):
         """
         Persist index to disk synchronously.
@@ -146,6 +179,7 @@ class SCIPExtractor(ABC):
         try:
             import gzip
             import json
+            import time
             from pathlib import Path
             
             # Convert Index to dict
@@ -153,9 +187,10 @@ class SCIPExtractor(ABC):
             
             # Get the store's index path
             # SCIPStore uses: base_path / repo_id / "commits" / f"{commit_hash[:8]}.scip.gz"
-            index_path = Path(self._store._base_path) / self._repo_id / "commits" / f"{commit_hash[:8]}.scip.gz"
+            # FIX: Use base_path (public), not _base_path (private)
+            index_path = Path(self._store.base_path) / self._repo_id / "commits" / f"{commit_hash[:8]}.scip.gz"
             index_path.parent.mkdir(parents=True, exist_ok=True)
-            
+                        
             # Write synchronously
             start = time.time()
             with gzip.open(index_path, 'wt', encoding='utf-8') as f:
@@ -227,6 +262,10 @@ class SCIPExtractor(ABC):
         """Run the SCIP indexer and parse output."""
         print(f"[SCIP] _run_indexer starting for commit {commit_hash[:8]}", file=sys.stderr)
         
+        # IMPORTANT: scip-python does NOT support --files flag
+        # For incremental indexing, we must do a full index and merge
+        # Only some indexers (like scip-typescript) support file-level indexing
+        
         # If we have a parent index, do INCREMENTAL indexing
         changed_files = None
         if parent_index and parent_index.commit_hash:
@@ -252,6 +291,7 @@ class SCIPExtractor(ABC):
         # Create temporary directory for output
         with tempfile.TemporaryDirectory() as tmpdir:
             output_file = os.path.join(tmpdir, "index.scip")
+            
             print(f"[SCIP] Temporary output file: {output_file}", file=sys.stderr)
             
             # For Python projects: auto-inject pyproject.toml if missing
@@ -260,21 +300,18 @@ class SCIPExtractor(ABC):
                 pyproject_cleanup = self._ensure_pyproject_toml()
             
             try:
-                # Build command
+                # Build command - DO NOT use --files, scip-python doesn't support it
                 cmd = [self.config.indexer_command] + self.config.indexer_args + [
                     "--output", output_file
                 ]
                 
-                # CRITICAL: Add --files flag for incremental indexing
-                if changed_files:
-                    cmd.append("--files")
-                    cmd.extend(changed_files)
-                    print(f"[SCIP] Running INCREMENTAL indexer on {len(changed_files)} files", file=sys.stderr)
-                else:
-                    print(f"[SCIP] Running FULL indexer (no parent or no --files support)", file=sys.stderr)
+                # NOTE: We do NOT add --files here because scip-python doesn't support it
+                # Instead, we do a full index and rely on merging with parent_index
+                # in _convert_protobuf_index() to achieve incremental behavior
                 
+                print(f"[SCIP] Running FULL indexer (scip-python doesn't support --files)", file=sys.stderr)
                 print(f"[SCIP] Running indexer command:", file=sys.stderr)
-                print(f"[SCIP]   {' '.join(cmd[:10])}{'...' if len(cmd) > 10 else ''}", file=sys.stderr)
+                print(f"[SCIP]   {' '.join(cmd)}", file=sys.stderr)
                 print(f"[SCIP]   Working directory: {self.repo_path}", file=sys.stderr)
                 
                 # Run indexer
@@ -284,7 +321,7 @@ class SCIPExtractor(ABC):
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE
                 )
-            
+                        
                 print(f"[SCIP] Waiting for indexer to complete...", file=sys.stderr)
                 stdout, stderr = await process.communicate()
                 
@@ -791,9 +828,9 @@ class SCIPExtractor(ABC):
             text_document_encoding=scip_index.metadata.text_document_encoding or "UTF-8"
         )
         
-        print(f"[SCIP] Metadata: {metadata.tool_info['name']} v{metadata.tool_info['version']}")
-        print(f"[SCIP] Processing {len(scip_index.documents)} documents")
-        
+        print(f"[SCIP] Metadata: {metadata.tool_info['name']} v{metadata.tool_info['version']}", file=sys.stderr, flush=True)
+        print(f"[SCIP] Processing {len(scip_index.documents)} documents", file=sys.stderr, flush=True)
+
         documents = []
         total_occurrences = 0
         total_definitions = 0
@@ -811,20 +848,23 @@ class SCIPExtractor(ABC):
             total_definitions += definitions
             total_references += references
         
-        print(f"[SCIP] Total occurrences: {total_occurrences} ({total_definitions} definitions, {total_references} references)")
-        
+        print(
+            f"[SCIP] Total occurrences: {total_occurrences} ({total_definitions} definitions, {total_references} references)",
+            file=sys.stderr,
+            flush=True
+        )        
         # Handle incremental indexing - merge with parent
         if parent_index:
-            print(f"[SCIP] Merging with parent index from {parent_index.commit_hash[:8]}")
+            print(f"[SCIP] Merging with parent index from {parent_index.commit_hash[:8]}", file=sys.stderr, flush=True)
             old_count = len(documents)
             documents = self._merge_documents(parent_index.documents, documents, commit_hash)
-            print(f"[SCIP] Merged: {old_count} new docs + {len(parent_index.documents)} old docs = {len(documents)} total")
+            #print(f"[SCIP] Merged: {old_count} new docs + {len(parent_index.documents)} old docs = {len(documents)} total")
         
         external_symbols = []
         for sym in scip_index.external_symbols:
             external_symbols.append(self._convert_symbol_info(sym))
         
-        print(f"[SCIP] Found {len(external_symbols)} external symbols")
+        print(f"[SCIP] Found {len(external_symbols)} external symbols", file=sys.stderr, flush=True)
         
         index = Index(
             metadata=metadata,
@@ -879,20 +919,21 @@ class SCIPExtractor(ABC):
         parent_index: Optional[Index]
     ) -> Index:
         """Parse JSON SCIP output (fallback for some indexers)."""
-        print(f"[SCIP] Parsing JSON output from {output_file}")
+        print(f"[SCIP] Parsing JSON output from {output_file}", file=sys.stderr, flush=True)
         
         with open(output_file, 'r') as f:
             data = json.load(f)
         
-        print(f"[SCIP] JSON loaded successfully")
-        
+        print(f"[SCIP] JSON loaded successfully", file=sys.stderr, flush=True)
+        print(f"[SCIP] Metadata: {metadata.tool_info}", file=sys.stderr, flush=True)
+
         metadata = Metadata(
             version=data.get("metadata", {}).get("version", 1),
             tool_info=data.get("metadata", {}).get("tool_info", {}),
             project_root=data.get("metadata", {}).get("project_root", "")
         )
         
-        print(f"[SCIP] Metadata: {metadata.tool_info}")
+        print(f"[SCIP] Metadata: {metadata.tool_info}" , file=sys.stderr, flush=True)
         
         documents = []
         total_occurrences = 0
@@ -943,8 +984,12 @@ class SCIPExtractor(ABC):
                 #       f"{len(occurrences)} occurrences ({defs} defs, {refs} refs), "
                 #       f"{len(symbols)} symbols")
         
-        print(f"[SCIP] Parsed {len(documents)} documents from JSON")
-        print(f"[SCIP] Total occurrences: {total_occurrences} ({total_definitions} definitions, {total_references} references)")
+        print(f"[SCIP] Parsed {len(documents)} documents from JSON", file=sys.stderr, flush=True)
+        print(
+            f"[SCIP] Total occurrences: {total_occurrences} ({total_definitions} definitions, {total_references} references)",
+            file=sys.stderr,
+            flush=True
+        )
         
         return Index(
             metadata=metadata,
@@ -961,16 +1006,16 @@ class SCIPExtractor(ABC):
         commit_hash: str
     ) -> List[Document]:
         """Merge incremental index with existing documents."""
-        print(f"[SCIP] Merging documents:")
-        print(f"[SCIP]   - Old docs: {len(old_docs)}")
-        print(f"[SCIP]   - New docs: {len(new_docs)}")
-        
+        print(f"[SCIP] Merging documents:", file=sys.stderr, flush=True)
+        print(f"[SCIP]   - Old docs: {len(old_docs)}", file=sys.stderr, flush=True)
+        print(f"[SCIP]   - New docs: {len(new_docs)}", file=sys.stderr, flush=True)
+
         new_doc_map = {doc.relative_path: doc for doc in new_docs}
         changed_files = set(new_doc_map.keys())
         
-        print(f"[SCIP]   - Changed files: {len(changed_files)}")
+        print(f"[SCIP]   - Changed files: {len(changed_files)}", file=sys.stderr, flush=True)
         if changed_files:
-            print(f"[SCIP]   - Sample changed: {list(changed_files)[:5]}")
+            print(f"[SCIP]   - Sample changed: {list(changed_files)[:5]}", file=sys.stderr, flush=True)
         
         merged = []
         replaced = 0
@@ -992,11 +1037,12 @@ class SCIPExtractor(ABC):
                 merged.append(new_doc)
                 added += 1
         
-        print(f"[SCIP] Merge complete:")
-        print(f"[SCIP]   - Replaced: {replaced} documents")
-        print(f"[SCIP]   - Kept: {kept} documents")
-        print(f"[SCIP]   - Added: {added} documents")
-        print(f"[SCIP]   - Total: {len(merged)} documents")
+        print(f"[SCIP] Merge complete:", file=sys.stderr, flush=True)
+        print(f"[SCIP]   - Replaced: {replaced} documents", file=sys.stderr, flush=True)
+        print(f"[SCIP]   - Kept: {kept} documents", file=sys.stderr, flush=True)
+        print(f"[SCIP]   - Added: {added} documents", file=sys.stderr, flush=True)
+        print(f"[SCIP]   - Total: {len(merged)} documents", file=sys.stderr, flush=True)
+
         
         return merged
     

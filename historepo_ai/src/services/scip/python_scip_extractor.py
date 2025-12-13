@@ -50,7 +50,8 @@ class PythonSCIPExtractor(SCIPExtractor):
         return SCIPIndexerConfig(
             language=Language.PYTHON,
             indexer_command="scip-python",
-            indexer_args=["index", "--project-version", "1.0.0"],
+            # NOTE: scip-python CLI requires a path after `index` (use cwd + ".")
+            indexer_args=["index", ".", "--project-version", "1.0.0"],
             requires_build=False,
             supported_extensions=[".py", ".pyw", ".pyi"],
             min_version="0.4.0"
@@ -281,16 +282,35 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
         
         Returns an Index object (not a dict) for compatibility.
         """
+        import sys
+        import traceback
+    
+        # DIAGNOSTIC: Why are we falling back?
+        print(f"[PythonSCIP] index_repository called", file=sys.stderr)
+        print(f"[PythonSCIP]   is_available(): {self.is_available()}", file=sys.stderr)
+        print(f"[PythonSCIP]   indexer_command: {self.config.indexer_command}", file=sys.stderr)
+        
+        # Check if scip-python is actually installed
+        import shutil
+        scip_path = shutil.which("scip-python")
+        print(f"[PythonSCIP]   scip-python path: {scip_path}", file=sys.stderr) 
+        
         # Try SCIP first
         try:
             if self.is_available():
-                return await super().index_repository(commit_hash, incremental)
+                print(f"[PythonSCIP] Calling super().index_repository()...", file=sys.stderr)
+                result = await super().index_repository(commit_hash, incremental)
+                print(f"[PythonSCIP] ✓ SCIP indexing succeeded!", file=sys.stderr)
+                return result
         except SCIPExtractorError as e:
-            print(f"[PythonSCIP] SCIP indexing failed: {e}, falling back to Tree-sitter")
+            print(f"[PythonSCIP] ✗ SCIPExtractorError: {e}", file=sys.stderr)
+            traceback.print_exc(file=sys.stderr)
         except Exception as e:
-            print(f"[PythonSCIP] Unexpected error: {e}, falling back to Tree-sitter")
+            print(f"[PythonSCIP] ✗ Unexpected error: {type(e).__name__}: {e}", file=sys.stderr)
+            traceback.print_exc(file=sys.stderr)
         
         # Fallback to Tree-sitter
+        print(f"[PythonSCIP] Falling back to Tree-sitter...", file=sys.stderr)
         return await self._index_with_tree_sitter(commit_hash)
     
     async def _index_with_tree_sitter(self, commit_hash: Optional[str] = None) -> Index:

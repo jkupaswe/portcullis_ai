@@ -1166,19 +1166,33 @@ class TemporalSCIPService:
     ) -> List[DependencyEdge]:
         """Extract dependency edges from a SCIP index."""
         import sys
+        from collections import Counter
+
+        # DIAGNOSTIC: Count roles in the actual index we're processing
+        role_histogram = Counter()
+        for doc in index.get("documents", []):
+            for occ in doc.get("occurrences", []):
+                role_histogram[occ.get("symbol_roles", -1)] += 1
+        
+        print(f"[DEBUG] Index role histogram for {commit_hash[:8]}: {dict(role_histogram)}", file=sys.stderr)
         
         dependencies = []
         seen_edges: Set[Tuple[str, str, str]] = set()
-        
+
         # Get name resolver for human-friendly names
         name_resolver = self._get_name_resolver(index) if HAS_SYMBOL_NAME_RESOLVER else None
-        
+
         # Cache resolved names from the index
         cached_resolved_names = index.get("_resolved_names", {})
-        
-        # SCIP role bits
-        ROLE_DEFINITION = 1  # 0b0001
-        ROLE_IMPORT = 2      # 0b0010
+
+        # SCIP role bits (from scip.proto SymbolRole enum)
+        ROLE_DEFINITION = 1 << 0       # 1
+        ROLE_IMPORT = 1 << 1           # 2
+        ROLE_WRITE_ACCESS = 1 << 2     # 4
+        ROLE_READ_ACCESS = 1 << 3      # 8
+        ROLE_GENERATED = 1 << 4        # 16
+        ROLE_TEST = 1 << 5             # 32
+
         
         # Initialize counters
         total_definitions = 0
@@ -1204,66 +1218,48 @@ class TemporalSCIPService:
         
         for doc in documents:
             file_path = doc.get("relative_path", "")
-            file_defs = []
-            
-            for occ in doc.get("occurrences", []):
-                total_occs += 1
-                symbol_id = occ.get("symbol", "")
-                
-                # Check for role in different possible field names
-                roles = occ.get("symbol_roles", 0)
-                if roles == 0:
-                    roles = occ.get("symbolRoles", 0)
-                if roles == 0:
-                    roles = occ.get("roles", 0)
-                
-                # Also check for boolean flags that some extractors use
-                is_definition = occ.get("is_definition", False) or occ.get("isDefinition", False)
-                if is_definition:
-                    roles = roles | ROLE_DEFINITION
-                
-                if roles & ROLE_DEFINITION:
-                    total_definitions += 1
-                    range_data = occ.get("range", [0, 0, 0])
-                    line = range_data[0] if range_data else 0
-                    file_defs.append({
-                        "symbol": symbol_id,
-                        "start_line": line,
-                        "kind": self._determine_kind_from_symbol(symbol_id)
-                    })
-            
-            definitions_by_file[file_path] = file_defs
-        
-        print(f"[DEBUG] Total occurrences scanned: {total_occs}", file=sys.stderr)
-        print(f"[DEBUG] Total definitions found: {total_definitions}", file=sys.stderr)
-        
-        # Now extract references as dependencies
-        for doc in documents:
-            file_path = doc.get("relative_path", "")
-            
+
             for occ in doc.get("occurrences", []):
                 symbol_id = occ.get("symbol", "")
                 if not symbol_id:
                     total_no_symbol += 1
                     continue
-                
+
                 # Check for role in different possible field names
                 roles = occ.get("symbol_roles", 0)
                 if roles == 0:
                     roles = occ.get("symbolRoles", 0)
                 if roles == 0:
                     roles = occ.get("roles", 0)
-                
-                # Check for boolean flags
+
+                # Also check for boolean flags that some extractors use
                 is_definition = occ.get("is_definition", False) or occ.get("isDefinition", False)
                 if is_definition:
                     roles = roles | ROLE_DEFINITION
-                
-                # Skip definitions (we want references)
+
+                # Skip definitions - we only want references
                 if roles & ROLE_DEFINITION:
+                    total_definitions += 1
                     continue
-                
-                # Skip local variables - they're not cross-symbol dependencies
+
+                # ─────────────────────────────────────────────────────────────
+                # FIX: Treat READ_ACCESS (8) and WRITE_ACCESS (4) as references
+                # scip-python emits READ_ACCESS for usages, not role=0
+                # ─────────────────────────────────────────────────────────────
+                is_reference = (
+                    roles == 0 or                      # Unspecified reference
+                    bool(roles & ROLE_READ_ACCESS) or  # Read access (8)
+                    bool(roles & ROLE_WRITE_ACCESS)    # Write access (4)
+                )
+                is_import = bool(roles & ROLE_IMPORT)  # Import (2)
+
+                if not (is_reference or is_import):
+                    # Skip if it's none of the above (e.g., GENERATED, TEST only)
+                    continue
+
+                total_refs += 1
+
+                # Skip local variables (they clutter the graph)
                 if symbol_id.startswith("local "):
                     total_local_skipped += 1
                     continue
@@ -2340,7 +2336,7 @@ class TemporalSCIPService:
                 print(f"[TemporalSCIP] Insight error for {timeline.current_name}: {e}", file=sys.stderr)
         
         # LIMIT 2: Skip pattern analysis if too many events
-        if len(dep_evolution) < 10000:
+        if len(dep_evolution) < 100000:
             pattern_insights = await self._analyze_evolution_patterns(
                 dep_evolution, timelines
             )
@@ -2441,7 +2437,7 @@ class TemporalSCIPService:
         self._nx_dependency_graph = dep_graph
         
         # OPTIMIZATION: Skip expensive graph analysis for large graphs
-        is_large_graph = dep_graph.total_edges > 10000 or dep_graph.total_nodes > 5000
+        is_large_graph = dep_graph.total_edges > 25000 or dep_graph.total_nodes > 20000
         
         print(f"[TemporalSCIP]   Graph size: {dep_graph.total_nodes} nodes, {dep_graph.total_edges} edges (large={is_large_graph})", file=sys.stderr)
         
