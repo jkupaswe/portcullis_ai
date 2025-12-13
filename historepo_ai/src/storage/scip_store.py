@@ -1,4 +1,5 @@
 """Storage layer for SCIP indices with commit-based versioning and temporal data."""
+import sys
 import os
 import json
 import gzip
@@ -730,3 +731,81 @@ class SCIPStore(BaseStore):
             "incremental",
             f"{commit_hash}.scip.incr.gz"
         )
+        
+    # ============== Commit Graph ==============
+    
+    def _get_commit_graph_path(self, repo_id: str, commit_hash: str) -> Path:
+        """Get path for a specific commit's dependency graph."""
+        graphs_path = self._get_temporal_path(repo_id) / "commit_graphs"
+        graphs_path.mkdir(parents=True, exist_ok=True)
+        return graphs_path / f"{commit_hash[:12]}.graph.json.gz"
+    
+    async def save_commit_graph(
+        self, 
+        repo_id: str, 
+        commit_hash: str, 
+        graph: Dict[str, Any]
+    ) -> bool:
+        """
+        Save a per-commit dependency graph snapshot.
+        
+        This stores a clean point-in-time graph for the commit,
+        enabling accurate historical analysis.
+        """
+        try:
+            graph_path = self._get_commit_graph_path(repo_id, commit_hash)
+            
+            with gzip.open(graph_path, 'wt', encoding='utf-8') as f:
+                json.dump(graph, f, default=str)
+            
+            print(f"[SCIPStore] Saved commit graph for {commit_hash[:8]}: "
+                  f"{graph.get('nodes', []).__len__()} nodes, "
+                  f"{graph.get('edges', []).__len__()} edges", file=sys.stderr)
+            return True
+        except Exception as e:
+            print(f"[SCIPStore] Failed to save commit graph: {e}", file=sys.stderr)
+            return False
+    
+    async def load_commit_graph(
+        self, 
+        repo_id: str, 
+        commit_hash: str
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Load a per-commit dependency graph snapshot.
+        
+        Returns the exact graph state at that commit.
+        """
+        graph_path = self._get_commit_graph_path(repo_id, commit_hash)
+        
+        if not graph_path.exists():
+            return None
+        
+        try:
+            with gzip.open(graph_path, 'rt', encoding='utf-8') as f:
+                return json.load(f)
+        except Exception as e:
+            print(f"[SCIPStore] Failed to load commit graph: {e}", file=sys.stderr)
+            return None
+    
+    async def get_cached_commit_hashes_with_graphs(self, repo_id: str) -> List[str]:
+        """Get list of commits that have cached graphs."""
+        graphs_path = self._get_temporal_path(repo_id) / "commit_graphs"
+        if not graphs_path.exists():
+            return []
+        
+        hashes = []
+        for path in graphs_path.glob("*.graph.json.gz"):
+            # Extract hash from filename (first 12 chars)
+            hash_prefix = path.stem.split('.')[0]
+            hashes.append(hash_prefix)
+        
+        return hashes
+    
+    async def delete_commit_graph(self, repo_id: str, commit_hash: str) -> bool:
+        """Delete a commit's graph (for cleanup/reprocessing)."""
+        graph_path = self._get_commit_graph_path(repo_id, commit_hash)
+        if graph_path.exists():
+            graph_path.unlink()
+            return True
+        return False

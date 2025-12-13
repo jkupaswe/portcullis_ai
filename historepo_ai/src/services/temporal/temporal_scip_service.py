@@ -33,6 +33,9 @@ from storage.scip_store import SCIPStore, SCIPIndexMetadata
 from services.graph import (
     NetworkXDependencyGraph, 
     create_dependency_graph,
+    IncrementalDependencyGraph,
+    GraphDelta,
+    create_incremental_graph
 )
 
 from .symbol_timeline import SymbolTimelineService
@@ -43,6 +46,8 @@ from .diff_analyzer import DiffAnalyzer
 from .worktree_manager import WorktreeManager, WorktreeError
 from .worktree_indexer import WorktreeIndexer, WorktreeIndexTask, WorktreeIndexResult
 from .git_diff_utils import GitDiffUtils, FileDiffInfo
+from services.graph.commit_graph_manager import CommitGraphManager
+
 try:
     from .symbol_name_resolver import SymbolNameResolver, ResolvedSymbolInfo, SymbolCategory
     HAS_SYMBOL_NAME_RESOLVER = True
@@ -145,6 +150,7 @@ class TemporalSCIPService:
     
     def __init__(
         self,
+        repo_path: str,
         git_service: GitService,
         scip_service: SCIPService,
         llm_service: Optional[LLMService] = None,
@@ -182,70 +188,82 @@ class TemporalSCIPService:
         self._last_analysis_commit: Optional[str] = None
         self._nx_dependency_graph: Optional[NetworkXDependencyGraph] = None
         
+        # Per-commit graph manager (NEW)
+        self._commit_graph_manager: Optional[CommitGraphManager] = None
+        if self.store:
+            self._commit_graph_manager = CommitGraphManager(
+                repo_id=self._compute_repo_id(),
+                store=self.store
+            )
+        
+        # Keep reference to current (HEAD) graph for quick access
+        self._current_commit_graph: Optional[IncrementalDependencyGraph] = None
+    
+        
         print(f"[TemporalSCIP] Initialized with worktrees={use_worktrees}, incremental=True", file=sys.stderr)
     
-    async def _index_all_commits_parallel(
-        self,
-        commits: List[str],
-        languages: Optional[List[str]],
-        errors: List[str]
-    ) -> Dict[str, IndexedCommit]:
-        """
-        Index all commits in parallel using git worktrees with INCREMENTAL indexing.
+    # async def _index_all_commits_parallel(
+    #     self,
+    #     commits: List[str],
+    #     languages: Optional[List[str]],
+    #     errors: List[str]
+    # ) -> Dict[str, IndexedCommit]:
+    #     """
+    #     Index all commits in parallel using git worktrees with INCREMENTAL indexing.
         
-        For each commit, we:
-        1. Check if we have a cached full index
-        2. If not, find the nearest ancestor with a cached index
-        3. Get only the changed files between ancestor and current commit
-        4. Index only those files
-        5. Merge with ancestor's index to create full index
-        """
-        print(f"[TemporalSCIP] Starting INCREMENTAL parallel indexing of {len(commits)} commits", file=sys.stderr)
-        print(f"[TemporalSCIP] Using worktrees: {self._use_worktrees}", file=sys.stderr)
+    #     For each commit, we:
+    #     1. Check if we have a cached full index
+    #     2. If not, find the nearest ancestor with a cached index
+    #     3. Get only the changed files between ancestor and current commit
+    #     4. Index only those files
+    #     5. Merge with ancestor's index to create full index
+    #     """
+    #     print(f"[TemporalSCIP] Starting INCREMENTAL parallel indexing of {len(commits)} commits", file=sys.stderr)
+    #     print(f"[TemporalSCIP] Using worktrees: {self._use_worktrees}", file=sys.stderr)
         
-        # Check cache first
-        cached: Dict[str, IndexedCommit] = {}
-        uncached: List[str] = []
+    #     # Check cache first
+    #     cached: Dict[str, IndexedCommit] = {}
+    #     uncached: List[str] = []
         
-        for commit_hash in commits:
-            cached_index = await self.store.get_index(self.repo_id, commit_hash)
-            if cached_index:
-                print(f"[TemporalSCIP] ✓ Cache hit: {commit_hash[:8]}", file=sys.stderr)
-                indexed = self._create_indexed_commit_from_cache(commit_hash, cached_index)
-                cached[commit_hash] = indexed
-            else:
-                print(f"[TemporalSCIP] ✗ Cache miss: {commit_hash[:8]}", file=sys.stderr)
-                uncached.append(commit_hash)
+    #     for commit_hash in commits:
+    #         cached_index = await self.store.get_index(self.repo_id, commit_hash)
+    #         if cached_index:
+    #             print(f"[TemporalSCIP] ✓ Cache hit: {commit_hash[:8]}", file=sys.stderr)
+    #             indexed = self._create_indexed_commit_from_cache(commit_hash, cached_index)
+    #             cached[commit_hash] = indexed
+    #         else:
+    #             print(f"[TemporalSCIP] ✗ Cache miss: {commit_hash[:8]}", file=sys.stderr)
+    #             uncached.append(commit_hash)
         
-        print(f"[TemporalSCIP] Cached: {len(cached)}, To index: {len(uncached)}", file=sys.stderr)
+    #     print(f"[TemporalSCIP] Cached: {len(cached)}, To index: {len(uncached)}", file=sys.stderr)
         
-        if not uncached:
-            return cached
+    #     if not uncached:
+    #         return cached
         
-        # NEW: Build incremental indexing plan
-        indexing_plan = await self._build_incremental_indexing_plan(uncached, cached, languages)
+    #     # NEW: Build incremental indexing plan
+    #     indexing_plan = await self._build_incremental_indexing_plan(uncached, cached, languages)
         
-        # Index uncached commits using worktrees with incremental support
-        if self._use_worktrees:
-            indexed_data, index_errors = await self._index_with_worktrees_incremental(
-                indexing_plan, languages
-            )
-        else:
-            indexed_data, index_errors = await self._index_sequential_fallback(
-                uncached, languages
-            )
+    #     # Index uncached commits using worktrees with incremental support
+    #     if self._use_worktrees:
+    #         indexed_data, index_errors = await self._index_with_worktrees_incremental(
+    #             indexing_plan, languages
+    #         )
+    #     else:
+    #         indexed_data, index_errors = await self._index_sequential_fallback(
+    #             uncached, languages
+    #         )
         
-        errors.extend(index_errors)
+    #     errors.extend(index_errors)
         
-        # Convert indexed data to IndexedCommit objects and cache
-        for commit_hash, index_data in indexed_data.items():
-            indexed = self._create_indexed_commit(commit_hash, index_data)
-            cached[commit_hash] = indexed
-            # Cache the full merged index
-            await self._cache_index(commit_hash, index_data)
+    #     # Convert indexed data to IndexedCommit objects and cache
+    #     for commit_hash, index_data in indexed_data.items():
+    #         indexed = self._create_indexed_commit(commit_hash, index_data)
+    #         cached[commit_hash] = indexed
+    #         # Cache the full merged index
+    #         await self._cache_index(commit_hash, index_data)
         
-        print(f"[TemporalSCIP] Total indexed: {len(cached)}", file=sys.stderr)
-        return cached
+    #     print(f"[TemporalSCIP] Total indexed: {len(cached)}", file=sys.stderr)
+    #     return cached
     
     async def _build_incremental_indexing_plan(
         self,
@@ -613,10 +631,9 @@ class TemporalSCIPService:
     ) -> Dict[str, IndexedCommit]:
         """
         Index all commits in parallel using git worktrees.
-        
-        This is the updated version that uses WorktreeIndexer for true
-        parallel indexing without checkout conflicts.
         """
+        import sys
+        
         print(f"[TemporalSCIP] Starting parallel indexing of {len(commits)} commits", file=sys.stderr)
         print(f"[TemporalSCIP] Using worktrees: {self._use_worktrees}", file=sys.stderr)
         
@@ -628,7 +645,6 @@ class TemporalSCIPService:
             cached_index = await self.store.get_index(self.repo_id, commit_hash)
             if cached_index:
                 print(f"[TemporalSCIP] ✓ Cache hit: {commit_hash[:8]}", file=sys.stderr)
-                # Create IndexedCommit from cached data
                 indexed = self._create_indexed_commit_from_cache(commit_hash, cached_index)
                 cached[commit_hash] = indexed
             else:
@@ -652,14 +668,21 @@ class TemporalSCIPService:
         
         errors.extend(index_errors)
         
-        # Convert indexed data to IndexedCommit objects and cache
+        # CRITICAL: Convert indexed data to IndexedCommit objects
+        # This is where dependencies get extracted!
         for commit_hash, index_data in indexed_data.items():
+            print(f"[TemporalSCIP] Creating IndexedCommit for {commit_hash[:8]}", file=sys.stderr)
+            
             # Save to cache
             await self._cache_index(commit_hash, index_data)
             
-            # Create IndexedCommit
+            # Create IndexedCommit WITH dependency extraction
             indexed = self._create_indexed_commit(commit_hash, index_data)
             cached[commit_hash] = indexed
+            
+            print(f"[TemporalSCIP] IndexedCommit {commit_hash[:8]}: "
+                  f"{len(indexed.symbols)} symbols, {len(indexed.dependencies)} deps", 
+                  file=sys.stderr)
         
         print(f"[TemporalSCIP] Total indexed: {len(cached)}", file=sys.stderr)
         return cached
@@ -787,30 +810,45 @@ class TemporalSCIPService:
     def _create_indexed_commit(
         self,
         commit_hash: str,
-        index_data: Dict[str, Any]
+        index: Dict[str, Any]
     ) -> IndexedCommit:
-        """Create an IndexedCommit from index data with symbol/dependency extraction."""
+        """Create an IndexedCommit from a SCIP index."""
+        import sys
+        from datetime import datetime, timezone
+        
+        print(f"[TemporalSCIP] _create_indexed_commit called for {commit_hash[:8]}", file=sys.stderr)
+
+        
         # Get commit info
         try:
             commit = self.git_service.repo.commit(commit_hash)
             timestamp = commit.committed_datetime
             message = commit.message.strip()
-            author = commit.author.name if commit.author else "Unknown"
+            author = commit.author.name
         except Exception:
             timestamp = datetime.now(timezone.utc)
             message = ""
-            author = "Unknown"
+            author = "unknown"
         
-        # Extract symbols and dependencies
-        symbols = self._extract_symbols_from_index(index_data, commit_hash)
-        dependencies = self._extract_dependencies_from_index(index_data, commit_hash)
+        # Extract symbols
+        symbols = self._extract_symbols_from_index(index, commit_hash)
+        print(f"[DEBUG] Extracted {len(symbols)} symbols for {commit_hash[:8]}", file=sys.stderr)
+
+        
+        # Extract dependencies - THIS IS THE KEY
+        dependencies = self._extract_dependencies_from_index(index, commit_hash)
+        print(f"[DEBUG] Extracted {len(dependencies)} dependencies for {commit_hash[:8]}", file=sys.stderr)
+
+        
+        print(f"[TemporalSCIP] Created IndexedCommit {commit_hash[:8]}: "
+            f"{len(symbols)} symbols, {len(dependencies)} dependencies", file=sys.stderr)
         
         return IndexedCommit(
             commit_hash=commit_hash,
             timestamp=timestamp,
             message=message,
             author=author,
-            index=index_data,
+            index=index,
             symbols=symbols,
             dependencies=dependencies
         )
@@ -821,6 +859,10 @@ class TemporalSCIPService:
         cached_index: Dict[str, Any]
     ) -> IndexedCommit:
         """Create an IndexedCommit from cached index data."""
+        
+        print(f"[TemporalSCIP] _create_indexed_commit_from_cache called for {commit_hash[:8]}", file=sys.stderr)
+
+        
         # Get commit info
         try:
             commit = self.git_service.repo.commit(commit_hash)
@@ -834,8 +876,11 @@ class TemporalSCIPService:
         
         # Extract symbols and dependencies from cached index
         symbols = self._extract_symbols_from_index(cached_index, commit_hash)
+        print(f"[TemporalSCIP]   Symbols from cache: {len(symbols)}", file=sys.stderr)
+
         dependencies = self._extract_dependencies_from_index(cached_index, commit_hash)
-        
+        print(f"[TemporalSCIP]   Dependencies from cache: {len(dependencies)}", file=sys.stderr)
+
         return IndexedCommit(
             commit_hash=commit_hash,
             timestamp=timestamp,
@@ -1113,75 +1158,121 @@ class TemporalSCIPService:
                 )
         
         print(f"[TemporalSCIP] Extracted symbols from {len(indexed_commits)} indexed commits", file=sys.stderr)
-    
+
     def _extract_dependencies_from_index(
         self,
         index: Dict[str, Any],
         commit_hash: str
     ) -> List[DependencyEdge]:
-        """
-        Extract dependency edges from a SCIP index.
+        """Extract dependency edges from a SCIP index."""
+        import sys
         
-        This method:
-        1. Uses resolved names for human-friendly output
-        2. Persists dependency information with resolved names
-        3. Generates LLM-friendly edge data
-        """
-        dependencies: List[DependencyEdge] = []
-        
-        # Get cached resolved names
-        cached_resolved_names = index.get("_resolved_names", {})
-        
-        # Get name resolver
-        name_resolver = self._get_name_resolver(index)
-        
-        ROLE_DEFINITION = 1
-        ROLE_IMPORT = 2
-        
-        # Build a map of definitions for enclosing symbol lookup
-        definitions_by_file: Dict[str, List[Dict]] = {}
-        
-        for doc in index.get("documents", []):
-            file_path = doc.get("relative_path", "")
-            definitions_by_file[file_path] = []
-            
-            for occ in doc.get("occurrences", []):
-                roles = occ.get("symbol_roles", 0)
-                if roles & ROLE_DEFINITION:
-                    range_data = occ.get("range", [0, 0, 0])
-                    symbol_id = occ.get("symbol", "")
-                    definitions_by_file[file_path].append({
-                        "symbol": symbol_id,
-                        "start_line": range_data[0] if range_data else 0,
-                        "display_name": cached_resolved_names.get(symbol_id, {}).get("display_name", "")
-                    })
-            
-            # Sort by line descending for closest-match lookup
-            definitions_by_file[file_path].sort(key=lambda d: d["start_line"], reverse=True)
-        
-        # Track unique edges to avoid duplicates
+        dependencies = []
         seen_edges: Set[Tuple[str, str, str]] = set()
         
-        for doc in index.get("documents", []):
+        # Get name resolver for human-friendly names
+        name_resolver = self._get_name_resolver(index) if HAS_SYMBOL_NAME_RESOLVER else None
+        
+        # Cache resolved names from the index
+        cached_resolved_names = index.get("_resolved_names", {})
+        
+        # SCIP role bits
+        ROLE_DEFINITION = 1  # 0b0001
+        ROLE_IMPORT = 2      # 0b0010
+        
+        # Initialize counters
+        total_definitions = 0
+        total_refs = 0
+        total_local_skipped = 0
+        total_no_symbol = 0
+        total_occs = 0
+        
+        documents = index.get("documents", [])
+        
+        # Sample first occurrence to understand structure
+        if documents:
+            for doc in documents[:3]:
+                occs = doc.get("occurrences", [])
+                if occs:
+                    sample = occs[0]
+                    print(f"[DEBUG] Sample occurrence keys: {list(sample.keys())}", file=sys.stderr)
+                    print(f"[DEBUG] Sample occurrence: {sample}", file=sys.stderr)
+                    break
+        
+        # Build definitions map for enclosure lookup
+        definitions_by_file: Dict[str, List[Dict]] = {}
+        
+        for doc in documents:
+            file_path = doc.get("relative_path", "")
+            file_defs = []
+            
+            for occ in doc.get("occurrences", []):
+                total_occs += 1
+                symbol_id = occ.get("symbol", "")
+                
+                # Check for role in different possible field names
+                roles = occ.get("symbol_roles", 0)
+                if roles == 0:
+                    roles = occ.get("symbolRoles", 0)
+                if roles == 0:
+                    roles = occ.get("roles", 0)
+                
+                # Also check for boolean flags that some extractors use
+                is_definition = occ.get("is_definition", False) or occ.get("isDefinition", False)
+                if is_definition:
+                    roles = roles | ROLE_DEFINITION
+                
+                if roles & ROLE_DEFINITION:
+                    total_definitions += 1
+                    range_data = occ.get("range", [0, 0, 0])
+                    line = range_data[0] if range_data else 0
+                    file_defs.append({
+                        "symbol": symbol_id,
+                        "start_line": line,
+                        "kind": self._determine_kind_from_symbol(symbol_id)
+                    })
+            
+            definitions_by_file[file_path] = file_defs
+        
+        print(f"[DEBUG] Total occurrences scanned: {total_occs}", file=sys.stderr)
+        print(f"[DEBUG] Total definitions found: {total_definitions}", file=sys.stderr)
+        
+        # Now extract references as dependencies
+        for doc in documents:
             file_path = doc.get("relative_path", "")
             
             for occ in doc.get("occurrences", []):
                 symbol_id = occ.get("symbol", "")
                 if not symbol_id:
+                    total_no_symbol += 1
                     continue
                 
+                # Check for role in different possible field names
                 roles = occ.get("symbol_roles", 0)
+                if roles == 0:
+                    roles = occ.get("symbolRoles", 0)
+                if roles == 0:
+                    roles = occ.get("roles", 0)
+                
+                # Check for boolean flags
+                is_definition = occ.get("is_definition", False) or occ.get("isDefinition", False)
+                if is_definition:
+                    roles = roles | ROLE_DEFINITION
                 
                 # Skip definitions (we want references)
                 if roles & ROLE_DEFINITION:
                     continue
                 
-                # Skip local variables
+                # Skip local variables - they're not cross-symbol dependencies
                 if symbol_id.startswith("local "):
+                    total_local_skipped += 1
                     continue
                 
+                total_refs += 1
+                
                 # Determine dependency type
-                if roles & ROLE_IMPORT:
+                is_import = occ.get("is_import", False) or occ.get("isImport", False)
+                if (roles & ROLE_IMPORT) or is_import:
                     dep_type = "import"
                 else:
                     dep_type = "call"
@@ -1216,18 +1307,6 @@ class TemporalSCIPService:
                     except Exception:
                         pass
                 
-                if not target_resolved:
-                    target_resolved = {
-                        "display_name": self._extract_display_name(symbol_id),
-                        "qualified_name": symbol_id,
-                        "category": self._determine_kind_from_symbol(symbol_id)
-                    }
-                
-                # Resolve source name
-                source_resolved = cached_resolved_names.get(source_symbol, {})
-                source_display = source_resolved.get("display_name", self._extract_display_name(source_symbol))
-                
-                # Create dependency edge with resolved names
                 edge = DependencyEdge(
                     source_symbol=source_symbol,
                     target_symbol=symbol_id,
@@ -1235,18 +1314,24 @@ class TemporalSCIPService:
                     first_seen=commit_hash,
                     last_seen=commit_hash,
                     is_active=True,
-                    strength=1.0,
                     source_file=file_path,
-                    source_range=(occ_line, range_data[1] if len(range_data) > 1 else 0),
                     target_display_name=target_resolved.get("display_name", ""),
                     target_qualified_name=target_resolved.get("qualified_name", ""),
-                    target_category=target_resolved.get("category", ""),
-                    source_display_name=source_display
+                    target_category=target_resolved.get("category", "")
                 )
                 
                 dependencies.append(edge)
         
+        print(f"[TemporalSCIP] _extract_dependencies for {commit_hash[:8]}:", file=sys.stderr)
+        print(f"[TemporalSCIP]   - Total occurrences: {total_occs}", file=sys.stderr)
+        print(f"[TemporalSCIP]   - Definitions: {total_definitions}", file=sys.stderr)
+        print(f"[TemporalSCIP]   - References (non-local): {total_refs}", file=sys.stderr)
+        print(f"[TemporalSCIP]   - Local vars skipped: {total_local_skipped}", file=sys.stderr)
+        print(f"[TemporalSCIP]   - No symbol: {total_no_symbol}", file=sys.stderr)
+        print(f"[TemporalSCIP]   - Unique edges: {len(dependencies)}", file=sys.stderr)
+        
         return dependencies
+
     
     def _find_enclosing_symbol(
         self,
@@ -1919,15 +2004,19 @@ class TemporalSCIPService:
         self,
         commits: List[str],
         indexed_commits: Dict[str, IndexedCommit]
-    ) -> Tuple[NetworkXDependencyGraph, List[Dict]]:
-        """Track how dependencies evolved across all commits."""
-        print(f"[TemporalSCIP] _track_dependency_evolution: Processing {len(commits)} commits", file=sys.stderr)
-    
-        evolution = []
-        head_commit = commits[-1] if commits else ""
+    ) -> Tuple[IncrementalDependencyGraph, List[Dict]]:
+        """
+        Track how dependencies evolved across all commits.
         
-        # Create NetworkX graph directly
-        nx_graph = create_dependency_graph(head_commit)
+        UPDATED: Now builds per-commit graph snapshots using incremental construction.
+        Each commit gets its own clean graph.
+        """
+        print(f"[TemporalSCIP] _track_dependency_evolution: Processing {len(commits)} commits", 
+              file=sys.stderr)
+        
+        evolution = []
+        prev_graph: Optional[IncrementalDependencyGraph] = None
+        current_graph: Optional[IncrementalDependencyGraph] = None
         
         for i, commit_hash in enumerate(commits):
             if commit_hash not in indexed_commits:
@@ -1935,77 +2024,228 @@ class TemporalSCIPService:
             
             indexed = indexed_commits[commit_hash]
             
-            # Add symbols to graph
-            for sym_id, snapshot in indexed.symbols.items():
-                if not nx_graph.has_symbol(sym_id):
-                    nx_graph.add_symbol(
-                        symbol_id=sym_id,
-                        name=snapshot.name,
-                        kind=snapshot.kind,
-                        file_path=snapshot.file_path,
-                        line_number=snapshot.line_number
-                    )
-            
-            current_edges = {
-                (e.source_symbol, e.target_symbol): e
-                for e in indexed.dependencies
-            }
-            
-            print(f"[TemporalSCIP]   Commit {i+1}/{len(commits)} ({commit_hash[:8]}): {len(current_edges)} dependencies", file=sys.stderr)
-            
-            if i > 0:
+            if i == 0 or prev_graph is None:
+                # First commit - build from scratch
+                current_graph = await self._commit_graph_manager.build_graph_from_scratch(
+                    commit_hash=commit_hash,
+                    symbols=indexed.symbols,
+                    dependencies=indexed.dependencies
+                )
+            else:
+                # Subsequent commits - build incrementally
                 prev_commit = commits[i - 1]
                 if prev_commit in indexed_commits:
-                    prev_edges = {
-                        (e.source_symbol, e.target_symbol): e
-                        for e in indexed_commits[prev_commit].dependencies
-                    }
+                    prev_indexed = indexed_commits[prev_commit]
                     
-                    # Track additions
-                    for key, edge in current_edges.items():
-                        if key not in prev_edges:
-                            evolution.append({
-                                'type': 'dependency_added',
-                                'commit': commit_hash,
-                                'source': edge.source_symbol,
-                                'target': edge.target_symbol,
-                                'dep_type': edge.dependency_type,
-                                'timestamp': indexed.timestamp.isoformat()
-                            })
+                    # Compute delta between commits
+                    delta = self._compute_graph_delta(prev_indexed, indexed)
                     
-                    # Track removals
-                    for key, edge in prev_edges.items():
-                        if key not in current_edges:
-                            evolution.append({
-                                'type': 'dependency_removed',
-                                'commit': commit_hash,
-                                'source': edge.source_symbol,
-                                'target': edge.target_symbol,
-                                'dep_type': edge.dependency_type,
-                                'timestamp': indexed.timestamp.isoformat()
-                            })
-            
-            # Add/update edges in graph
-            for (source, target), edge in current_edges.items():
-                if not nx_graph.has_dependency(source, target):
-                    nx_graph.add_dependency(
-                        source_symbol=source,
-                        target_symbol=target,
-                        dependency_type=edge.dependency_type,
-                        first_seen=commit_hash,
-                        last_seen=commit_hash
+                    # Track evolution events
+                    for sym in delta.symbols_added:
+                        evolution.append({
+                            'type': 'symbol_added',
+                            'commit': commit_hash,
+                            'symbol': sym.symbol_id,
+                            'name': sym.name
+                        })
+                    
+                    for sym in delta.symbols_removed:
+                        evolution.append({
+                            'type': 'symbol_removed',
+                            'commit': commit_hash,
+                            'symbol': sym.symbol_id,
+                            'name': sym.name
+                        })
+                    
+                    for edge in delta.dependencies_added:
+                        evolution.append({
+                            'type': 'dependency_added',
+                            'commit': commit_hash,
+                            'source': edge.source_symbol,
+                            'target': edge.target_symbol,
+                            'dep_type': edge.dependency_type
+                        })
+                    
+                    for edge in delta.dependencies_removed:
+                        evolution.append({
+                            'type': 'dependency_removed',
+                            'commit': commit_hash,
+                            'source': edge.source_symbol,
+                            'target': edge.target_symbol
+                        })
+                    
+                    # Build incremental graph
+                    current_graph = await self._commit_graph_manager.build_graph_incrementally(
+                        commit_hash=commit_hash,
+                        base_commit=prev_commit,
+                        delta=delta
                     )
                 else:
-                    # Update last_seen
-                    existing = nx_graph.get_dependency(source, target)
-                    if existing:
-                        existing['last_seen'] = commit_hash
+                    # No previous indexed commit, build from scratch
+                    current_graph = await self._commit_graph_manager.build_graph_from_scratch(
+                        commit_hash=commit_hash,
+                        symbols=indexed.symbols,
+                        dependencies=indexed.dependencies
+                    )
+            
+            prev_graph = current_graph
+            
+            if (i + 1) % 10 == 0:
+                print(f"[TemporalSCIP]   Processed {i + 1}/{len(commits)} commit graphs", 
+                      file=sys.stderr)
         
-        print(f"[TemporalSCIP] _track_dependency_evolution: Complete! Graph summary:", file=sys.stderr)
-        print(f"[TemporalSCIP]   - Nodes: {nx_graph.total_nodes}", file=sys.stderr)
-        print(f"[TemporalSCIP]   - Edges: {nx_graph.total_edges}", file=sys.stderr)
+        # Store reference to the latest graph
+        self._current_commit_graph = current_graph
         
-        return nx_graph, evolution
+        # For backward compatibility, also update the old nx_dependency_graph
+        if current_graph:
+            self._nx_dependency_graph = current_graph.graph
+        
+        print(f"[TemporalSCIP] _track_dependency_evolution: Complete!", file=sys.stderr)
+        if current_graph:
+            print(f"[TemporalSCIP]   Latest graph: {current_graph.total_nodes} nodes, "
+                  f"{current_graph.total_edges} edges", file=sys.stderr)
+        print(f"[TemporalSCIP]   Evolution events: {len(evolution)}", file=sys.stderr)
+        
+        return current_graph, evolution
+    
+    def _compute_graph_delta(
+        self,
+        prev_indexed: IndexedCommit,
+        curr_indexed: IndexedCommit
+    ) -> GraphDelta:
+        """
+        Compute the graph delta between two indexed commits.
+        
+        Returns a GraphDelta that can be applied to transform
+        the previous commit's graph into the current commit's graph.
+        """
+        prev_symbols = set(prev_indexed.symbols.keys())
+        curr_symbols = set(curr_indexed.symbols.keys())
+        
+        # Symbols
+        added_ids = curr_symbols - prev_symbols
+        removed_ids = prev_symbols - curr_symbols
+        common_ids = prev_symbols & curr_symbols
+        
+        symbols_added = [curr_indexed.symbols[sid] for sid in added_ids]
+        symbols_removed = [prev_indexed.symbols[sid] for sid in removed_ids]
+        
+        # Check for modifications in common symbols
+        symbols_modified = []
+        for sid in common_ids:
+            prev_snap = prev_indexed.symbols[sid]
+            curr_snap = curr_indexed.symbols[sid]
+            if self._symbol_changed(prev_snap, curr_snap):
+                symbols_modified.append((prev_snap, curr_snap))
+        
+        # Dependencies
+        prev_deps = {(e.source_symbol, e.target_symbol): e for e in prev_indexed.dependencies}
+        curr_deps = {(e.source_symbol, e.target_symbol): e for e in curr_indexed.dependencies}
+        
+        prev_dep_keys = set(prev_deps.keys())
+        curr_dep_keys = set(curr_deps.keys())
+        
+        dependencies_added = [curr_deps[k] for k in curr_dep_keys - prev_dep_keys]
+        dependencies_removed = [prev_deps[k] for k in prev_dep_keys - curr_dep_keys]
+        
+        return GraphDelta(
+            symbols_added=symbols_added,
+            symbols_removed=symbols_removed,
+            symbols_modified=symbols_modified,
+            dependencies_added=dependencies_added,
+            dependencies_removed=dependencies_removed
+        )
+        
+    # ============== New Per-Commit Query Methods ==============
+    
+    async def get_graph_at_commit(
+        self, 
+        commit_hash: str
+    ) -> Optional[IncrementalDependencyGraph]:
+        """
+        Get the dependency graph snapshot at a specific commit.
+        
+        This gives you the exact state of dependencies at that point
+        in history, enabling accurate historical analysis.
+        """
+        if not self._commit_graph_manager:
+            return None
+        return await self._commit_graph_manager.get_graph_at_commit(commit_hash)
+    
+    async def get_hotspots_at_commit(
+        self,
+        commit_hash: str,
+        threshold_std: float = 2.0
+    ) -> List[str]:
+        """Get hotspots at a specific point in history."""
+        if not self._commit_graph_manager:
+            return []
+        return await self._commit_graph_manager.get_hotspots_at_commit(
+            commit_hash, threshold_std
+        )
+    
+    async def get_circular_deps_at_commit(
+        self,
+        commit_hash: str,
+        limit: int = 50
+    ) -> List[Tuple[str, str]]:
+        """Get circular dependencies at a specific point in history."""
+        if not self._commit_graph_manager:
+            return []
+        return await self._commit_graph_manager.get_circular_deps_at_commit(
+            commit_hash, limit
+        )
+    
+    async def analyze_impact_at_commit(
+        self,
+        commit_hash: str,
+        symbol_id: str
+    ) -> Optional[Any]:
+        """
+        Analyze what would break if a symbol was changed at a specific commit.
+        
+        This uses the exact graph state at that commit, so you see only
+        the dependents that actually existed at that time.
+        """
+        if not self._commit_graph_manager:
+            return None
+        return await self._commit_graph_manager.analyze_impact_at_commit(
+            commit_hash, symbol_id
+        )
+    
+    async def find_when_issue_appeared(
+        self,
+        issue_type: str,
+        source: str,
+        target: Optional[str] = None
+    ) -> Optional[str]:
+        """
+        Find when a specific issue (circular dep, hotspot) first appeared.
+        
+        Uses binary search over commit history for efficiency.
+        """
+        if not self._commit_graph_manager:
+            return None
+        
+        if issue_type == "circular_dependency" and target:
+            return await self._commit_graph_manager.find_when_circular_dep_appeared(
+                source, target, self._commit_order
+            )
+        
+        # Add more issue types as needed
+        return None
+    
+    async def compare_graphs_between_commits(
+        self,
+        commit_a: str,
+        commit_b: str
+    ) -> Dict[str, Any]:
+        """Compare dependency graphs between two commits."""
+        if not self._commit_graph_manager:
+            return {"error": "Graph manager not initialized"}
+        return await self._commit_graph_manager.compare_graphs(commit_a, commit_b)
+    
     
     # ============== Breaking Change Detection ==============
     

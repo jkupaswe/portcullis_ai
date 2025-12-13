@@ -301,6 +301,35 @@ class RustworkxDependencyGraph:
                 symbol_id = self._idx_to_symbol[idx]
                 data = self._graph.get_node_data(idx)
                 yield symbol_id, dict(data) if data else {}
+                
+    def remove_dependency(self, source: str, target: str) -> bool:
+        """Remove a dependency edge between two symbols."""
+        if source not in self._symbol_to_idx or target not in self._symbol_to_idx:
+            return False
+        
+        source_idx = self._symbol_to_idx[source]
+        target_idx = self._symbol_to_idx[target]
+        
+        # Find and remove the edge
+        try:
+            # Get all edge indices between source and target
+            edge_indices_to_remove = []
+            for edge_idx in self._graph.edge_indices():
+                endpoints = self._graph.get_edge_endpoints_by_index(edge_idx)
+                if endpoints and endpoints[0] == source_idx and endpoints[1] == target_idx:
+                    edge_indices_to_remove.append(edge_idx)
+            
+            # Remove edges in reverse order to avoid index shifting issues
+            for edge_idx in sorted(edge_indices_to_remove, reverse=True):
+                self._graph.remove_edge(edge_idx)
+            
+            # Invalidate caches
+            self._hotspots_cache = None
+            self._circular_deps_cache = None
+            
+            return len(edge_indices_to_remove) > 0
+        except Exception:
+            return False
     
     # ==================== Edge Management ====================
     

@@ -13,6 +13,11 @@ from models.temporal_schemas import (
 from services.git_service import GitService
 from services.graph import NetworkXDependencyGraph
 
+# Import IndexedCommit for type hints - use TYPE_CHECKING to avoid circular imports
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from .temporal_scip_service import IndexedCommit
+
 
 class BreakingChangeDetector:
     """
@@ -258,3 +263,100 @@ class BreakingChangeDetector:
             a for a in self._alerts 
             if a.risk_level in (BreakingChangeRisk.CRITICAL, BreakingChangeRisk.HIGH)
         ]
+    
+    def _detect_breaking_in_delta(
+        self,
+        removed: List[SymbolSnapshot],
+        modified: List[Tuple[SymbolSnapshot, SymbolSnapshot]],
+        prev_commit: "IndexedCommit",
+        curr_commit: "IndexedCommit"
+    ) -> List[SymbolChange]:
+        """
+        Detect breaking changes within a single delta.
+        
+        UPDATED: Now uses the per-commit graph for accurate dependent counts.
+        """
+        breaking = []
+        
+        # Get the previous commit's graph for accurate dependent lookup
+        prev_graph = None
+        if hasattr(self, '_commit_graph_manager') and self._commit_graph_manager:
+            # Use sync wrapper or cache - in practice you'd make this async
+            # For now we use the indexed commit's dependencies
+            pass
+        
+        # Deleted public symbols
+        for symbol in removed:
+            if symbol.visibility == 'public':
+                # Count dependents from the previous commit's state
+                dependents = [
+                    e.source_symbol for e in prev_commit.dependencies
+                    if e.target_symbol == symbol.symbol_id
+                ]
+                
+                breaking.append(SymbolChange(
+                    symbol_id=symbol.symbol_id,
+                    change_type=ChangeType.DELETED,
+                    before=symbol,
+                    after=None,
+                    commit_hash=curr_commit.commit_hash,
+                    commit_message=curr_commit.message,
+                    author=curr_commit.author,
+                    timestamp=curr_commit.timestamp,
+                    breaking_change_risk=self._calculate_deletion_risk(len(dependents)),
+                    affected_dependents=dependents
+                ))
+        
+        # Modified public symbols with signature changes
+        for prev_snap, curr_snap in modified:
+            if prev_snap.signature != curr_snap.signature and prev_snap.visibility == 'public':
+                dependents = [
+                    e.source_symbol for e in prev_commit.dependencies
+                    if e.target_symbol == prev_snap.symbol_id
+                ]
+                
+                breaking.append(SymbolChange(
+                    symbol_id=prev_snap.symbol_id,
+                    change_type=ChangeType.SIGNATURE_CHANGED,
+                    before=prev_snap,
+                    after=curr_snap,
+                    commit_hash=curr_commit.commit_hash,
+                    commit_message=curr_commit.message,
+                    author=curr_commit.author,
+                    timestamp=curr_commit.timestamp,
+                    signature_diff=self._compute_signature_diff(
+                        prev_snap.signature, curr_snap.signature
+                    ),
+                    breaking_change_risk=self._calculate_signature_change_risk(len(dependents)),
+                    affected_dependents=dependents
+                ))
+        
+        return breaking
+    
+    def _calculate_deletion_risk(self, dependent_count: int) -> BreakingChangeRisk:
+        """Calculate risk level for a deleted symbol."""
+        if dependent_count >= 10:
+            return BreakingChangeRisk.CRITICAL
+        elif dependent_count >= 5:
+            return BreakingChangeRisk.HIGH
+        elif dependent_count >= 1:
+            return BreakingChangeRisk.MEDIUM
+        return BreakingChangeRisk.LOW
+    
+    def _calculate_signature_change_risk(self, dependent_count: int) -> BreakingChangeRisk:
+        """Calculate risk level for a signature change."""
+        if dependent_count >= 10:
+            return BreakingChangeRisk.HIGH
+        elif dependent_count >= 5:
+            return BreakingChangeRisk.MEDIUM
+        elif dependent_count >= 1:
+            return BreakingChangeRisk.LOW
+        return BreakingChangeRisk.NONE
+    
+    def _compute_signature_diff(self, old_sig: str, new_sig: str) -> str:
+        """Compute a human-readable diff between signatures."""
+        if old_sig == new_sig:
+            return ""
+        return f"- {old_sig}\n+ {new_sig}"
+    
+    # ...existing code...

@@ -1,4 +1,4 @@
-"""Graph services for dependency analysis."""
+"""Graph analysis services."""
 
 from .dependency_graph import (
     RustworkxDependencyGraph,
@@ -6,24 +6,33 @@ from .dependency_graph import (
     create_dependency_graph,
     ImpactAnalysis,
     CouplingMetrics,
-    DependencyEdge,
-    HAS_RUSTWORKX,
-    HAS_NETWORKX,
-    HAS_GRAPH_LIBRARY,
+    DependencyEdge
 )
 
-# Export HAS_NETWORKX as HAS_NETWORKX_GRAPH for backwards compatibility
-HAS_NETWORKX_GRAPH = HAS_GRAPH_LIBRARY
+from .incremental_dependency_graph import (
+    IncrementalDependencyGraph,
+    GraphDelta,
+    create_incremental_graph
+)
+
+from .commit_graph_manager import (
+    CommitGraphManager,
+    CommitGraphInfo
+)
 
 __all__ = [
-    "RustworkxDependencyGraph",
-    "NetworkXDependencyGraph",
-    "create_dependency_graph",
-    "ImpactAnalysis",
-    "CouplingMetrics",
-    "DependencyEdge",
-    "HAS_RUSTWORKX",
-    "HAS_NETWORKX",
-    "HAS_NETWORKX_GRAPH",
-    "HAS_GRAPH_LIBRARY",
+    # Core graph
+    'RustworkxDependencyGraph',
+    'NetworkXDependencyGraph',
+    'create_dependency_graph',
+    'ImpactAnalysis',
+    'CouplingMetrics',
+    'DependencyEdge',
+    # Incremental graph
+    'IncrementalDependencyGraph',
+    'GraphDelta',
+    'create_incremental_graph',
+    # Per-commit graph management
+    'CommitGraphManager',
+    'CommitGraphInfo'
 ]

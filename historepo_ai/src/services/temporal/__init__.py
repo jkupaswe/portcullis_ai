@@ -46,7 +46,9 @@ def create_temporal_service(
     use_worktrees=True
 ):
     """Factory function to create temporal service with dependencies."""
+    repo_path = str(git_service.repo.working_dir)
     return TemporalSCIPService(
+        repo_path=repo_path,
         git_service=git_service,
         scip_service=scip_service,
         llm_service=llm_service,
