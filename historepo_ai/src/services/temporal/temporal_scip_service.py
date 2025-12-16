@@ -961,10 +961,28 @@ class TemporalSCIPService:
                         )
                         symbol_info_map[symbol_id] = resolved_info
                         new_resolved_names[symbol_id] = resolved_info
+                        
+            SKIP_SYMBOLS = {
+        'str', 'int', 'float', 'bool', 'list', 'dict', 'set', 'tuple',
+        'None', 'True', 'False', 'print', 'len', 'range', 'enumerate',
+        'Exception', 'TypeError', 'ValueError', 'KeyError', 'AttributeError',
+        'Optional', 'List', 'Dict', 'Set', 'Tuple', 'Any', 'Union',
+        '__init__', '__str__', '__repr__', 'self', 'cls',
+    }
             
             # Extract symbol snapshots from occurrences
             for occ in doc.get("occurrences", []):
                 symbol_id = occ.get("symbol", "")
+                
+                # Skip if it's a builtin/stdlib symbol
+                display_name = self._extract_display_name(symbol_id)
+                if display_name in SKIP_SYMBOLS:
+                    continue
+                
+                # Also skip external package references
+                if not symbol_id.startswith("scip-python python local"):
+                    continue
+                
                 if not symbol_id:
                     continue
                 
