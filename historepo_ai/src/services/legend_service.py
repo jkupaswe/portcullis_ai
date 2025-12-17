@@ -146,23 +146,155 @@ class LegendService:
         # No cached legend - full generation
         print(f"[LegendService] Creating new legend for {file_path}", file=sys.stderr)
         return await self._create_legend(file_path)
-    
+
     async def get_quick_summary(self, file_path: str) -> str:
-        """Get a quick one-line summary without full analysis."""
-        commits = self.git_service.get_file_commits(file_path, limit=10)
+        """Get a quick summary, using cached legend or LLM fallback."""
+        # Try cached legend first (FREE)
+        cached = await self.store.get_legend(self.repo_id, file_path)
+        
+        if cached and self._is_legend_fresh(cached):
+            legend = self._deserialize_legend(cached)
+            
+            # Build rich summary from legend data
+            parts = [f"`{file_path}`"]
+            parts.append(f"{legend.total_commits} commits")
+            
+            if legend.evolution_arc:
+                parts.append(f"*{legend.evolution_arc}*")
+            
+            if legend.key_functions:
+                funcs = ", ".join(legend.key_functions[:3])
+                parts.append(f"key: {funcs}")
+            
+            if legend.epochs:
+                latest = legend.epochs[-1]
+                parts.append(f"last epoch: {latest.period}")
+            
+            return " | ".join(parts)
+        
+        # No cache - try lightweight LLM summary
+        commits = self.git_service.get_file_commits(file_path, limit=5)
         
         if not commits:
             return f"No history found for `{file_path}`"
         
+        # Build minimal context for LLM (token-efficient)
         first_commit = commits[-1]
         last_commit = commits[0]
         
+        # Only call LLM if we have meaningful history
+        if len(commits) >= 3 and self.llm_service:
+            try:
+                summary = await self._generate_lightweight_summary(file_path, commits)
+                if summary:
+                    return summary
+            except Exception as e:
+                print(f"[LegendService] LLM summary failed: {e}", file=sys.stderr)
+        
+        # Ultimate fallback - basic stats
         return (
             f"`{file_path}`: {len(commits)}+ commits, "
             f"created {first_commit.committed_datetime.strftime('%Y-%m-%d')}, "
             f"last modified by {last_commit.author.name}"
         )
+
+    async def _generate_lightweight_summary(self, file_path: str, commits: list) -> str:
+        """Generate a quick LLM summary with minimal tokens (~300)."""
+        # Build compact commit history context
+        commit_lines = []
+        for c in commits[:5]:  # Limit to 5 most recent commits
+            msg = c.message.strip().split('\n')[0][:60]
+            author = c.author.name.split()[0] if c.author else "unknown"
+            date = c.committed_datetime.strftime('%Y-%m')
+            commit_lines.append(f"- [{date}] [{author}] {msg}")
+        
+        # Get file metadata
+        file_ext = os.path.splitext(file_path)[1]
+        file_type = self._get_file_type(file_ext)
+        file_name = os.path.basename(file_path)
+        
+        # Get first and last commit dates for history span
+        first_date = commits[-1].committed_datetime.strftime('%Y-%m-%d') if commits else ""
+        last_date = commits[0].committed_datetime.strftime('%Y-%m-%d') if commits else ""
+        total_commits = len(commits)
+        
+        # Count unique authors
+        authors = set(c.author.name for c in commits if c.author)
+        
+        prompt = f"""Summarize this file's HISTORY and EVOLUTION in ONE sentence based on commit messages.
+
+File: {file_name}
+Type: {file_type}
+History: {first_date} to {last_date} ({total_commits}+ commits, {len(authors)} authors)
+
+Recent commit history (newest first):
+{chr(10).join(commit_lines)}
+
+Focus on: What changes happened? Why was it modified? What's the trend?
+Respond with ONLY: `{file_name}`: <history summary> | <current state>
+Example: `auth.py`: Added OAuth support, fixed token refresh bugs, refactored for async | Stable authentication module"""
+
+        response = await self.llm_service._provider.complete(
+            prompt,
+            system_prompt="You are a code historian. Summarize the FILE'S HISTORY based on commit messages. Be specific about what changed over time."
+        )
+        
+        # Validate and clean response
+        content = response.content.strip()
+        content = content.replace("```", "").strip()
+        
+        if not content.startswith("`"):
+            content = f"`{file_name}`: {content}"
+        
+        if len(content) > 250:
+            content = content[:247] + "..."
+        
+        return content
+
+    def _get_file_type(self, ext: str) -> str:
+        """Map extension to human-readable file type."""
+        type_map = {
+            ".py": "Python",
+            ".ts": "TypeScript",
+            ".tsx": "React/TypeScript",
+            ".js": "JavaScript",
+            ".jsx": "React",
+            ".go": "Go",
+            ".rs": "Rust",
+            ".java": "Java",
+            ".cs": "C#",
+            ".cpp": "C++",
+            ".c": "C",
+            ".h": "C/C++ header",
+        }
+        return type_map.get(ext.lower(), "code")
+
+    def _extract_header(self, lines: list, ext: str) -> str:
+        """Extract docstring or header comment from first lines."""
+        content = "".join(lines)
+        
+        # Python docstring
+        if ext in (".py", ".pyw"):
+            match = re.search(r'^"""(.*?)"""', content, re.DOTALL)
+            if match:
+                return match.group(1).strip().split('\n')[0]
+            match = re.search(r"^'''(.*?)'''", content, re.DOTALL)
+            if match:
+                return match.group(1).strip().split('\n')[0]
+        
+        # JS/TS JSDoc
+        if ext in (".js", ".ts", ".tsx", ".jsx"):
+            match = re.search(r'/\*\*(.*?)\*/', content, re.DOTALL)
+            if match:
+                return match.group(1).strip().split('\n')[0].lstrip('* ')
+        
+        # C-style header comment
+        match = re.search(r'^/\*(.*?)\*/', content, re.DOTALL)
+        if match:
+            return match.group(1).strip().split('\n')[0].lstrip('* ')
     
+        return ""
+
     async def invalidate_legend(self, file_path: str) -> bool:
         """
         Force invalidation of a cached legend.
