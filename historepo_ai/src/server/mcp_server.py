@@ -35,6 +35,9 @@ from server.temporal_tools import get_temporal_tools, handle_temporal_tool
 # NEW: Import semantic tools
 from server.semantic_tools import get_semantic_tools, handle_semantic_tool
 
+from server.sentinel_tools import get_sentinel_tools, handle_sentinel_tool
+from services.sentinel import create_sentinel_service
+
 # Initialize MCP Server
 server = Server("historepo-ai")
 
@@ -176,6 +179,29 @@ def get_services(repo_path: str = None):
         except Exception as e:
             print(f"[MCP] Temporal SCIP service not available: {e}", file=sys.stderr)
         
+        # Add Sentinel service (NEW)
+        try:
+            from storage.sentinel_store import SentinelStore
+            from services.sentinel import create_sentinel_service
+
+            if not callable(create_sentinel_service):
+                raise RuntimeError(
+                    "create_sentinel_service is not callable (sentinel import likely failed earlier)"
+                )
+
+            sentinel_store = SentinelStore()
+            sentinel_service = create_sentinel_service(
+                git_service=git_service,
+                temporal_service=services_dict.get("temporal"),
+                llm_service=llm_service,
+                store=sentinel_store,
+            )
+            services_dict["sentinel"] = sentinel_service
+            print(f"[MCP] History Sentinel initialized", file=sys.stderr)
+        except Exception as e:
+            print(f"[MCP] History Sentinel not available: {e}", file=sys.stderr)
+            services_dict["sentinel"] = None
+        
         _services[cache_key] = services_dict
     
     return _services[cache_key]
@@ -292,6 +318,9 @@ async def list_tools():
     # Add semantic tools (NEW)
     tools.extend(get_semantic_tools())
     
+    # Add sentinel tools (NEW)
+    tools.extend(get_sentinel_tools())
+    
     return tools
 
 
@@ -374,6 +403,19 @@ async def call_tool(name: str, arguments: dict):
                     print(f"[Historepo.AI] Failed to get SCIP index: {e}", file=sys.stderr)
             
             return await handle_semantic_tool(name, arguments, scip_index, services["repo_path"])
+        
+        # Check if it's a sentinel tool (NEW)
+        sentinel_tool_names = [t.name for t in get_sentinel_tools()]
+        if name in sentinel_tool_names:
+            services = get_services(repo_path)
+            if services.get("sentinel") is None:
+                return [TextContent(
+                    type="text",
+                    text="⚠️ **History Sentinel not available**\n\n"
+                        "The sentinel service requires temporal analysis to be run first.\n\n"
+                        "Run `analyze_repository_temporal` to enable sentinel features."
+                )]
+            return await handle_sentinel_tool(name, arguments, services["sentinel"])
         
         # Handle original tools
         services = get_services(repo_path)

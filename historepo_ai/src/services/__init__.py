@@ -18,7 +18,7 @@ try:
 except ImportError:
     SCIPService = None
 
-# SCIP Symbol Resolution (NEW)
+# SCIP Symbol Resolution
 try:
     from .scip import SymbolResolver, SymbolMatch, HAS_SYMBOL_RESOLVER
 except ImportError:
@@ -26,7 +26,7 @@ except ImportError:
     SymbolMatch = None
     HAS_SYMBOL_RESOLVER = False
 
-# Semantic Query Service (NEW)
+# Semantic Query Service
 try:
     from .semantic_query_service import SemanticQueryService
     HAS_SEMANTIC_QUERY = True
@@ -46,6 +46,7 @@ try:
         DiffAnalyzer,
         create_temporal_service,
     )
+    HAS_TEMPORAL = True
 except ImportError:
     TemporalSCIPService = None
     TemporalAnalysisResult = None
@@ -55,21 +56,52 @@ except ImportError:
     InsightAccumulator = None
     DiffAnalyzer = None
     create_temporal_service = None
+    HAS_TEMPORAL = False
+
+# Sentinel services (NEW - AI Suggestion Guardrail)
+try:
+    from .sentinel import (
+        HistoricalSentinelService,
+        create_sentinel_service,
+        RevertDetector,
+        RevertEvent,
+        DetectionMethod,
+        OscillationTracker,
+        OscillationMetrics,
+        LivingLegendRiskAssessor,
+        RiskAssessment,
+        RiskLevel,
+        StructuralHasher,
+    )
+    HAS_SENTINEL = True
+except ImportError:
+    HistoricalSentinelService = None
+    create_sentinel_service = None
+    RevertDetector = None
+    RevertEvent = None
+    DetectionMethod = None
+    OscillationTracker = None
+    OscillationMetrics = None
+    LivingLegendRiskAssessor = None
+    RiskAssessment = None
+    RiskLevel = None
+    StructuralHasher = None
+    HAS_SENTINEL = False
 
 __all__ = [
-    # Core
+    # Core services
     "GitService",
     "LLMService",
     "CouplingService",
     "LegendService",
     "SCIPService",
     
-    # Symbol Resolution (NEW)
+    # SCIP Symbol Resolution
     "SymbolResolver",
     "SymbolMatch",
     "HAS_SYMBOL_RESOLVER",
     
-    # Semantic Query (NEW)
+    # Semantic Query
     "SemanticQueryService",
     "HAS_SEMANTIC_QUERY",
     
@@ -82,4 +114,19 @@ __all__ = [
     "InsightAccumulator",
     "DiffAnalyzer",
     "create_temporal_service",
+    "HAS_TEMPORAL",
+    
+    # Sentinel (NEW)
+    "HistoricalSentinelService",
+    "create_sentinel_service",
+    "RevertDetector",
+    "RevertEvent",
+    "DetectionMethod",
+    "OscillationTracker",
+    "OscillationMetrics",
+    "LivingLegendRiskAssessor",
+    "RiskAssessment",
+    "RiskLevel",
+    "StructuralHasher",
+    "HAS_SENTINEL",
 ]

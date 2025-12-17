@@ -1,10 +1,11 @@
 """
-Temporal SCIP data models for tracking code evolution.
+Data models for Historepo.AI
 """
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Dict, List, Optional, Set, Tuple, Any
 from enum import Enum
+from typing import List, Dict, Any, Optional
 
 
 class ChangeType(Enum):
@@ -265,7 +266,34 @@ class TemporalContext:
     # Predictive
     predicted_impacts: Dict[str, List[str]]  # file -> likely affected files
 
-# Semantic Anchor models (NEW)
+# Sentinel schemas (NEW - AI Suggestion Guardrail)
+try:
+    from .sentinel_schemas import (
+        RiskLevel,
+        DetectionMethod,
+        RevertEvent,
+        OscillationMetrics,
+        ZombiePattern,
+        ChestertonsFence,
+        RiskAssessment,
+        RefactorValidation,
+        SymbolRiskProfile,
+    )
+    HAS_SENTINEL_SCHEMAS = True
+except ImportError:
+    HAS_SENTINEL_SCHEMAS = False
+    RiskLevel = None
+    DetectionMethod = None
+    RevertEvent = None
+    OscillationMetrics = None
+    ZombiePattern = None
+    ChestertonsFence = None
+    RiskAssessment = None
+    RefactorValidation = None
+    SymbolRiskProfile = None
+
+
+# Semantic Anchor models
 try:
     from .semantic_anchor import (
         SemanticAnchor,
@@ -293,9 +321,13 @@ except ImportError:
 
 
 __all__ = [
+    # Enums
+    "ChangeType",
+    "BreakingChangeRisk",
+    
     # ...existing exports...
     
-    # Semantic Anchor (NEW)
+    # Semantic Anchor
     "SemanticAnchor",
     "ResolutionContext", 
     "ResolvedSymbol",
@@ -306,4 +338,16 @@ __all__ = [
     "InteractionType",
     "SemanticDependencyGraph",
     "HAS_SEMANTIC_ANCHOR",
+    
+    # Sentinel (NEW)
+    "RiskLevel",
+    "DetectionMethod",
+    "RevertEvent",
+    "OscillationMetrics",
+    "ZombiePattern",
+    "ChestertonsFence",
+    "RiskAssessment",
+    "RefactorValidation",
+    "SymbolRiskProfile",
+    "HAS_SENTINEL_SCHEMAS",
 ]
