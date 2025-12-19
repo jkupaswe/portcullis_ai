@@ -10,6 +10,7 @@ FULL PARALLEL INDEXING APPROACH:
 """
 
 import os
+import re
 import sys
 import time
 import asyncio
@@ -39,7 +40,7 @@ from services.graph import (
 )
 
 from .symbol_timeline import SymbolTimelineService
-from .dependency_tracker import DependencyTracker
+from .dependency_tracker import DependencyTracker, ARCHITECTURAL_CATEGORIES, is_architectural_symbol
 from .breaking_change_detector import BreakingChangeDetector
 from .insight_accumulator import InsightAccumulator
 from .diff_analyzer import DiffAnalyzer
@@ -562,6 +563,15 @@ class TemporalSCIPService:
         print("[TemporalSCIP] Phase 6: Tracking dependency evolution...", file=sys.stderr)
         dep_start = time.time()
         dep_graph, dep_evolution = await self._track_dependency_evolution(commits, indexed_commits)
+        # Handle both IncrementalDependencyGraph and RustworkxDependencyGraph
+        if hasattr(dep_graph, '_graph'):
+            # It's an IncrementalDependencyGraph - get the underlying graph
+            self._nx_dependency_graph = dep_graph._graph
+        else:
+            # It's already a RustworkxDependencyGraph
+            self._nx_dependency_graph = dep_graph
+        print(f"[TemporalSCIP] Stored graph: {self._nx_dependency_graph.total_nodes} nodes, "
+              f"{self._nx_dependency_graph.total_edges} edges", file=sys.stderr)
         dep_duration = time.time() - dep_start
         # Use total_edges property for NetworkXDependencyGraph
         edge_count = dep_graph.total_edges if hasattr(dep_graph, 'total_edges') else len(dep_graph.edges)
@@ -596,6 +606,59 @@ class TemporalSCIPService:
         # Save state
         self._last_analysis_commit = commits[-1] if commits else None
         await self._save_analysis_state()
+        
+        # -------------------------------------------------------------------------
+        # FIX: Ensure in-memory state is set so get_temporal_context works immediately
+        # NOTE: Do NOT overwrite self._nx_dependency_graph here - it was already
+        # correctly set above (lines 567-572). The dep_graph variable may be an
+        # IncrementalDependencyGraph wrapper, but self._nx_dependency_graph already
+        # has the correctly extracted RustworkxDependencyGraph.
+        # -------------------------------------------------------------------------
+        try:
+            # Log the graph state for debugging
+            print(f"[TemporalSCIP] Graph state before context setup: "
+                  f"{self._nx_dependency_graph.total_nodes if self._nx_dependency_graph else 0} nodes, "
+                  f"{self._nx_dependency_graph.total_edges if self._nx_dependency_graph else 0} edges", 
+                  file=sys.stderr)
+            
+            # Get insights from accumulator if available
+            accumulated_insights = []
+            if self.insight_accumulator:
+                accumulated_insights = self.insight_accumulator.get_insights()
+            
+            # If _current_context wasn't set by _build_complete_temporal_context,
+            # set a minimal dict that get_temporal_context can use
+            if not self._current_context:
+                # Calculate repository age
+                repo_age_days = 0
+                if commits:
+                    try:
+                        first_commit = self.git_service.repo.commit(commits[0])
+                        last_commit = self.git_service.repo.commit(commits[-1])
+                        repo_age_days = (last_commit.committed_datetime - first_commit.committed_datetime).days
+                    except Exception:
+                        pass
+                
+                self._current_context = TemporalContext(
+                    current_commit=commits[-1] if commits else "",
+                    repository_age_days=repo_age_days,
+                    total_commits_analyzed=len(commits) if commits else 0,
+                    symbol_timelines=timelines if timelines else {},
+                    current_dependency_graph=dep_graph.to_dependency_graph() if dep_graph and hasattr(dep_graph, 'to_dependency_graph') else None,
+                    dependency_evolution=dep_evolution if dep_evolution else [],
+                    recent_breaking_changes=breaking_alerts if breaking_alerts else [],
+                    high_risk_symbols=[],
+                    architectural_insights=accumulated_insights,
+                    pattern_insights=[],
+                    predicted_impacts={}
+                )
+            
+            print(f"[TemporalSCIP] Context set: graph={self._nx_dependency_graph is not None}, "
+                  f"context={self._current_context is not None}", file=sys.stderr)
+        except Exception as e:
+            # Don't fail the analysis if context setup fails
+            print(f"[TemporalSCIP] Warning: Failed to set context: {e}", file=sys.stderr)
+        # -------------------------------------------------------------------------
         
         elapsed = time.time() - start_time
         print(f"[TemporalSCIP] ✅ FULL analysis complete in {elapsed:.1f}s", file=sys.stderr)
@@ -929,6 +992,7 @@ class TemporalSCIPService:
         2. Persists resolved names within the index for caching
         3. Loads cached resolved names on subsequent runs
         4. Does NOT extract dependencies here - those are queried from the graph
+        5. SKIPS unresolved local symbols (those still named "local X")
         """
         symbols = {}
         
@@ -943,77 +1007,147 @@ class TemporalSCIPService:
         
         ROLE_DEFINITION = 1
         
+        SKIP_SYMBOLS = {
+            'str', 'int', 'float', 'bool', 'list', 'dict', 'set', 'tuple',
+            'None', 'True', 'False', 'print', 'len', 'range', 'enumerate',
+            'Exception', 'TypeError', 'ValueError', 'KeyError', 'AttributeError',
+            'Optional', 'List', 'Dict', 'Set', 'Tuple', 'Any', 'Union',
+            '__init__', '__str__', '__repr__', 'self', 'cls',
+        }
+        
+        import sys
+        from collections import Counter
+
+        # DIAGNOSTIC counters (per-commit)
+        diag = Counter()
+        
         for doc in index.get("documents", []):
             file_path = doc.get("relative_path", "")
             
+            if diag["docs_seen"] < 3:
+                print(
+                    f"[TemporalSCIP][diag] doc={file_path} occs={len(doc.get('occurrences', []))} "
+                    f"syms={len(doc.get('symbols', []))}",
+                    file=sys.stderr,
+                )
+            diag["docs_seen"] += 1
+            
             # First, build a map of symbol IDs to display names from the symbols list
+            # IMPORTANT: Skip unresolved local symbols here
             symbol_info_map: Dict[str, Dict[str, Any]] = {}
             for sym in doc.get("symbols", []):
                 symbol_id = sym.get("symbol", "")
-                if symbol_id:
-                    # Check cache first
-                    if symbol_id in cached_resolved_names:
-                        symbol_info_map[symbol_id] = cached_resolved_names[symbol_id]
-                    else:
-                        # Resolve using name resolver
-                        resolved_info = self._resolve_symbol_info(
-                            symbol_id, sym, file_path, name_resolver
-                        )
-                        symbol_info_map[symbol_id] = resolved_info
-                        new_resolved_names[symbol_id] = resolved_info
-                        
-            SKIP_SYMBOLS = {
-        'str', 'int', 'float', 'bool', 'list', 'dict', 'set', 'tuple',
-        'None', 'True', 'False', 'print', 'len', 'range', 'enumerate',
-        'Exception', 'TypeError', 'ValueError', 'KeyError', 'AttributeError',
-        'Optional', 'List', 'Dict', 'Set', 'Tuple', 'Any', 'Union',
-        '__init__', '__str__', '__repr__', 'self', 'cls',
-    }
+                if not symbol_id:
+                    continue
+                
+                # SKIP unresolved local symbols - they shouldn't be cached
+                if symbol_id.startswith("local "):
+                    # Check if there's a resolved_name from source resolver
+                    resolved_name = sym.get("resolved_name")
+                    if not resolved_name or resolved_name == symbol_id or resolved_name.startswith("local "):
+                        # Still unresolved - skip entirely
+                        continue
+                
+                # Check cache first
+                if symbol_id in cached_resolved_names:
+                    cached_info = cached_resolved_names[symbol_id]
+                    # Validate cached info doesn't contain unresolved local names
+                    display_name = cached_info.get("display_name", "")
+                    if display_name.startswith("local "):
+                        # Cached value is stale/invalid - skip
+                        continue
+                    symbol_info_map[symbol_id] = cached_info
+                else:
+                    # Resolve using name resolver
+                    resolved_info = self._resolve_symbol_info(
+                        symbol_id, sym, file_path, name_resolver
+                    )
+                    # Only cache if resolution succeeded (not None and not "local X")
+                    if resolved_info is None:
+                        continue
+                    display_name = resolved_info.get("display_name", "")
+                    if display_name.startswith("local "):
+                        # Resolution failed - still shows "local X"
+                        continue
+                    symbol_info_map[symbol_id] = resolved_info
+                    new_resolved_names[symbol_id] = resolved_info
             
             # Extract symbol snapshots from occurrences
             for occ in doc.get("occurrences", []):
                 symbol_id = occ.get("symbol", "")
                 
-                # Skip if it's a builtin/stdlib symbol
-                display_name = self._extract_display_name(symbol_id)
-                if display_name in SKIP_SYMBOLS:
-                    continue
-                
-                # Also skip external package references
-                if not symbol_id.startswith("scip-python python local"):
-                    continue
-                
                 if not symbol_id:
                     continue
                 
-                roles = occ.get("symbol_roles", 0)
-                
-                # Only process definitions
-                if not (roles & ROLE_DEFINITION):
-                    continue
-                
-                # Skip local variables
+                # Skip local variables entirely (resolved or not in dependency tracking)
                 if symbol_id.startswith("local "):
+                    diag["skip_empty_symbol_id"] += 1
                     continue
+                
+                diag["occ_seen"] += 1
+                
+                # Skip if it's a builtin/stdlib symbol
+                display_name = self._extract_display_name(symbol_id)
+                if display_name in SKIP_SYMBOLS:
+                    diag["skip_local_symbol_id"] += 1
+                    continue
+                
+                # 3) local-project filter (THIS is the usual culprit)
+                is_local_project = (
+                    symbol_id.startswith("scip-python python local") or
+                    symbol_id.startswith("scip-python python . ")
+                )
+                if not is_local_project:
+                    diag["skip_not_local_project"] += 1
+                    # sample a few rejected prefixes
+                    if diag["sample_not_local_project"] < 5:
+                        print(
+                            f"[TemporalSCIP][diag] not-local-project: {symbol_id[:120]}",
+                            file=sys.stderr,
+                        )
+                        diag["sample_not_local_project"] += 1
+                    continue
+
+                # 4) definition-role filter
+                roles = occ.get("symbol_roles", 0)
+                if not (roles & ROLE_DEFINITION):
+                    diag["skip_not_definition_role"] += 1
+                    continue
+
+                diag["definitions_seen"] += 1
                 
                 # Get resolved info from cache or resolve now
                 if symbol_id in symbol_info_map:
                     resolved_info = symbol_info_map[symbol_id]
                 elif symbol_id in cached_resolved_names:
-                    resolved_info = cached_resolved_names[symbol_id]
+                    cached_info = cached_resolved_names[symbol_id]
+                    # Validate cached info
+                    display_name = cached_info.get("display_name", "")
+                    if display_name.startswith("local "):
+                        continue  # Skip stale cache entries
+                    resolved_info = cached_info
                 else:
                     resolved_info = self._resolve_symbol_info(
-                        symbol_id, None, file_path, name_resolver
+                        symbol_id, occ, file_path, name_resolver
                     )
+                    # Skip if resolution failed
+                    if resolved_info is None:
+                        continue
+                    display_name = resolved_info.get("display_name", "")
+                    if display_name.startswith("local "):
+                        continue
                     new_resolved_names[symbol_id] = resolved_info
+                
+                # Final validation: ensure display_name is not "local X"
+                final_display_name = resolved_info.get("display_name", "")
+                if final_display_name.startswith("local "):
+                    continue
                 
                 # Extract range
                 range_data = occ.get("range", [0, 0, 0])
                 line_number = range_data[0] + 1 if range_data else 1
                 
                 # Create snapshot with resolved names
-                # Note: dependencies and dependents are NOT populated here
-                # They will be queried from the NetworkX graph when needed
                 snapshot = SymbolSnapshot(
                     symbol_id=symbol_id,
                     name=resolved_info.get("display_name", self._extract_display_name(symbol_id)),
@@ -1033,20 +1167,22 @@ class TemporalSCIPService:
                 symbols[symbol_id] = snapshot
         
         # Persist newly resolved names back to the index
-        if new_resolved_names:
+        # IMPORTANT: Filter out any that still have "local X" display names
+        filtered_resolved_names = {
+            k: v for k, v in new_resolved_names.items()
+            if not v.get("display_name", "").startswith("local ")
+        }
+        
+        if filtered_resolved_names:
             if "_resolved_names" not in index:
                 index["_resolved_names"] = {}
-            index["_resolved_names"].update(new_resolved_names)
+            index["_resolved_names"].update(filtered_resolved_names)
             
             # Schedule async persistence if there's a running event loop
-            # Otherwise, just update the in-memory cache
             try:
                 loop = asyncio.get_running_loop()
-                # If we have a running loop, schedule the persistence
-                loop.create_task(self._persist_resolved_names(commit_hash, new_resolved_names))
+                loop.create_task(self._persist_resolved_names(commit_hash, filtered_resolved_names))
             except RuntimeError:
-                # No running event loop - just skip async persistence
-                # The in-memory cache update above is sufficient for the current operation
                 pass
         
         return symbols
@@ -1060,15 +1196,6 @@ class TemporalSCIPService:
     ) -> Dict[str, Any]:
         """
         Resolve symbol information using available resolvers.
-        
-        Returns a dict with:
-        - display_name: Human-friendly name
-        - qualified_name: Full qualified name
-        - kind: Symbol kind (function, class, etc.)
-        - category: Broad category
-        - signature: Type signature if available
-        - documentation: Docstring if available
-        - visibility: public/private/protected
         """
         result = {
             "display_name": "",
@@ -1079,6 +1206,20 @@ class TemporalSCIPService:
             "documentation": "",
             "visibility": "public"
         }
+        
+        # IMPORTANT: Don't resolve unresolved local symbols - they shouldn't be cached
+        if symbol_id.startswith("local "):
+            # Check if sym_data has a resolved_name from source resolver
+            if sym_data and sym_data.get("resolved_name"):
+                resolved_name = sym_data["resolved_name"]
+                result["display_name"] = resolved_name
+                result["qualified_name"] = self._build_qualified_name(resolved_name, file_path)
+                result["kind"] = "variable"
+                result["category"] = "local"
+                return result
+            else:
+                # Return None to indicate this shouldn't be cached
+                return None
         
         # Try SymbolNameResolver first
         if name_resolver and HAS_SYMBOL_NAME_RESOLVER:
@@ -1186,14 +1327,6 @@ class TemporalSCIPService:
         import sys
         from collections import Counter
 
-        # DIAGNOSTIC: Count roles in the actual index we're processing
-        role_histogram = Counter()
-        for doc in index.get("documents", []):
-            for occ in doc.get("occurrences", []):
-                role_histogram[occ.get("symbol_roles", -1)] += 1
-        
-        print(f"[DEBUG] Index role histogram for {commit_hash[:8]}: {dict(role_histogram)}", file=sys.stderr)
-        
         dependencies = []
         seen_edges: Set[Tuple[str, str, str]] = set()
 
@@ -1203,111 +1336,137 @@ class TemporalSCIPService:
         # Cache resolved names from the index
         cached_resolved_names = index.get("_resolved_names", {})
 
-        # SCIP role bits (from scip.proto SymbolRole enum)
+        # SCIP role bits
         ROLE_DEFINITION = 1 << 0       # 1
         ROLE_IMPORT = 1 << 1           # 2
         ROLE_WRITE_ACCESS = 1 << 2     # 4
         ROLE_READ_ACCESS = 1 << 3      # 8
-        ROLE_GENERATED = 1 << 4        # 16
-        ROLE_TEST = 1 << 5             # 32
 
+        # =========================================================================
+        # Build a map of (file_path) -> list of definitions with FULL SCIP IDs
+        # =========================================================================
+        definitions_by_file: Dict[str, List[Dict[str, Any]]] = {}
         
-        # Initialize counters
-        total_definitions = 0
-        total_refs = 0
-        total_local_skipped = 0
-        total_no_symbol = 0
-        total_occs = 0
-        
-        documents = index.get("documents", [])
-        
-        # Sample first occurrence to understand structure
-        if documents:
-            for doc in documents[:3]:
-                occs = doc.get("occurrences", [])
-                if occs:
-                    sample = occs[0]
-                    print(f"[DEBUG] Sample occurrence keys: {list(sample.keys())}", file=sys.stderr)
-                    print(f"[DEBUG] Sample occurrence: {sample}", file=sys.stderr)
-                    break
-        
-        # Build definitions map for enclosure lookup
-        definitions_by_file: Dict[str, List[Dict]] = {}
-        
-        for doc in documents:
+        for doc in index.get("documents", []):
             file_path = doc.get("relative_path", "")
-
+            file_defs = []
+            
             for occ in doc.get("occurrences", []):
                 symbol_id = occ.get("symbol", "")
                 if not symbol_id:
-                    total_no_symbol += 1
                     continue
-
-                # Check for role in different possible field names
+                
+                # Skip local variables - they're not architectural
+                if symbol_id.startswith("local "):
+                    continue
+                
                 roles = occ.get("symbol_roles", 0)
-                if roles == 0:
-                    roles = occ.get("symbolRoles", 0)
-                if roles == 0:
-                    roles = occ.get("roles", 0)
-
-                # Also check for boolean flags that some extractors use
-                is_definition = occ.get("is_definition", False) or occ.get("isDefinition", False)
+                is_definition = (roles & ROLE_DEFINITION) != 0
+                
                 if is_definition:
-                    roles = roles | ROLE_DEFINITION
+                    range_data = occ.get("range", [0, 0, 0])
+                    start_line = range_data[0] if range_data else 0
+                    # For end_line, use enclosing_range if available, else estimate
+                    enclosing = occ.get("enclosing_range", [])
+                    if enclosing and len(enclosing) >= 3:
+                        end_line = enclosing[2]
+                    else:
+                        end_line = start_line + 100  # Rough estimate
+                    
+                    file_defs.append({
+                        "symbol": symbol_id,  # FULL SCIP ID
+                        "start_line": start_line,
+                        "end_line": end_line
+                    })
+            
+            # Sort by start line DESCENDING so we find most specific enclosing symbol first
+            file_defs.sort(key=lambda d: d["start_line"], reverse=True)
+            definitions_by_file[file_path] = file_defs
 
-                # Skip definitions - we only want references
-                if roles & ROLE_DEFINITION:
-                    total_definitions += 1
+        # DEBUG: Log what we built
+        total_defs = sum(len(defs) for defs in definitions_by_file.values())
+        print(f"[DepExtract] Built definitions_by_file: {len(definitions_by_file)} files, {total_defs} definitions", 
+              file=sys.stderr)
+        
+        # Sample some definitions to see their format
+        for file_path, defs in list(definitions_by_file.items())[:2]:
+            if defs:
+                print(f"[DepExtract] Sample def from {file_path}: {defs[0]['symbol'][:80]}...", file=sys.stderr)
+
+        # Initialize counters
+        stats = Counter()
+        
+        documents = index.get("documents", [])
+
+        for doc in documents:
+            file_path = doc.get("relative_path", "")
+            file_definitions = definitions_by_file.get(file_path, [])
+            
+            for occ in doc.get("occurrences", []):
+                stats['total_occs'] += 1
+                symbol_id = occ.get("symbol", "")
+                
+                if not symbol_id:
+                    stats['no_symbol'] += 1
                     continue
-
-                # ─────────────────────────────────────────────────────────────
-                # FIX: Treat READ_ACCESS (8) and WRITE_ACCESS (4) as references
-                # scip-python emits READ_ACCESS for usages, not role=0
-                # ─────────────────────────────────────────────────────────────
+                
+                # Skip local variables
+                if symbol_id.startswith("local "):
+                    stats['local_skipped'] += 1
+                    continue
+                
+                roles = occ.get("symbol_roles", 0)
+                is_definition = (roles & ROLE_DEFINITION) != 0
+                
+                if is_definition:
+                    stats['definitions'] += 1
+                    continue  # Skip definitions, we want references
+                
+                # Check for reference roles
                 is_reference = (
-                    roles == 0 or                      # Unspecified reference
-                    bool(roles & ROLE_READ_ACCESS) or  # Read access (8)
-                    bool(roles & ROLE_WRITE_ACCESS)    # Write access (4)
+                    roles == 0 or
+                    bool(roles & ROLE_READ_ACCESS) or
+                    bool(roles & ROLE_WRITE_ACCESS)
                 )
-                is_import = bool(roles & ROLE_IMPORT)  # Import (2)
+                is_import = bool(roles & ROLE_IMPORT)
 
                 if not (is_reference or is_import):
-                    # Skip if it's none of the above (e.g., GENERATED, TEST only)
+                    stats['not_reference'] += 1
                     continue
 
-                total_refs += 1
+                stats['references'] += 1
 
-                # Skip local variables (they clutter the graph)
-                if symbol_id.startswith("local "):
-                    total_local_skipped += 1
-                    continue
-                
-                total_refs += 1
-                
                 # Determine dependency type
-                is_import = occ.get("is_import", False) or occ.get("isImport", False)
-                if (roles & ROLE_IMPORT) or is_import:
+                if is_import:
                     dep_type = "import"
                 else:
                     dep_type = "call"
                 
-                # Find enclosing symbol (the source of the dependency)
+                # =========================================================================
+                # Find enclosing symbol using FULL SCIP ID
+                # =========================================================================
                 range_data = occ.get("range", [0, 0, 0])
                 occ_line = range_data[0] if range_data else 0
                 
-                source_symbol = self._find_enclosing_symbol(
-                    definitions_by_file.get(file_path, []),
+                source_symbol = self._find_enclosing_symbol_scip_id(
+                    file_definitions,
                     occ_line,
                     file_path
                 )
                 
-                # Create unique edge key
+                if not source_symbol:
+                    # Fallback to module-level SCIP ID
+                    source_symbol = self._make_module_symbol_id(file_path)
+                    stats['fallback_to_module'] += 1
+                
+                # Create unique edge key using SCIP IDs
                 edge_key = (source_symbol, symbol_id, dep_type)
                 if edge_key in seen_edges:
+                    stats['duplicate_edges'] += 1
                     continue
                 seen_edges.add(edge_key)
                 
-                # Resolve target name
+                # Resolve target name for display
                 target_resolved = cached_resolved_names.get(symbol_id, {})
                 if not target_resolved and name_resolver and HAS_SYMBOL_NAME_RESOLVER:
                     try:
@@ -1322,8 +1481,8 @@ class TemporalSCIPService:
                         pass
                 
                 edge = DependencyEdge(
-                    source_symbol=source_symbol,
-                    target_symbol=symbol_id,
+                    source_symbol=source_symbol,  # FULL SCIP ID
+                    target_symbol=symbol_id,      # FULL SCIP ID
                     dependency_type=dep_type,
                     first_seen=commit_hash,
                     last_seen=commit_hash,
@@ -1337,14 +1496,316 @@ class TemporalSCIPService:
                 dependencies.append(edge)
         
         print(f"[TemporalSCIP] _extract_dependencies for {commit_hash[:8]}:", file=sys.stderr)
-        print(f"[TemporalSCIP]   - Total occurrences: {total_occs}", file=sys.stderr)
-        print(f"[TemporalSCIP]   - Definitions: {total_definitions}", file=sys.stderr)
-        print(f"[TemporalSCIP]   - References (non-local): {total_refs}", file=sys.stderr)
-        print(f"[TemporalSCIP]   - Local vars skipped: {total_local_skipped}", file=sys.stderr)
-        print(f"[TemporalSCIP]   - No symbol: {total_no_symbol}", file=sys.stderr)
+        print(f"[TemporalSCIP]   - Total occurrences: {stats['total_occs']}", file=sys.stderr)
+        print(f"[TemporalSCIP]   - Definitions: {stats['definitions']}", file=sys.stderr)
+        print(f"[TemporalSCIP]   - References: {stats['references']}", file=sys.stderr)
+        print(f"[TemporalSCIP]   - Local vars skipped: {stats['local_skipped']}", file=sys.stderr)
+        print(f"[TemporalSCIP]   - Fallback to module: {stats['fallback_to_module']}", file=sys.stderr)
         print(f"[TemporalSCIP]   - Unique edges: {len(dependencies)}", file=sys.stderr)
         
+        # DEBUG: Sample some edge source symbols to verify format
+        if dependencies:
+            sample_sources = [e.source_symbol for e in dependencies[:5]]
+            print(f"[TemporalSCIP]   - Sample source symbols:", file=sys.stderr)
+            for src in sample_sources:
+                print(f"[TemporalSCIP]       {src[:70]}...", file=sys.stderr)
+        
         return dependencies
+    
+    async def _track_dependency_evolution(
+        self,
+        commits: List[str],
+        indexed_commits: Dict[str, IndexedCommit]
+    ) -> Tuple[IncrementalDependencyGraph, List[Dict]]:
+        """
+        Track how dependencies evolved across all commits.
+
+        For N=1 commit, this builds a single snapshot graph (no deltas),
+        because dependencies exist within a single commit.
+        
+        For N>=2 commits, builds snapshots + deltas (incremental evolution).
+        
+        Returns:
+            Tuple of (latest graph, evolution events list)
+        """
+        print(
+            f"[TemporalSCIP] _track_dependency_evolution: Processing {len(commits)} commits",
+            file=sys.stderr
+        )
+
+        evolution: List[Dict] = []
+        current_graph: Optional[IncrementalDependencyGraph] = None
+
+        if not commits:
+            # Return an empty snapshot
+            current_graph = create_incremental_graph(commit_hash="")
+            return current_graph, evolution
+
+        # -----------------------------
+        # Single-commit snapshot path
+        # -----------------------------
+        if len(commits) == 1:
+            commit_hash = commits[0]
+            indexed = indexed_commits.get(commit_hash)
+
+            current_graph = create_incremental_graph(commit_hash=commit_hash, base_graph=None)
+
+            if indexed:
+                filtered_symbols, filtered_deps = self._filter_symbols_and_dependencies(
+                    indexed.symbols,
+                    indexed.dependencies
+                )
+
+                # If we have a graph manager, use the standardized builder (and persistence)
+                if self._commit_graph_manager:
+                    current_graph = await self._commit_graph_manager.build_graph_from_scratch(
+                        commit_hash=commit_hash,
+                        symbols=filtered_symbols,
+                        dependencies=filtered_deps
+                    )
+                else:
+                    # In-memory build
+                    for sym_id, snap in filtered_symbols.items():
+                        current_graph._graph.add_symbol(
+                            symbol_id=sym_id,
+                            name=snap.name,
+                            kind=snap.kind,
+                            file_path=snap.file_path,
+                            line_number=snap.line_number,
+                            category=snap.kind,
+                            visibility=snap.visibility,
+                            documentation=snap.documentation or "",
+                            qualified_name=snap.qualified_name or "",
+                            module_path=getattr(snap, "module_path", "") or ""
+                        )
+
+                    for edge in filtered_deps:
+                        source_file = getattr(edge, "source_file", "") or ""
+                        source_line = getattr(edge, "source_line", 0) or 0
+                        current_graph._graph.add_dependency(
+                            source_symbol=edge.source_symbol,
+                            target_symbol=edge.target_symbol,
+                            dependency_type=edge.dependency_type,
+                            source_file=source_file,
+                            source_line=source_line
+                        )
+
+            evolution.append({
+                "commit": commit_hash,
+                "nodes": current_graph.total_nodes,
+                "edges": current_graph.total_edges,
+            })
+
+            # Store references for downstream queries
+            self._current_commit_graph = current_graph
+            self._nx_dependency_graph = current_graph._graph
+
+            print(
+                f"[TemporalSCIP] _track_dependency_evolution: Single commit snapshot: "
+                f"{current_graph.total_nodes} nodes, {current_graph.total_edges} edges",
+                file=sys.stderr
+            )
+            return current_graph, evolution
+
+        # -----------------------------
+        # Multi-commit path
+        # -----------------------------
+        prev_graph: Optional[IncrementalDependencyGraph] = None
+
+        for i, commit_hash in enumerate(commits):
+            indexed = indexed_commits.get(commit_hash)
+            if not indexed:
+                continue
+
+            filtered_symbols, filtered_deps = self._filter_symbols_and_dependencies(
+                indexed.symbols,
+                indexed.dependencies
+            )
+
+            if i == 0:
+                # First commit - build from scratch
+                if self._commit_graph_manager:
+                    current_graph = await self._commit_graph_manager.build_graph_from_scratch(
+                        commit_hash=commit_hash,
+                        symbols=filtered_symbols,
+                        dependencies=filtered_deps
+                    )
+                else:
+                    current_graph = create_incremental_graph(commit_hash=commit_hash, base_graph=None)
+                    for sym_id, snap in filtered_symbols.items():
+                        current_graph._graph.add_symbol(
+                            symbol_id=sym_id,
+                            name=snap.name,
+                            kind=snap.kind,
+                            file_path=snap.file_path,
+                            line_number=snap.line_number,
+                            category=snap.kind,
+                            visibility=snap.visibility,
+                            documentation=snap.documentation or "",
+                            qualified_name=snap.qualified_name or "",
+                            module_path=getattr(snap, "module_path", "") or ""
+                        )
+                    for edge in filtered_deps:
+                        source_file = getattr(edge, "source_file", "") or ""
+                        source_line = getattr(edge, "source_line", 0) or 0
+                        current_graph._graph.add_dependency(
+                            source_symbol=edge.source_symbol,
+                            target_symbol=edge.target_symbol,
+                            dependency_type=edge.dependency_type,
+                            source_file=source_file,
+                            source_line=source_line
+                        )
+            else:
+                # Subsequent commits - build incrementally
+                prev_commit = commits[i - 1]
+                prev_indexed = indexed_commits.get(prev_commit)
+
+                if prev_indexed:
+                    prev_symbols, prev_deps = self._filter_symbols_and_dependencies(
+                        prev_indexed.symbols,
+                        prev_indexed.dependencies
+                    )
+
+                    delta = self._compute_graph_delta_from_filtered(
+                        prev_commit=prev_commit,
+                        prev_symbols=prev_symbols,
+                        prev_deps=prev_deps,
+                        curr_commit=commit_hash,
+                        curr_symbols=filtered_symbols,
+                        curr_deps=filtered_deps
+                    )
+
+                    if self._commit_graph_manager:
+                        current_graph = await self._commit_graph_manager.build_graph_incrementally(
+                            commit_hash=commit_hash,
+                            base_commit=prev_commit,
+                            delta=delta
+                        )
+                    else:
+                        # In-memory incremental fallback
+                        base = prev_graph._graph if prev_graph else None
+                        current_graph = create_incremental_graph(commit_hash=commit_hash, base_graph=base)
+                        if delta.has_changes:
+                            current_graph.apply_delta(delta)
+                else:
+                    # No previous indexed commit - build from scratch
+                    if self._commit_graph_manager:
+                        current_graph = await self._commit_graph_manager.build_graph_from_scratch(
+                            commit_hash=commit_hash,
+                            symbols=filtered_symbols,
+                            dependencies=filtered_deps
+                        )
+                    else:
+                        current_graph = create_incremental_graph(commit_hash=commit_hash, base_graph=None)
+                        for sym_id, snap in filtered_symbols.items():
+                            current_graph._graph.add_symbol(
+                                symbol_id=sym_id,
+                                name=snap.name,
+                                kind=snap.kind,
+                                file_path=snap.file_path,
+                                line_number=snap.line_number,
+                                category=snap.kind,
+                                visibility=snap.visibility,
+                                documentation=snap.documentation or "",
+                                qualified_name=snap.qualified_name or "",
+                                module_path=getattr(snap, "module_path", "") or ""
+                            )
+                        for edge in filtered_deps:
+                            source_file = getattr(edge, "source_file", "") or ""
+                            source_line = getattr(edge, "source_line", 0) or 0
+                            current_graph._graph.add_dependency(
+                                source_symbol=edge.source_symbol,
+                                target_symbol=edge.target_symbol,
+                                dependency_type=edge.dependency_type,
+                                source_file=source_file,
+                                source_line=source_line
+                            )
+
+            if current_graph:
+                evolution.append({
+                    "commit": commit_hash,
+                    "nodes": current_graph.total_nodes,
+                    "edges": current_graph.total_edges,
+                })
+
+            prev_graph = current_graph
+
+        # Store references for downstream queries
+        self._current_commit_graph = current_graph
+        if current_graph:
+            self._nx_dependency_graph = current_graph._graph
+
+        print(
+            f"[TemporalSCIP] _track_dependency_evolution: Complete!",
+            file=sys.stderr
+        )
+        if current_graph:
+            print(
+                f"[TemporalSCIP]   Latest graph: {current_graph.total_nodes} nodes, "
+                f"{current_graph.total_edges} edges",
+                file=sys.stderr
+            )
+        print(f"[TemporalSCIP]   Evolution events: {len(evolution)}", file=sys.stderr)
+
+        return current_graph, evolution
+
+    def _find_enclosing_symbol_scip_id(
+        self,
+        definitions: List[Dict],
+        line: int,
+        file_path: str
+    ) -> Optional[str]:
+        """
+        Find the enclosing symbol's FULL SCIP ID for a given line.
+        
+        Args:
+            definitions: List of dicts with 'symbol' (FULL SCIP ID), 'start_line', 'end_line'
+            line: The line number to find enclosing symbol for
+            file_path: File path for debugging
+            
+        Returns:
+            Full SCIP symbol ID of the enclosing definition, or None
+        """
+        # definitions should be sorted by start_line descending
+        for defn in definitions:
+            if defn["start_line"] <= line:
+                symbol_id = defn["symbol"]
+                
+                # Skip parameters - they have ().(paramName) at end
+                if "().(" in symbol_id:
+                    continue
+                    
+                # Skip variables - they end with . but have no () or #
+                # Pattern: /varName. without () or #
+                if symbol_id.endswith(".") and "#" not in symbol_id and "()" not in symbol_id:
+                    # But allow modules which end with /
+                    if not symbol_id.rstrip().endswith("/"):
+                        continue
+                
+                # This should be a class, function, method, or module
+                return symbol_id
+        
+        return None
+
+    def _make_module_symbol_id(self, file_path: str) -> str:
+        """
+        Create a SCIP-style module symbol ID from a file path.
+        
+        Args:
+            file_path: e.g., "src/utils/helper.py" or "app.py"
+            
+        Returns:
+            e.g., "scip-python python . 1.0.0 `src.utils.helper`/"
+        """
+        # Convert file path to module path
+        module_path = file_path.replace("/", ".").replace("\\", ".")
+        if module_path.endswith(".py"):
+            module_path = module_path[:-3]
+        
+        # Remove leading dots
+        module_path = module_path.lstrip(".")
+        
+        return f"scip-python python . 1.0.0 `{module_path}`/"
 
     
     def _find_enclosing_symbol(
@@ -2014,154 +2475,226 @@ class TemporalSCIPService:
     
     # ============== Dependency Evolution Tracking ==============
     
-    async def _track_dependency_evolution(
+    def _is_valid_arch_symbol(self, snap: "SymbolSnapshot") -> bool:
+        """
+        Apply the same intent as DependencyTracker:
+        - only architectural categories
+        - only symbols with a real repo file path (filters builtins/external stubs)
+        """
+        if not snap:
+            return False
+
+        # Get the kind/category - SymbolSnapshot.kind should be like "class", "function", etc.
+        kind = (getattr(snap, "kind", "") or "").lower()
+        symbol_id = getattr(snap, "symbol_id", "") or ""
+        file_path = getattr(snap, "file_path", "") or ""
+
+        # Debug: Log what we're checking
+        # print(f"[ArchFilter] Checking: kind={kind}, file={file_path[:30] if file_path else 'None'}, id={symbol_id[:50]}...", file=sys.stderr)
+
+        # PRIMARY CHECK: kind must be architectural
+        if kind not in ARCHITECTURAL_CATEGORIES:
+            return False
+
+        # SECONDARY CHECK: Must be a local project symbol (not external/stdlib)
+        if symbol_id:
+            is_local = (
+                symbol_id.startswith("scip-python python local") or
+                symbol_id.startswith("scip-python python . ")
+            )
+            if not is_local:
+                return False
+
+        # Must come from a real repo document path
+        if not file_path or file_path.startswith("<"):
+            return False
+
+        # Extra hardening against env/site-packages noise if it leaks in
+        if "site-packages" in file_path or "dist-packages" in file_path:
+            return False
+
+        return True
+
+    def _filter_symbols_and_dependencies(
         self,
-        commits: List[str],
-        indexed_commits: Dict[str, IndexedCommit]
-    ) -> Tuple[IncrementalDependencyGraph, List[Dict]]:
-        """
-        Track how dependencies evolved across all commits.
+        symbols: Dict[str, "SymbolSnapshot"],
+        dependencies: List["DependencyEdge"],
+    ) -> Tuple[Dict[str, "SymbolSnapshot"], List["DependencyEdge"]]:
+        """Filter symbols and dependencies to only architectural components."""
+        import sys
         
-        UPDATED: Now builds per-commit graph snapshots using incremental construction.
-        Each commit gets its own clean graph.
-        """
-        print(f"[TemporalSCIP] _track_dependency_evolution: Processing {len(commits)} commits", 
-              file=sys.stderr)
+        # Filter symbols to architectural only
+        filtered_symbols = {
+            sid: snap for sid, snap in (symbols or {}).items()
+            if self._is_valid_arch_symbol(snap)
+        }
+        allowed_symbol_ids = set(filtered_symbols.keys())
         
-        evolution = []
-        prev_graph: Optional[IncrementalDependencyGraph] = None
-        current_graph: Optional[IncrementalDependencyGraph] = None
+        original_sym_count = len(symbols) if symbols else 0
+        original_dep_count = len(dependencies) if dependencies else 0
         
-        for i, commit_hash in enumerate(commits):
-            if commit_hash not in indexed_commits:
+        # Filter dependencies - BOTH endpoints must be in allowed set
+        filtered_deps = []
+        stats = {
+            'source_missing': 0,
+            'target_missing': 0,
+            'both_missing': 0,
+            'kept': 0
+        }
+        
+        for e in (dependencies or []):
+            source = getattr(e, "source_symbol", None)
+            target = getattr(e, "target_symbol", None)
+            
+            if not source or not target:
                 continue
             
-            indexed = indexed_commits[commit_hash]
+            source_ok = source in allowed_symbol_ids
+            target_ok = target in allowed_symbol_ids
             
-            if i == 0 or prev_graph is None:
-                # First commit - build from scratch
-                current_graph = await self._commit_graph_manager.build_graph_from_scratch(
-                    commit_hash=commit_hash,
-                    symbols=indexed.symbols,
-                    dependencies=indexed.dependencies
-                )
+            if source_ok and target_ok:
+                filtered_deps.append(e)
+                stats['kept'] += 1
+            elif not source_ok and not target_ok:
+                stats['both_missing'] += 1
+            elif not source_ok:
+                stats['source_missing'] += 1
             else:
-                # Subsequent commits - build incrementally
-                prev_commit = commits[i - 1]
-                if prev_commit in indexed_commits:
-                    prev_indexed = indexed_commits[prev_commit]
-                    
-                    # Compute delta between commits
-                    delta = self._compute_graph_delta(prev_indexed, indexed)
-                    
-                    # Track evolution events
-                    for sym in delta.symbols_added:
-                        evolution.append({
-                            'type': 'symbol_added',
-                            'commit': commit_hash,
-                            'symbol': sym.symbol_id,
-                            'name': sym.name
-                        })
-                    
-                    for sym in delta.symbols_removed:
-                        evolution.append({
-                            'type': 'symbol_removed',
-                            'commit': commit_hash,
-                            'symbol': sym.symbol_id,
-                            'name': sym.name
-                        })
-                    
-                    for edge in delta.dependencies_added:
-                        evolution.append({
-                            'type': 'dependency_added',
-                            'commit': commit_hash,
-                            'source': edge.source_symbol,
-                            'target': edge.target_symbol,
-                            'dep_type': edge.dependency_type
-                        })
-                    
-                    for edge in delta.dependencies_removed:
-                        evolution.append({
-                            'type': 'dependency_removed',
-                            'commit': commit_hash,
-                            'source': edge.source_symbol,
-                            'target': edge.target_symbol
-                        })
-                    
-                    # Build incremental graph
-                    current_graph = await self._commit_graph_manager.build_graph_incrementally(
-                        commit_hash=commit_hash,
-                        base_commit=prev_commit,
-                        delta=delta
-                    )
-                else:
-                    # No previous indexed commit, build from scratch
-                    current_graph = await self._commit_graph_manager.build_graph_from_scratch(
-                        commit_hash=commit_hash,
-                        symbols=indexed.symbols,
-                        dependencies=indexed.dependencies
-                    )
+                stats['target_missing'] += 1
+        
+        print(f"[ArchFilter] Filtered symbols: {original_sym_count} -> {len(filtered_symbols)}", file=sys.stderr)
+        print(f"[ArchFilter] Filtered deps: {original_dep_count} -> {len(filtered_deps)}", file=sys.stderr)
+        print(f"[ArchFilter]   kept={stats['kept']}, source_missing={stats['source_missing']}, "
+              f"target_missing={stats['target_missing']}, both_missing={stats['both_missing']}", file=sys.stderr)
+        
+        if original_dep_count > 0 and len(filtered_deps) == 0:
+            # Debug: Show format comparison
+            print(f"[ArchFilter] WARNING: All deps filtered! Checking format match...", file=sys.stderr)
             
-            prev_graph = current_graph
+            # Get sample source from dependencies
+            sample_deps = list(dependencies)[:3]
+            sample_symbols = list(allowed_symbol_ids)[:3]
             
-            if (i + 1) % 10 == 0:
-                print(f"[TemporalSCIP]   Processed {i + 1}/{len(commits)} commit graphs", 
-                      file=sys.stderr)
+            print(f"[ArchFilter]   Sample dependency sources:", file=sys.stderr)
+            for e in sample_deps:
+                src = getattr(e, "source_symbol", "N/A")
+                print(f"[ArchFilter]     {src[:80]}", file=sys.stderr)
+            
+            print(f"[ArchFilter]   Sample symbol IDs in allowed set:", file=sys.stderr)
+            for sid in sample_symbols:
+                print(f"[ArchFilter]     {sid[:80]}", file=sys.stderr)
         
-        # Store reference to the latest graph
-        self._current_commit_graph = current_graph
-        
-        # For backward compatibility, also update the old nx_dependency_graph
-        if current_graph:
-            self._nx_dependency_graph = current_graph.graph
-        
-        print(f"[TemporalSCIP] _track_dependency_evolution: Complete!", file=sys.stderr)
-        if current_graph:
-            print(f"[TemporalSCIP]   Latest graph: {current_graph.total_nodes} nodes, "
-                  f"{current_graph.total_edges} edges", file=sys.stderr)
-        print(f"[TemporalSCIP]   Evolution events: {len(evolution)}", file=sys.stderr)
-        
-        return current_graph, evolution
+        return filtered_symbols, filtered_deps
     
-    def _compute_graph_delta(
+    async def _analyze_evolution_patterns(
         self,
-        prev_indexed: IndexedCommit,
-        curr_indexed: IndexedCommit
+        evolution: List[Dict],
+        timelines: Dict[str, SymbolTimeline]
+    ) -> int:
+        """Analyze patterns in how the codebase evolved."""
+        if not self.llm_service:
+            return 0
+
+        if not evolution:
+            return 0
+
+        # ---------------------------------------------------------------------
+        # FIX: Support both evolution formats:
+        #   (A) event format: {'type': 'dependency_added'/'dependency_removed', ...}
+        #   (B) snapshot format (current): {'commit': ..., 'nodes': ..., 'edges': ...}
+        # ---------------------------------------------------------------------
+        try:
+            has_type = any(isinstance(e, dict) and "type" in e for e in evolution)
+
+            if has_type:
+                # Legacy/event-based logic
+                add_count = sum(1 for e in evolution if e.get("type") == "dependency_added")
+                remove_count = sum(1 for e in evolution if e.get("type") == "dependency_removed")
+
+                change_counts = defaultdict(int)
+                for e in evolution:
+                    # tolerate missing keys
+                    src = e.get("source", "")
+                    tgt = e.get("target", "")
+                    if src:
+                        change_counts[src] += 1
+                    if tgt:
+                        change_counts[tgt] += 1
+
+                hot_areas = sorted(change_counts.items(), key=lambda x: x[1], reverse=True)[:10]
+                return 1 if (add_count or remove_count or hot_areas) else 0
+
+            # Snapshot-based evolution (nodes/edges per commit graph)
+            # We can still derive a basic "churn" signal from edge deltas.
+            edge_deltas = []
+            prev = None
+            for e in evolution:
+                if not isinstance(e, dict):
+                    continue
+                if prev is not None:
+                    de = int(e.get("edges", 0) or 0) - int(prev.get("edges", 0) or 0)
+                    edge_deltas.append(de)
+                prev = e
+
+            adds = sum(d for d in edge_deltas if d > 0)
+            removes = sum(-d for d in edge_deltas if d < 0)
+
+            print(
+                f"[TemporalSCIP] Pattern analysis (snapshot evolution): "
+                f"{len(evolution)} snapshots, edge_adds={adds}, edge_removes={removes}",
+                file=sys.stderr,
+            )
+
+            # Count this as "an insight" only if there was meaningful movement
+            return 1 if (adds or removes) else 0
+
+        except Exception as e:
+            # Never fail the overall temporal analysis due to pattern analysis
+            print(f"[TemporalSCIP] Pattern analysis failed: {e}", file=sys.stderr)
+            return 0
+
+    def _compute_graph_delta_from_filtered(
+        self,
+        prev_commit: str,
+        prev_symbols: Dict[str, SymbolSnapshot],
+        prev_deps: List[DependencyEdge],
+        curr_commit: str,
+        curr_symbols: Dict[str, SymbolSnapshot],
+        curr_deps: List[DependencyEdge]
     ) -> GraphDelta:
         """
-        Compute the graph delta between two indexed commits.
+        Compute the graph delta between two filtered symbol/dependency sets.
         
-        Returns a GraphDelta that can be applied to transform
-        the previous commit's graph into the current commit's graph.
+        This avoids the need to create full IndexedCommit objects.
         """
-        prev_symbols = set(prev_indexed.symbols.keys())
-        curr_symbols = set(curr_indexed.symbols.keys())
+        prev_symbol_ids = set(prev_symbols.keys())
+        curr_symbol_ids = set(curr_symbols.keys())
         
         # Symbols
-        added_ids = curr_symbols - prev_symbols
-        removed_ids = prev_symbols - curr_symbols
-        common_ids = prev_symbols & curr_symbols
+        added_ids = curr_symbol_ids - prev_symbol_ids
+        removed_ids = prev_symbol_ids - curr_symbol_ids
+        common_ids = prev_symbol_ids & curr_symbol_ids
         
-        symbols_added = [curr_indexed.symbols[sid] for sid in added_ids]
-        symbols_removed = [prev_indexed.symbols[sid] for sid in removed_ids]
+        symbols_added = [curr_symbols[sid] for sid in added_ids]
+        symbols_removed = [prev_symbols[sid] for sid in removed_ids]
         
         # Check for modifications in common symbols
         symbols_modified = []
         for sid in common_ids:
-            prev_snap = prev_indexed.symbols[sid]
-            curr_snap = curr_indexed.symbols[sid]
+            prev_snap = prev_symbols[sid]
+            curr_snap = curr_symbols[sid]
             if self._symbol_changed(prev_snap, curr_snap):
                 symbols_modified.append((prev_snap, curr_snap))
         
         # Dependencies
-        prev_deps = {(e.source_symbol, e.target_symbol): e for e in prev_indexed.dependencies}
-        curr_deps = {(e.source_symbol, e.target_symbol): e for e in curr_indexed.dependencies}
+        prev_dep_keys = {(e.source_symbol, e.target_symbol): e for e in prev_deps}
+        curr_dep_keys = {(e.source_symbol, e.target_symbol): e for e in curr_deps}
         
-        prev_dep_keys = set(prev_deps.keys())
-        curr_dep_keys = set(curr_deps.keys())
+        prev_dep_set = set(prev_dep_keys.keys())
+        curr_dep_set = set(curr_dep_keys.keys())
         
-        dependencies_added = [curr_deps[k] for k in curr_dep_keys - prev_dep_keys]
-        dependencies_removed = [prev_deps[k] for k in prev_dep_keys - curr_dep_keys]
+        dependencies_added = [curr_dep_keys[k] for k in curr_dep_set - prev_dep_set]
+        dependencies_removed = [prev_dep_keys[k] for k in prev_dep_set - curr_dep_set]
         
         return GraphDelta(
             symbols_added=symbols_added,
@@ -2170,6 +2703,96 @@ class TemporalSCIPService:
             dependencies_added=dependencies_added,
             dependencies_removed=dependencies_removed
         )
+        
+    def _diagnose_dependency_filtering(
+        self,
+        symbols: Dict[str, SymbolSnapshot],
+        dependencies: List[DependencyEdge]
+    ):
+        """Diagnose why dependencies might be getting filtered out."""
+        import sys
+        from collections import Counter
+        
+        symbol_ids = set(symbols.keys())
+        
+        # Analyze what's in the dependencies
+        source_prefixes = Counter()
+        target_prefixes = Counter()
+        source_in_symbols = 0
+        target_in_symbols = 0
+        
+        for e in (dependencies or [])[:1000]:  # Sample first 1000
+            source = getattr(e, "source_symbol", "")
+            target = getattr(e, "target_symbol", "")
+            
+            # Get prefix (first 30 chars or up to first `/`)
+            source_prefix = source[:30] if source else "EMPTY"
+            target_prefix = target[:30] if target else "EMPTY"
+            source_prefixes[source_prefix] += 1
+            target_prefixes[target_prefix] += 1
+            
+            if source in symbol_ids:
+                source_in_symbols += 1
+            if target in symbol_ids:
+                target_in_symbols += 1
+        
+        print(f"[DiagDeps] Sample of {min(1000, len(dependencies or []))} dependencies:", file=sys.stderr)
+        print(f"[DiagDeps]   Sources in symbols: {source_in_symbols}", file=sys.stderr)
+        print(f"[DiagDeps]   Targets in symbols: {target_in_symbols}", file=sys.stderr)
+        print(f"[DiagDeps]   Top source prefixes: {source_prefixes.most_common(5)}", file=sys.stderr)
+        print(f"[DiagDeps]   Top target prefixes: {target_prefixes.most_common(5)}", file=sys.stderr)
+        
+        # Sample some symbol IDs
+        sample_symbol_ids = list(symbol_ids)[:3]
+        print(f"[DiagDeps]   Sample symbol IDs: {sample_symbol_ids}", file=sys.stderr)
+        
+    # def _compute_graph_delta(
+    #     self,
+    #     prev_indexed: IndexedCommit,
+    #     curr_indexed: IndexedCommit
+    # ) -> GraphDelta:
+    #     """
+    #     Compute the graph delta between two indexed commits.
+        
+    #     Returns a GraphDelta that can be applied to transform
+    #     the previous commit's graph into the current commit's graph.
+    #     """
+    #     prev_symbols = set(prev_indexed.symbols.keys())
+    #     curr_symbols = set(curr_indexed.symbols.keys())
+        
+    #     # Symbols
+    #     added_ids = curr_symbols - prev_symbols
+    #     removed_ids = prev_symbols - curr_symbols
+    #     common_ids = prev_symbols & curr_symbols
+        
+    #     symbols_added = [curr_indexed.symbols[sid] for sid in added_ids]
+    #     symbols_removed = [prev_indexed.symbols[sid] for sid in removed_ids]
+        
+    #     # Check for modifications in common symbols
+    #     symbols_modified = []
+    #     for sid in common_ids:
+    #         prev_snap = prev_indexed.symbols[sid]
+    #         curr_snap = curr_indexed.symbols[sid]
+    #         if self._symbol_changed(prev_snap, curr_snap):
+    #             symbols_modified.append((prev_snap, curr_snap))
+        
+    #     # Dependencies
+    #     prev_deps = {(e.source_symbol, e.target_symbol): e for e in prev_indexed.dependencies}
+    #     curr_deps = {(e.source_symbol, e.target_symbol): e for e in curr_indexed.dependencies}
+        
+    #     prev_dep_keys = set(prev_deps.keys())
+    #     curr_dep_keys = set(curr_deps.keys())
+        
+    #     dependencies_added = [curr_deps[k] for k in curr_dep_keys - prev_dep_keys]
+    #     dependencies_removed = [prev_deps[k] for k in prev_dep_keys - curr_dep_keys]
+        
+    #     return GraphDelta(
+    #         symbols_added=symbols_added,
+    #         symbols_removed=symbols_removed,
+    #         symbols_modified=symbols_modified,
+    #         dependencies_added=dependencies_added,
+    #         dependencies_removed=dependencies_removed
+    #     )
         
     # ============== New Per-Commit Query Methods ==============
     
@@ -2321,15 +2944,15 @@ class TemporalSCIPService:
         return alerts
     
     # ============== Deep Insights Generation ==============
-    
+
     async def _generate_deep_insights(
-    self,
-    timelines: Dict[str, SymbolTimeline],
-    dep_graph: NetworkXDependencyGraph,
-    dep_evolution: List[Dict],
-    breaking_alerts: List[BreakingChangeAlert],
-    indexed_commits: Dict[str, IndexedCommit]
-) -> int:
+        self,
+        timelines: Dict[str, SymbolTimeline],
+        dep_graph: NetworkXDependencyGraph,
+        dep_evolution: List[Dict],
+        breaking_alerts: List[BreakingChangeAlert],
+        indexed_commits: Dict[str, IndexedCommit]
+    ) -> int:
         """Generate deep LLM-powered insights from complete temporal data."""
         insights_count = 0
         
@@ -2365,6 +2988,13 @@ class TemporalSCIPService:
         # Generate batch insights from accumulated evidence
         batch_insights = await self.insight_accumulator.generate_insights()
         insights_count += len(batch_insights)
+        
+        # =========================================================================
+        # FIX: Persist ALL insights at the end (including those generated inline)
+        # =========================================================================
+        await self.insight_accumulator._persist_all_insights()
+        
+        print(f"[TemporalSCIP] Total insights generated and persisted: {insights_count}", file=sys.stderr)
         
         return insights_count
     
@@ -2414,22 +3044,156 @@ class TemporalSCIPService:
         """Analyze patterns in how the codebase evolved."""
         if not self.llm_service:
             return 0
+
+        if not evolution:
+            return 0
+
+        # ---------------------------------------------------------------------
+        # FIX: Support both evolution formats:
+        #   (A) event format: {'type': 'dependency_added'/'dependency_removed', ...}
+        #   (B) snapshot format (current): {'commit': ..., 'nodes': ..., 'edges': ...}
+        # ---------------------------------------------------------------------
+        try:
+            has_type = any(isinstance(e, dict) and "type" in e for e in evolution)
+
+            if has_type:
+                # Legacy/event-based logic
+                add_count = sum(1 for e in evolution if e.get("type") == "dependency_added")
+                remove_count = sum(1 for e in evolution if e.get("type") == "dependency_removed")
+
+                change_counts = defaultdict(int)
+                for e in evolution:
+                    # tolerate missing keys
+                    src = e.get("source", "")
+                    tgt = e.get("target", "")
+                    if src:
+                        change_counts[src] += 1
+                    if tgt:
+                        change_counts[tgt] += 1
+
+                hot_areas = sorted(change_counts.items(), key=lambda x: x[1], reverse=True)[:10]
+                return 1 if (add_count or remove_count or hot_areas) else 0
+
+            # Snapshot-based evolution (nodes/edges per commit graph)
+            # We can still derive a basic "churn" signal from edge deltas.
+            edge_deltas = []
+            prev = None
+            for e in evolution:
+                if not isinstance(e, dict):
+                    continue
+                if prev is not None:
+                    de = int(e.get("edges", 0) or 0) - int(prev.get("edges", 0) or 0)
+                    edge_deltas.append(de)
+                prev = e
+
+            adds = sum(d for d in edge_deltas if d > 0)
+            removes = sum(-d for d in edge_deltas if d < 0)
+
+            print(
+                f"[TemporalSCIP] Pattern analysis (snapshot evolution): "
+                f"{len(evolution)} snapshots, edge_adds={adds}, edge_removes={removes}",
+                file=sys.stderr,
+            )
+
+            # Count this as "an insight" only if there was meaningful movement
+            return 1 if (adds or removes) else 0
+
+        except Exception as e:
+            # Never fail the overall temporal analysis due to pattern analysis
+            print(f"[TemporalSCIP] Pattern analysis failed: {e}", file=sys.stderr)
+            return 0
+
+    
+    async def get_dependency_metrics(self) -> Dict[str, Any]:
+        """
+        Get dependency metrics for the current commit.
         
-        # Group changes by type and frequency
-        add_count = sum(1 for e in evolution if e['type'] == 'dependency_added')
-        remove_count = sum(1 for e in evolution if e['type'] == 'dependency_removed')
+        Falls back to loading from storage or building the graph if not in memory.
+        """
+        # Step 1: Try in-memory graph first
+        if self._nx_dependency_graph and self._nx_dependency_graph.total_nodes > 0:
+            return self._extract_metrics_from_graph(self._nx_dependency_graph)
         
-        # Find frequently changing areas
-        change_counts = defaultdict(int)
-        for e in evolution:
-            change_counts[e.get('source', '')] += 1
-            change_counts[e.get('target', '')] += 1
+        # Step 2: Try loading from storage
+        print(f"[TemporalSCIP] No in-memory graph, attempting to load from storage...", file=sys.stderr)
         
-        hot_areas = sorted(change_counts.items(), key=lambda x: x[1], reverse=True)[:10]
+        try:
+            # Get temporal context - this will attempt to load cached analysis
+            context = await self.get_temporal_context()
+            
+            if not context.get('error') and self._nx_dependency_graph:
+                print(f"[TemporalSCIP] Loaded graph from storage: {self._nx_dependency_graph.total_nodes} nodes", file=sys.stderr)
+                return self._extract_metrics_from_graph(self._nx_dependency_graph)
+        except Exception as e:
+            print(f"[TemporalSCIP] Failed to load from storage: {e}", file=sys.stderr)
         
-        # This would call LLM for pattern analysis
-        # For now, count basic pattern detection as insights
-        return 1 if hot_areas else 0
+        # Step 3: Try building graph from current HEAD
+        print(f"[TemporalSCIP] Attempting to build graph from HEAD...", file=sys.stderr)
+        
+        try:
+            head_commit = self.git_service.get_current_commit()
+            
+            # Check if we have a cached index for HEAD
+            cached_index = await self.store.get_index(self.repo_id, head_commit) if self.store else None
+            
+            if cached_index:
+                print(f"[TemporalSCIP] Building graph from cached index at {head_commit[:8]}", file=sys.stderr)
+                graph = await self._dependency_tracker.build_graph_at_commit(head_commit)
+                self._nx_dependency_graph = graph
+                return self._extract_metrics_from_graph(graph)
+            
+            # Step 4: Run minimal analysis to build the graph
+            print(f"[TemporalSCIP] No cached index, running minimal analysis...", file=sys.stderr)
+            await self.analyze_repository(max_commits=1, incremental=True)
+            
+            if self._nx_dependency_graph:
+                return self._extract_metrics_from_graph(self._nx_dependency_graph)
+                
+        except Exception as e:
+            print(f"[TemporalSCIP] Failed to build graph: {e}", file=sys.stderr)
+        
+        # Step 5: Return empty metrics if all else fails
+        print(f"[TemporalSCIP] Returning empty metrics - no graph available", file=sys.stderr)
+        return {
+            "total_symbols": 0,
+            "total_dependencies": 0,
+            "average_in_degree": 0.0,
+            "average_out_degree": 0.0,
+            "max_in_degree": 0,
+            "max_out_degree": 0,
+            "hotspot_count": 0,
+            "circular_dependency_count": 0,
+            "most_depended_on": [],
+            "most_dependent": [],
+            "hotspots": [],
+            "error": "No dependency graph available. Run `analyze_repository_temporal` first."
+        }
+    
+    def _extract_metrics_from_graph(self, graph: NetworkXDependencyGraph) -> Dict[str, Any]:
+        """Extract metrics dictionary from a RustworkxDependencyGraph."""
+        metrics = graph.get_coupling_metrics()
+        
+        # Find hotspots and circular deps for the response
+        hotspots = graph.find_hotspots(threshold_std=1.5)
+        circular_deps = graph.find_circular_dependencies(limit=20)
+        
+        return {
+            "total_symbols": metrics.total_symbols,
+            "total_dependencies": metrics.total_dependencies,
+            "average_in_degree": metrics.average_in_degree,
+            "average_out_degree": metrics.average_out_degree,
+            "max_in_degree": metrics.max_in_degree,
+            "max_out_degree": metrics.max_out_degree,
+            "hotspot_count": len(hotspots),
+            "circular_dependency_count": len(circular_deps),
+            # most_depended_on and most_dependent are already formatted dicts from get_coupling_metrics
+            "most_depended_on": metrics.most_depended_on[:10] if isinstance(metrics.most_depended_on, list) else [],
+            "most_dependent": metrics.most_dependent[:10] if isinstance(metrics.most_dependent, list) else [],
+            "hotspots": [
+                {"symbol": s, "display_name": graph.get_display_name(s), "dependents": len(graph.get_dependents(s))}
+                for s in hotspots[:10]
+            ]
+        }
     
     # ============== Complete Temporal Context ==============
 
@@ -2686,61 +3450,112 @@ class TemporalSCIPService:
         Returns:
             List of breaking change info
         """
+        import sys
+        
         breaking_changes = []
         
+        # Ensure we have loaded the context
+        if not self._current_context:
+            await self._load_analysis_state()
+        
+        if not self._current_context:
+            print(f"[TemporalSCIP] get_breaking_changes_since: No context available", file=sys.stderr)
+            return []
+        
+        # Log what we have
+        total_alerts = len(self._current_context.recent_breaking_changes)
+        print(f"[TemporalSCIP] get_breaking_changes_since: {total_alerts} alerts in context", file=sys.stderr)
+        
+        if total_alerts == 0:
+            return []
+        
         # Resolve tag to commit if needed
+        since_hash = None
+        since_timestamp = None
         try:
             commit_obj = self.git_service.repo.commit(since_commit)
             since_hash = commit_obj.hexsha
-        except Exception:
-            since_hash = since_commit
+            since_timestamp = commit_obj.committed_datetime
+            print(f"[TemporalSCIP] Resolved '{since_commit}' to {since_hash[:8]} @ {since_timestamp}", file=sys.stderr)
+        except Exception as e:
+            print(f"[TemporalSCIP] Could not resolve '{since_commit}': {e}", file=sys.stderr)
+            # Can't filter, return all breaking changes
+            for alert in self._current_context.recent_breaking_changes:
+                breaking_changes.append({
+                    'symbol': alert.symbol_id,
+                    'change_type': alert.change_type.value if hasattr(alert.change_type, 'value') else str(alert.change_type),
+                    'risk': alert.risk_level.value if hasattr(alert.risk_level, 'value') else str(alert.risk_level),
+                    'explanation': alert.explanation,
+                    'affected_files': alert.affected_files,
+                    'affected_symbols': alert.affected_symbols,
+                    'suggested_actions': alert.suggested_actions,
+                    'commit': alert.commit_hash
+                })
+            print(f"[TemporalSCIP] Returning all {len(breaking_changes)} breaking changes (no filter)", file=sys.stderr)
+            return breaking_changes
         
-        # Find the commit index in our order
-        try:
-            start_idx = self._commit_order.index(since_hash)
-        except ValueError:
-            # Commit not in our analyzed range, start from beginning
-            start_idx = 0
+        # Try commit order first, but fall back to timestamp comparison
+        start_idx = None
+        if self._commit_order:
+            try:
+                start_idx = self._commit_order.index(since_hash)
+                print(f"[TemporalSCIP] Found since_commit at index {start_idx} in _commit_order (len={len(self._commit_order)})", file=sys.stderr)
+            except ValueError:
+                print(f"[TemporalSCIP] since_commit not in _commit_order, using timestamp comparison", file=sys.stderr)
+                start_idx = None
+        else:
+            print(f"[TemporalSCIP] _commit_order is empty, using timestamp comparison", file=sys.stderr)
         
         # Collect breaking changes from alerts
-        if self._current_context:
-            for alert in self._current_context.recent_breaking_changes:
-                # Check if alert is after the since_commit
+        for alert in self._current_context.recent_breaking_changes:
+            include = False
+            
+            if start_idx is not None and self._commit_order:
+                # Use commit order if available
                 try:
                     alert_idx = self._commit_order.index(alert.commit_hash)
-                    if alert_idx >= start_idx:
-                        breaking_changes.append({
-                            'symbol': alert.symbol_id,
-                            'change_type': alert.change_type.value,
-                            'risk': alert.risk_level.value,
-                            'explanation': alert.explanation,
-                            'affected_files': alert.affected_files,
-                            'affected_symbols': alert.affected_symbols,
-                            'suggested_actions': alert.suggested_actions,
-                            'commit': alert.commit_hash
-                        })
+                    include = alert_idx >= start_idx
                 except ValueError:
-                    continue
+                    # Alert commit not in order, fall back to timestamp
+                    if since_timestamp and hasattr(alert, 'timestamp') and alert.timestamp:
+                        include = alert.timestamp >= since_timestamp
+                    else:
+                        # Can't determine, include it
+                        include = True
+            else:
+                # Use timestamp comparison
+                if since_timestamp and hasattr(alert, 'timestamp') and alert.timestamp:
+                    include = alert.timestamp >= since_timestamp
+                else:
+                    # Can't determine ordering, include all
+                    include = True
+            
+            if include:
+                breaking_changes.append({
+                    'symbol': alert.symbol_id,
+                    'change_type': alert.change_type.value if hasattr(alert.change_type, 'value') else str(alert.change_type),
+                    'risk': alert.risk_level.value if hasattr(alert.risk_level, 'value') else str(alert.risk_level),
+                    'explanation': alert.explanation,
+                    'affected_files': alert.affected_files,
+                    'affected_symbols': alert.affected_symbols,
+                    'suggested_actions': alert.suggested_actions,
+                    'commit': alert.commit_hash
+                })
         
+        print(f"[TemporalSCIP] Returning {len(breaking_changes)} breaking changes since {since_commit}", file=sys.stderr)
         return breaking_changes
-    
-    async def get_dependency_metrics(self) -> Dict[str, Any]:
-        """Get dependency metrics for the current commit."""
-        current_commit = self._get_head_commit()
-        
-        # Use cached NetworkX graph directly - no conversion!
-        if self._nx_dependency_graph:
-            return self.dependency_tracker.get_coupling_metrics(
-                self._nx_dependency_graph  # Direct use
-            )
-        # Fallback
-        dep_graph = await self.dependency_tracker.build_graph_at_commit(current_commit)
-        return self.dependency_tracker.get_coupling_metrics(dep_graph)
-    
+       
     async def get_temporal_context(self) -> Dict[str, Any]:
         """
         Get the complete temporal context for understanding the codebase.
         """
+        # Debug: Log graph state at entry
+        print(f"[TemporalContext] Entry - _nx_dependency_graph exists: {self._nx_dependency_graph is not None}", 
+              file=sys.stderr)
+        if self._nx_dependency_graph:
+            print(f"[TemporalContext] Entry - Graph has {self._nx_dependency_graph.total_nodes} nodes, "
+                  f"{self._nx_dependency_graph.total_edges} edges", file=sys.stderr)
+        
         # Try to load from storage if not in memory
         if not self._current_context and self.store:
             await self._load_analysis_state()
@@ -2760,51 +3575,101 @@ class TemporalSCIPService:
         
         ctx = self._current_context
         
-        # Use NetworkX graph if available, otherwise fall back to legacy
-        if hasattr(self, '_nx_dependency_graph') and self._nx_dependency_graph:
-            nx_graph = self._nx_dependency_graph
+        # Get graph metrics - prioritize in-memory graph from analysis
+        edge_count = 0
+        hotspots = []
+        hotspot_names = []
+        circular_count = 0
+        insights = {}
+        
+        # Try in-memory graph first (built during analyze_repository)
+        nx_graph = getattr(self, '_nx_dependency_graph', None)
+        
+        if nx_graph and nx_graph.total_nodes > 0:
+            print(f"[TemporalContext] Using in-memory graph: {nx_graph.total_nodes} nodes, {nx_graph.total_edges} edges", file=sys.stderr)
             edge_count = nx_graph.total_edges
-            hotspots = nx_graph.find_hotspots()
-            circular_count = len(nx_graph.find_circular_dependencies())
+            
+            # Get hotspots - graph is already filtered to architectural symbols
+            try:
+                hotspots = nx_graph.find_hotspots()[:10]
+                hotspot_names = [nx_graph.get_display_name(h) for h in hotspots]
+            except Exception as e:
+                print(f"[TemporalContext] Hotspot detection failed: {e}", file=sys.stderr)
+                hotspots = []
+                hotspot_names = []
+            
+            # Get circular dependencies
+            try:
+                circular_deps = nx_graph.find_circular_dependencies(limit=20)
+                circular_count = len(circular_deps)
+            except Exception as e:
+                print(f"[TemporalContext] Circular dep detection failed: {e}", file=sys.stderr)
+                circular_count = 0
+            
+            # Get dependency insights
+            try:
+                insights = nx_graph.get_dependency_insights()
+            except Exception as e:
+                print(f"[TemporalContext] Dependency insights failed: {e}", file=sys.stderr)
+                insights = {}
+                
         elif ctx.current_dependency_graph:
-            # Legacy DependencyGraph
-            edge_count = len(ctx.current_dependency_graph.edges)
-            hotspots = ctx.current_dependency_graph.hotspots
-            circular_count = len(ctx.current_dependency_graph.circular_deps)
+            # DEPRECATED FALLBACK: Legacy DependencyGraph from context
+            # WARNING: This path uses unfiltered data and may include builtins
+            print(f"[TemporalContext] WARNING: Using legacy graph from context (may contain unfiltered builtins)", 
+                  file=sys.stderr)
+            try:
+                edge_count = len(ctx.current_dependency_graph.edges)
+                # Note: hotspots from legacy graph are NOT filtered - skip them
+                # hotspot_names = ctx.current_dependency_graph.hotspots[:10]  # REMOVED - contains builtins
+                hotspot_names = []  # Return empty to avoid showing builtins
+                circular_count = len(ctx.current_dependency_graph.circular_deps)
+            except Exception as e:
+                print(f"[TemporalContext] Legacy graph access failed: {e}", file=sys.stderr)
         else:
-            edge_count = 0
-            hotspots = []
-            circular_count = 0
+            print(f"[TemporalContext] No graph available!", file=sys.stderr)
         
         return {
             'current_commit': ctx.current_commit,
             'repository_age_days': ctx.repository_age_days,
             'total_commits_analyzed': ctx.total_commits_analyzed,
             'symbols_tracked': len(ctx.symbol_timelines),
-            'dependencies': edge_count,
-            'breaking_changes': len(ctx.recent_breaking_changes),
-            'high_risk_symbols': ctx.high_risk_symbols,
-            'hotspots': hotspots,
+
+            # Dependency metrics from graph
+            'dependencies': {
+                # NEW (preferred)
+                'total_high_fidelity': edge_count,
+                # BACK-COMPAT (older tools expect this)
+                'total': edge_count,
+                'total_dependencies': edge_count,
+
+                'cross_module': insights.get('cross_module_dependencies', 0),
+                'patterns': insights.get('dependency_patterns', {})
+            },
+
+            'hotspots': hotspots[:10],
+            'hotspot_names': hotspot_names,
+            
+            # Architecture insights
+            'high_fan_out': insights.get('high_fan_out_symbols', [])[:5],
+            'high_fan_in': insights.get('high_fan_in_symbols', [])[:5],
+            
+            # Risk info
             'circular_dependencies': circular_count,
-            'architectural_insights': [
+            'breaking_changes': len(ctx.recent_breaking_changes),
+            'high_risk_symbols': ctx.high_risk_symbols[:10] if ctx.high_risk_symbols else [],
+            
+            # Insights
+            'insights': [
                 {
-                    'title': i.title,
-                    'description': i.description,
-                    'category': i.category,
+                    'type': i.insight_type.value if hasattr(i.insight_type, 'value') else str(i.insight_type),
+                    'summary': i.summary,
                     'confidence': i.confidence
                 }
-                for i in ctx.architectural_insights[:10]
-            ],
-            'pattern_insights': [
-                {
-                    'title': i.title,
-                    'description': i.description,
-                    'category': i.category,
-                    'confidence': i.confidence
-                }
-                for i in ctx.pattern_insights[:10]
+                for i in (ctx.architectural_insights or [])[:10]
             ]
         }
+
     
     def get_context_summary(self) -> str:
         """
@@ -2897,21 +3762,24 @@ class TemporalSCIPService:
                 'high_risk_symbols': self._current_context.high_risk_symbols,
                 'architectural_insights': [
                     i.to_dict() for i in self._current_context.architectural_insights
-                ],
+                ] if self._current_context.architectural_insights else [],
                 'pattern_insights': [
                     i.to_dict() for i in self._current_context.pattern_insights
-                ],
+                ] if self._current_context.pattern_insights else [],
                 'predicted_impacts': self._current_context.predicted_impacts,
                 'commit_order': self._commit_order,
                 'last_analysis_commit': self._last_analysis_commit
             }
             
-            # Save dependency graph separately if available
-            if hasattr(self, '_nx_dependency_graph') and self._nx_dependency_graph:
-                context_dict['dependency_graph'] = self._nx_dependency_graph.to_dict()
+            # Serialize the in-memory graph (not the legacy context graph)
+            if self._nx_dependency_graph:
+                graph_dict = self._nx_dependency_graph.to_dict()
+                context_dict['dependency_graph'] = graph_dict
+                print(f"[TemporalSCIP] Saving graph with {len(graph_dict.get('nodes', []))} nodes, "
+                      f"{len(graph_dict.get('edges', []))} edges", file=sys.stderr)
             
             await self.store.save_temporal_context(repo_id, context_dict)
-            print(f"[TemporalSCIP] Saved analysis state to storage", file=sys.stderr)
+            print(f"[TemporalSCIP] Saved analysis state for {repo_id}", file=sys.stderr)
             
         except Exception as e:
             print(f"[TemporalSCIP] Failed to save analysis state: {e}", file=sys.stderr)
@@ -2935,12 +3803,16 @@ class TemporalSCIPService:
             self._commit_order = context_dict.get('commit_order', [])
             self._last_analysis_commit = context_dict.get('last_analysis_commit')
             
-            # Restore dependency graph
+            # Restore dependency graph - this is the KEY fix
             if 'dependency_graph' in context_dict:
                 from services.graph import create_dependency_graph
                 self._nx_dependency_graph = create_dependency_graph(
                     from_dict=context_dict['dependency_graph']
                 )
+                print(f"[TemporalSCIP] Restored graph: {self._nx_dependency_graph.total_nodes} nodes, "
+                      f"{self._nx_dependency_graph.total_edges} edges", file=sys.stderr)
+            else:
+                print(f"[TemporalSCIP] WARNING: No dependency_graph in saved state", file=sys.stderr)
             
             # Restore timelines
             from models.temporal_schemas import (
@@ -2964,7 +3836,8 @@ class TemporalSCIPService:
             for i in context_dict.get('pattern_insights', []):
                 pattern_insights.append(TemporalInsight.from_dict(i))
             
-            # Create lightweight graph for context
+            # Create lightweight graph for context (legacy compatibility)
+            # Note: The real graph is in self._nx_dependency_graph
             lightweight_graph = LegacyDependencyGraph(
                 commit_hash=context_dict.get('current_commit', ''),
                 edges=[],
@@ -2989,8 +3862,9 @@ class TemporalSCIPService:
             )
             
             print(f"[TemporalSCIP] Restored context: {len(timelines)} timelines, "
-                  f"{len(breaking_changes)} breaking changes", file=sys.stderr)
-            
+                  f"graph: {self._nx_dependency_graph.total_nodes if self._nx_dependency_graph else 0} nodes",
+                  file=sys.stderr)
+                  
         except Exception as e:
             print(f"[TemporalSCIP] Failed to load analysis state: {e}", file=sys.stderr)
             import traceback

@@ -335,6 +335,41 @@ async def handle_temporal_tool(
         
         return [TextContent(type="text", text=output)]
     
+# ============== get_temporal_context ==============
+    elif name == "get_temporal_context":
+        context = await temporal_service.get_temporal_context()
+        
+        if context.get('error'):
+            return [TextContent(type="text", text=f"❌ {context['error']}")]
+        
+        # Format the output - now all data is clean by construction
+        output = "# Temporal Codebase Understanding\n\n"
+        output += "## Repository State\n"
+        output += f"- Current commit: {context.get('current_commit', 'N/A')[:8]}\n"
+        output += f"- Age: {context.get('repository_age_days', 0)} days\n"
+        output += f"- Commits analyzed: {context.get('total_commits_analyzed', 0)}\n"
+        output += f"- Symbols tracked: {context.get('symbols_tracked', 0)}\n\n"
+        
+        output += "## Dependency Analysis\n"
+        deps = context.get('dependencies', {})
+        output += f"- Total dependencies: {deps.get('total', 0)}\n"
+        output += f"- Circular dependencies: {context.get('circular_dependencies', 0)}\n\n"
+        
+        # Hotspots - now all meaningful
+        hotspot_names = context.get('hotspot_names', [])
+        if hotspot_names:
+            output += "## Top Hotspots (High Coupling)\n\n"
+            for name in hotspot_names[:10]:
+                output += f"- `{name}`\n"
+            output += "\n"
+        
+        output += "## Risk Assessment\n"
+        output += f"- High-risk symbols: {context.get('high_risk_symbols', 0)}\n"
+        output += f"- Recent breaking changes: {context.get('breaking_changes', 0)}\n"
+        output += f"- Architectural insights: {context.get('architectural_insights', 0)}\n"
+        
+        return [TextContent(type="text", text=output)]
+    
     # ============== get_symbol_evolution ==============
     elif name == "get_symbol_evolution":
         symbol_name = arguments["symbol_name"]
@@ -632,16 +667,75 @@ async def handle_temporal_tool(
     elif name == "get_temporal_context":
         context = await temporal_service.get_temporal_context()
         
-        # Check if there was an error loading context
         if context.get('error'):
-            return [TextContent(
-                type="text",
-                text=f"❌ {context['error']}\n\n"
-                     "Run `analyze_repository_temporal` first to build the context."
-            )]
+            return [TextContent(type="text", text=f"❌ {context['error']}")]
         
-        summary = temporal_service.get_context_summary()
-        return [TextContent(type="text", text=summary)]
+        # Format the output
+        output = "# Temporal Codebase Understanding\n\n"
+        output += "## Repository State\n"
+        output += f"- Current commit: {context.get('current_commit', 'N/A')[:8]}\n"
+        output += f"- Age: {context.get('repository_age_days', 0)} days\n"
+        output += f"- Commits analyzed: {context.get('total_commits_analyzed', 0)}\n"
+        output += f"- Symbols tracked: {context.get('symbols_tracked', 0)}\n\n"
+        
+        output += "## Dependency Analysis (Meaningful Code Only)\n"
+        deps = context.get('dependencies', {})
+        output += f"- Total high-fidelity dependencies: {deps.get('total_high_fidelity', 0)}\n"
+        output += f"- Cross-module dependencies: {deps.get('cross_module', 0)}\n"
+        output += f"- Circular dependencies: {context.get('circular_dependencies', 0)}\n\n"
+        
+        # Hotspots with rich data
+        hotspots = context.get('hotspots', [])
+        if hotspots:
+            output += "## Top Hotspots (High Coupling)\n\n"
+            output += "| Symbol | Category | Dependents | File |\n"
+            output += "|--------|----------|------------|------|\n"
+            for h in hotspots[:10]:
+                if isinstance(h, dict):
+                    name = h.get('display_name', 'unknown')
+                    category = h.get('category', '')
+                    deps = h.get('dependent_count', 0)
+                    file_path = h.get('file_path', '')
+                    short_path = file_path.split('/')[-1] if file_path else ''
+                    output += f"| `{name}` | {category} | {deps} | {short_path} |\n"
+                else:
+                    output += f"| `{h}` | - | - | - |\n"
+            output += "\n"
+        else:
+            # Fallback to hotspot_names
+            hotspot_names = context.get('hotspot_names', [])
+            if hotspot_names:
+                output += "## Top Hotspots\n\n"
+                for name in hotspot_names[:10]:
+                    output += f"- `{name}`\n"
+                output += "\n"
+        
+        # High fan-out/fan-in
+        high_fan_out = context.get('high_fan_out', [])
+        high_fan_in = context.get('high_fan_in', [])
+        
+        if high_fan_out:
+            output += "## High Fan-Out (Symbols with Many Dependencies)\n\n"
+            for sym in high_fan_out[:5]:
+                name = sym.get('display_name', 'unknown')
+                deps = sym.get('dependencies', 0)
+                output += f"- `{name}` — {deps} dependencies\n"
+            output += "\n"
+        
+        if high_fan_in:
+            output += "## High Fan-In (Most Used Symbols)\n\n"
+            for sym in high_fan_in[:5]:
+                name = sym.get('display_name', 'unknown')
+                deps = sym.get('dependents', 0)
+                output += f"- `{name}` — {deps} dependents\n"
+            output += "\n"
+        
+        output += "## Risk Assessment\n"
+        output += f"- High-risk symbols: {context.get('high_risk_symbols', 0)}\n"
+        output += f"- Recent breaking changes: {context.get('breaking_changes', 0)}\n"
+        output += f"- Architectural insights: {context.get('architectural_insights', 0)}\n"
+        
+        return [TextContent(type="text", text=output)]
     
     # ============== query_symbol_at_commit ==============
     elif name == "query_symbol_at_commit":

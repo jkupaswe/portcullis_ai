@@ -5,6 +5,7 @@ This provides the infrastructure for accurate point-in-time analysis:
 - Each commit has its own clean graph snapshot
 - Graphs are built incrementally (copy + patch)
 - Historical graphs can be queried for any analysis
+- Graphs are persisted to storage for later retrieval
 """
 import sys
 from typing import Dict, List, Optional, Any, Tuple
@@ -78,10 +79,6 @@ class CommitGraphManager:
         base_graph = None
         if base_commit:
             base_graph = await self._get_graph(base_commit)
-            if base_graph:
-                print(f"[CommitGraphManager]   Base: {base_commit[:8]} "
-                      f"({base_graph.total_nodes} nodes, {base_graph.total_edges} edges)", 
-                      file=sys.stderr)
         
         # Create incremental graph (copies base if provided)
         graph = create_incremental_graph(
@@ -92,7 +89,6 @@ class CommitGraphManager:
         # Apply the delta
         if delta.has_changes:
             graph.apply_delta(delta)
-            print(f"[CommitGraphManager]   Applied delta: {delta.summary()}", file=sys.stderr)
         
         print(f"[CommitGraphManager]   Result: {graph.total_nodes} nodes, "
               f"{graph.total_edges} edges", file=sys.stderr)
@@ -127,29 +123,29 @@ class CommitGraphManager:
         
         # Add all symbols
         for sym_id, snap in symbols.items():
-            graph._add_symbol_from_snapshot(snap)
+            graph._graph.add_symbol(
+                symbol_id=sym_id,
+                name=snap.name,
+                kind=snap.kind,
+                file_path=snap.file_path,
+                line_number=snap.line_number,
+                visibility=snap.visibility,
+                qualified_name=snap.qualified_name or "",
+                documentation=snap.documentation or ""
+            )
         
-        # Add all dependencies
+        # Add all dependencies - use the simplified API (no first_seen/last_seen)
         for edge in dependencies:
-            if not graph.has_symbol(edge.source_symbol):
-                graph._graph.add_symbol(
-                    symbol_id=edge.source_symbol,
-                    name=graph._extract_display_name(edge.source_symbol)
-                )
-            if not graph.has_symbol(edge.target_symbol):
-                graph._graph.add_symbol(
-                    symbol_id=edge.target_symbol,
-                    name=edge.target_display_name or graph._extract_display_name(edge.target_symbol)
-                )
+            # Extract source_file and source_line if available on the edge
+            source_file = getattr(edge, 'file_path', '') or getattr(edge, 'source_file', '') or ''
+            source_line = getattr(edge, 'line_number', 0) or getattr(edge, 'source_line', 0) or 0
             
             graph._graph.add_dependency(
                 source_symbol=edge.source_symbol,
                 target_symbol=edge.target_symbol,
                 dependency_type=edge.dependency_type,
-                first_seen=edge.first_seen,
-                last_seen=edge.last_seen,
-                source_file=edge.source_file,
-                target_display_name=edge.target_display_name
+                source_file=source_file,
+                source_line=source_line
             )
         
         print(f"[CommitGraphManager]   Result: {graph.total_nodes} nodes, "
@@ -199,7 +195,7 @@ class CommitGraphManager:
         commit_hash: str,
         symbol_id: str
     ) -> Optional[Any]:
-        """Analyze impact of changing a symbol at a specific point in history."""
+        """Analyze impact of a symbol at a specific commit."""
         graph = await self._get_graph(commit_hash)
         if not graph:
             return None
@@ -210,7 +206,7 @@ class CommitGraphManager:
         commit_hash: str,
         symbol_id: str
     ) -> List[str]:
-        """Get dependents of a symbol at a specific point in history."""
+        """Get dependents of a symbol at a specific commit."""
         graph = await self._get_graph(commit_hash)
         if not graph:
             return []
@@ -222,147 +218,167 @@ class CommitGraphManager:
         target: str,
         commits: List[str]
     ) -> Optional[str]:
-        """
-        Binary search to find when a circular dependency first appeared.
-        
-        Args:
-            source: Source symbol of the circular dep
-            target: Target symbol of the circular dep
-            commits: Chronologically ordered list of commits to search
-            
-        Returns:
-            Commit hash where the circular dep first appeared, or None
-        """
-        def has_circular_dep(graph: IncrementalDependencyGraph) -> bool:
-            if not graph.has_symbol(source) or not graph.has_symbol(target):
-                return False
-            # Check if both directions exist
-            deps_from_source = graph.get_dependencies(source)
-            deps_from_target = graph.get_dependencies(target)
-            return target in deps_from_source and source in deps_from_target
-        
-        # Binary search
-        lo, hi = 0, len(commits) - 1
-        result = None
-        
-        while lo <= hi:
-            mid = (lo + hi) // 2
-            graph = await self._get_graph(commits[mid])
-            
-            if graph and has_circular_dep(graph):
-                result = commits[mid]
-                hi = mid - 1  # Search earlier
-            else:
-                lo = mid + 1  # Search later
-        
-        return result
+        """Find the first commit where a circular dependency appeared."""
+        for commit in commits:
+            graph = await self._get_graph(commit)
+            if graph:
+                circular = graph.find_circular_dependencies()
+                for edge in circular:
+                    if (edge[0] == source and edge[1] == target) or \
+                       (edge[0] == target and edge[1] == source):
+                        return commit
+        return None
     
     async def compare_graphs(
         self,
         commit_a: str,
         commit_b: str
     ) -> Dict[str, Any]:
-        """
-        Compare two commit graphs to see what changed.
-        
-        Returns detailed diff of symbols and dependencies.
-        """
+        """Compare graphs between two commits."""
         graph_a = await self._get_graph(commit_a)
         graph_b = await self._get_graph(commit_b)
         
         if not graph_a or not graph_b:
             return {"error": "One or both graphs not found"}
         
-        # Get symbol sets
-        symbols_a = set(sym_id for sym_id, _ in graph_a.graph.iter_symbols())
-        symbols_b = set(sym_id for sym_id, _ in graph_b.graph.iter_symbols())
-        
-        # Get edge sets
-        edges_a = set((s, t) for s, t, _ in graph_a.graph.iter_dependencies())
-        edges_b = set((s, t) for s, t, _ in graph_b.graph.iter_dependencies())
-        
         return {
             "commit_a": commit_a,
             "commit_b": commit_b,
-            "symbols": {
-                "only_in_a": len(symbols_a - symbols_b),
-                "only_in_b": len(symbols_b - symbols_a),
-                "common": len(symbols_a & symbols_b),
-                "added": list(symbols_b - symbols_a)[:20],
-                "removed": list(symbols_a - symbols_b)[:20]
-            },
-            "dependencies": {
-                "only_in_a": len(edges_a - edges_b),
-                "only_in_b": len(edges_b - edges_a),
-                "common": len(edges_a & edges_b)
-            },
-            "metrics": {
-                "a": {
-                    "nodes": graph_a.total_nodes,
-                    "edges": graph_a.total_edges,
-                    "hotspots": len(graph_a.find_hotspots())
-                },
-                "b": {
-                    "nodes": graph_b.total_nodes,
-                    "edges": graph_b.total_edges,
-                    "hotspots": len(graph_b.find_hotspots())
-                }
-            }
+            "nodes_a": graph_a.total_nodes,
+            "nodes_b": graph_b.total_nodes,
+            "edges_a": graph_a.total_edges,
+            "edges_b": graph_b.total_edges,
+            "node_diff": graph_b.total_nodes - graph_a.total_nodes,
+            "edge_diff": graph_b.total_edges - graph_a.total_edges
         }
     
     # ==================== Internal Methods ====================
     
     async def _get_graph(self, commit_hash: str) -> Optional[IncrementalDependencyGraph]:
-        """Get a graph, checking cache then storage."""
-        # Normalize to handle both full and short hashes
-        cache_key = commit_hash[:12]
-        
-        # Check memory cache
-        if cache_key in self._graph_cache:
+        """Get a graph from cache or storage."""
+        # Check memory cache first
+        if commit_hash in self._graph_cache:
             # Move to end of LRU order
-            if cache_key in self._cache_order:
-                self._cache_order.remove(cache_key)
-            self._cache_order.append(cache_key)
-            return self._graph_cache[cache_key]
+            if commit_hash in self._cache_order:
+                self._cache_order.remove(commit_hash)
+            self._cache_order.append(commit_hash)
+            return self._graph_cache[commit_hash]
         
         # Try loading from storage
-        graph_data = await self.store.load_commit_graph(self.repo_id, commit_hash)
-        if graph_data:
-            graph = IncrementalDependencyGraph.from_dict(graph_data)
+        graph = await self._load_graph_from_storage(commit_hash)
+        if graph:
+            # Add to cache
             await self._cache_graph(commit_hash, graph)
             return graph
         
         return None
     
+    async def _load_graph_from_storage(
+        self, 
+        commit_hash: str
+    ) -> Optional[IncrementalDependencyGraph]:
+        """Load a graph from persistent storage."""
+        if not self.store:
+            return None
+        
+        try:
+            graph_dict = await self.store.load_commit_graph(self.repo_id, commit_hash)
+            if not graph_dict:
+                return None
+            
+            # Reconstruct IncrementalDependencyGraph from dict
+            graph = IncrementalDependencyGraph.from_dict(graph_dict)
+            
+            print(f"[CommitGraphManager] Loaded graph from storage for {commit_hash[:8]}: "
+                  f"{graph.total_nodes} nodes, {graph.total_edges} edges", file=sys.stderr)
+            
+            return graph
+            
+        except Exception as e:
+            print(f"[CommitGraphManager] Failed to load graph from storage: {e}", file=sys.stderr)
+            return None
+    
     async def _cache_graph(self, commit_hash: str, graph: IncrementalDependencyGraph):
-        """Add graph to memory cache with LRU eviction."""
-        cache_key = commit_hash[:12]
-        
+        """Add a graph to the memory cache with LRU eviction."""
         # Evict oldest if at capacity
-        while len(self._graph_cache) >= self._cache_max_size and self._cache_order:
-            oldest = self._cache_order.pop(0)
-            self._graph_cache.pop(oldest, None)
+        while len(self._graph_cache) >= self._cache_max_size:
+            if self._cache_order:
+                oldest = self._cache_order.pop(0)
+                self._graph_cache.pop(oldest, None)
         
-        self._graph_cache[cache_key] = graph
-        self._cache_order.append(cache_key)
+        self._graph_cache[commit_hash] = graph
+        self._cache_order.append(commit_hash)
         
         # Update metadata
-        self._graph_info[cache_key] = CommitGraphInfo(
+        self._graph_info[commit_hash] = CommitGraphInfo(
             commit_hash=commit_hash,
             total_nodes=graph.total_nodes,
             total_edges=graph.total_edges,
             hotspot_count=len(graph.find_hotspots()),
-            circular_dep_count=len(graph.find_circular_dependencies(limit=100))
+            circular_dep_count=len(graph.find_circular_dependencies())
         )
     
     async def _persist_graph(self, commit_hash: str, graph: IncrementalDependencyGraph):
-        """Persist graph to storage."""
-        await self.store.save_commit_graph(
-            self.repo_id,
-            commit_hash,
-            graph.to_dict()
-        )
+        """Persist graph to storage for later retrieval."""
+        if not self.store:
+            print(f"[CommitGraphManager] No store configured, skipping persistence", file=sys.stderr)
+            return
+        
+        try:
+            # Serialize the graph to dict
+            graph_dict = graph.to_dict()
+            
+            # Save to storage
+            success = await self.store.save_commit_graph(
+                self.repo_id, 
+                commit_hash, 
+                graph_dict
+            )
+            
+            if success:
+                print(f"[CommitGraphManager] Persisted graph for {commit_hash[:8]}", file=sys.stderr)
+            else:
+                print(f"[CommitGraphManager] Failed to persist graph for {commit_hash[:8]}", 
+                      file=sys.stderr)
+                
+        except Exception as e:
+            print(f"[CommitGraphManager] Error persisting graph: {e}", file=sys.stderr)
     
     def get_cached_graph_info(self) -> List[CommitGraphInfo]:
-        """Get metadata about cached graphs."""
+        """Get info about all cached graphs."""
         return list(self._graph_info.values())
+    
+    async def get_persisted_commit_hashes(self) -> List[str]:
+        """Get list of commits that have persisted graphs."""
+        if not self.store:
+            return []
+        
+        try:
+            return await self.store.get_cached_commit_hashes_with_graphs(self.repo_id)
+        except Exception as e:
+            print(f"[CommitGraphManager] Error getting persisted commits: {e}", file=sys.stderr)
+            return []
+    
+    async def clear_cache(self):
+        """Clear the in-memory cache."""
+        self._graph_cache.clear()
+        self._cache_order.clear()
+        self._graph_info.clear()
+        print(f"[CommitGraphManager] Cache cleared", file=sys.stderr)
+    
+    async def preload_graphs(self, commit_hashes: List[str]) -> int:
+        """
+        Preload graphs from storage into cache.
+        
+        Returns the number of graphs successfully loaded.
+        """
+        loaded = 0
+        for commit_hash in commit_hashes:
+            if commit_hash not in self._graph_cache:
+                graph = await self._load_graph_from_storage(commit_hash)
+                if graph:
+                    await self._cache_graph(commit_hash, graph)
+                    loaded += 1
+        
+        print(f"[CommitGraphManager] Preloaded {loaded} graphs into cache", file=sys.stderr)
+        return loaded

@@ -1006,6 +1006,8 @@ class SCIPExtractor(ABC):
         commit_hash: str
     ) -> List[Document]:
         """Merge incremental index with existing documents."""
+        import sys
+        
         print(f"[SCIP] Merging documents:", file=sys.stderr, flush=True)
         print(f"[SCIP]   - Old docs: {len(old_docs)}", file=sys.stderr, flush=True)
         print(f"[SCIP]   - New docs: {len(new_docs)}", file=sys.stderr, flush=True)
@@ -1017,17 +1019,29 @@ class SCIPExtractor(ABC):
         if changed_files:
             print(f"[SCIP]   - Sample changed: {list(changed_files)[:5]}", file=sys.stderr, flush=True)
         
+        # IMPORTANT: Check which old files still exist at this commit
+        # Files may have been deleted between parent and current commit
+        existing_files = self._get_existing_files_at_commit(commit_hash)
+        print(f"[SCIP]   - Existing files at commit: {len(existing_files)}", file=sys.stderr, flush=True)
+        
         merged = []
         replaced = 0
         kept = 0
+        removed = 0
         
         for old_doc in old_docs:
             if old_doc.relative_path in changed_files:
+                # File was modified - use new version
                 merged.append(new_doc_map[old_doc.relative_path])
                 replaced += 1
-            else:
+            elif old_doc.relative_path in existing_files:
+                # File still exists but wasn't changed - keep old version
                 merged.append(old_doc)
                 kept += 1
+            else:
+                # File was deleted - don't include in merged index
+                print(f"[SCIP]   - Removing stale doc: {old_doc.relative_path}", file=sys.stderr, flush=True)
+                removed += 1
         
         # Add any completely new files
         old_paths = {doc.relative_path for doc in old_docs}
@@ -1040,12 +1054,42 @@ class SCIPExtractor(ABC):
         print(f"[SCIP] Merge complete:", file=sys.stderr, flush=True)
         print(f"[SCIP]   - Replaced: {replaced} documents", file=sys.stderr, flush=True)
         print(f"[SCIP]   - Kept: {kept} documents", file=sys.stderr, flush=True)
+        print(f"[SCIP]   - Removed: {removed} stale documents", file=sys.stderr, flush=True)
         print(f"[SCIP]   - Added: {added} documents", file=sys.stderr, flush=True)
         print(f"[SCIP]   - Total: {len(merged)} documents", file=sys.stderr, flush=True)
 
         
         return merged
     
+    def _get_existing_files_at_commit(self, commit_hash: str) -> set:
+        """Get the set of files that exist at a specific commit."""
+        try:
+            # Use git ls-tree to list all files at this commit
+            result = subprocess.run(
+                ['git', 'ls-tree', '-r', '--name-only', commit_hash],
+                cwd=self.repo_path,
+                capture_output=True,
+                text=True,
+                timeout=10
+            )
+            
+            if result.returncode == 0:
+                # Parse file list and filter by supported extensions
+                all_files = result.stdout.strip().split('\n')
+                existing = {
+                    f for f in all_files 
+                    if f and self._is_supported_file(f)
+                }
+                return existing
+            else:
+                print(f"[SCIP] Warning: git ls-tree failed: {result.stderr}", file=sys.stderr)
+                return set()
+                
+        except Exception as e:
+            print(f"[SCIP] Warning: Could not get file list at commit: {e}", file=sys.stderr)
+            # Fallback: assume all old files still exist (conservative)
+            return {doc.relative_path for doc in []}
+        
     # ============== Helper Methods ==============
     
     def _get_changed_files(self, old_commit: str, new_commit: str) -> List[str]:

@@ -2,7 +2,7 @@
 
 from .temporal_scip_service import TemporalSCIPService, TemporalAnalysisResult
 from .symbol_timeline import SymbolTimelineService
-from .dependency_tracker import DependencyTracker
+from .dependency_tracker import DependencyTracker, ARCHITECTURAL_CATEGORIES, is_architectural_symbol
 from .breaking_change_detector import BreakingChangeDetector
 from .insight_accumulator import InsightAccumulator
 from .diff_analyzer import DiffAnalyzer
@@ -90,4 +90,8 @@ __all__ = [
     
     # Factory
     "create_temporal_service",
+
+    # Architectural filtering
+    "ARCHITECTURAL_CATEGORIES",
+    "is_architectural_symbol",
 ]

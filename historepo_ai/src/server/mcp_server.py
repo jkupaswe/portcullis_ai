@@ -38,12 +38,53 @@ from server.semantic_tools import get_semantic_tools, handle_semantic_tool
 from server.sentinel_tools import get_sentinel_tools, handle_sentinel_tool
 from services.sentinel import create_sentinel_service
 
+# NEW: Import agentic tools
+from server.agentic_tools import get_agentic_tools, handle_agentic_tool
+from server.agentic_router import get_agentic_router
+
 # Initialize MCP Server
 server = Server("historepo-ai")
 
 # Global service instances (keyed by normalized repo path)
 _services = {}
 
+def _normalize_file_path(self, file_path: str) -> str:
+        """
+        Convert absolute file path to relative path for git commands.
+        
+        Git commands like `git show` expect paths relative to repo root,
+        not absolute paths.
+        
+        Args:
+            file_path: Absolute or relative file path
+            
+        Returns:
+            Path relative to repository root
+        """
+        if not file_path:
+            return file_path
+            
+        # If already relative, return as-is
+        if not os.path.isabs(file_path):
+            return file_path
+        
+        # Get repo root
+        repo_root = self.git_service.repo.working_dir
+        
+        try:
+            rel_path = os.path.relpath(file_path, repo_root)
+            # Check if the relative path escapes the repo (starts with ..)
+            if rel_path.startswith('..'):
+                print(f"[Sentinel] Warning: Path {file_path} is outside repo {repo_root}", file=sys.stderr)
+                return file_path
+            return rel_path
+        except ValueError:
+            # On Windows, relpath can fail if paths are on different drives
+            # Try manual extraction
+            if file_path.startswith(repo_root):
+                return file_path[len(repo_root):].lstrip(os.sep)
+            print(f"[Sentinel] Warning: Could not convert to relative path: {file_path}", file=sys.stderr)
+            return file_path
 
 def _find_git_root(start_path: str) -> str:
     """Find git repository root by searching upward from start_path."""
@@ -312,14 +353,17 @@ async def list_tools():
     # Add installer tools
     tools.extend(get_installer_tools())
     
-    # Add temporal tools (NEW)
+    # Add temporal tools
     tools.extend(get_temporal_tools())
     
-    # Add semantic tools (NEW)
+    # Add semantic tools
     tools.extend(get_semantic_tools())
     
-    # Add sentinel tools (NEW)
+    # Add sentinel tools
     tools.extend(get_sentinel_tools())
+    
+    # NEW: Add agentic tools for one-click workflows
+    tools.extend(get_agentic_tools())
     
     return tools
 
@@ -327,406 +371,487 @@ async def list_tools():
 @server.call_tool()
 async def call_tool(name: str, arguments: dict):
     """Handle tool invocations from GitHub Copilot."""
-    repo_path = arguments.get("repo_path", ".")
     
-    print(f"[Historepo.AI] Tool: {name}, repo_path: {repo_path}", file=sys.stderr)
+    # === Enhanced logging for repo resolution ===
+    print(f"\n{'='*60}", file=sys.stderr)
+    print(f"[Historepo.AI] call_tool: {name}", file=sys.stderr)
+    print(f"[Historepo.AI] Arguments: {arguments}", file=sys.stderr)
+    print(f"{'='*60}", file=sys.stderr)
+    
+    # Get repo_path from arguments
+    requested_repo_path = arguments.get("repo_path")
+    print(f"[Historepo.AI] Requested repo_path: {requested_repo_path}", file=sys.stderr)
+    
+    # === NEW: Infer repo_path from absolute file_path ===
+    file_path = arguments.get("file_path") or arguments.get("path")
+    if file_path and os.path.isabs(file_path):
+        print(f"[Historepo.AI] Detected absolute file_path: {file_path}", file=sys.stderr)
+        
+        # If repo_path is not explicitly set (or is just "."), infer from file_path
+        if not requested_repo_path or requested_repo_path in (".", "./"):
+            inferred_repo = _find_git_root(os.path.dirname(file_path))
+            if inferred_repo:
+                print(f"[Historepo.AI] ✓ Inferred repo from file_path: {inferred_repo}", file=sys.stderr)
+                requested_repo_path = inferred_repo
+            else:
+                print(f"[Historepo.AI] ✗ Could not infer git root from: {file_path}", file=sys.stderr)
+    
+    # Resolve the final repo path
+    repo_path = requested_repo_path or "."
+    print(f"[Historepo.AI] Final repo_path before resolution: {repo_path}", file=sys.stderr)
     
     try:
-        # Check if it's a SCIP tool
-        scip_tool_names = [t.name for t in get_scip_tools()]
-        if name in scip_tool_names:
-            services = get_services(repo_path)
-            if services.get("scip") is None:
-                return [TextContent(type="text", text="SCIP service not available.")]
-            return await handle_scip_tool(name, arguments, services["scip"])
+        services = get_services(repo_path)
+        print(f"[Historepo.AI] Services initialized for: {services.get('repo_path')}", file=sys.stderr)
+    except Exception as e:
+        print(f"[Historepo.AI] ✗ Failed to get services: {e}", file=sys.stderr)
+        traceback.print_exc(file=sys.stderr)
+        raise
+    
+    # Check if it's a SCIP tool
+    scip_tool_names = [t.name for t in get_scip_tools()]
+    if name in scip_tool_names:
+        services = get_services(repo_path)
+        if services.get("scip") is None:
+            return [TextContent(type="text", text="SCIP service not available.")]
+        return await handle_scip_tool(name, arguments, services["scip"])
+    
+    # Check if it's an installer tool
+    installer_tool_names = [t.name for t in get_installer_tools()]
+    if name in installer_tool_names:
+        services = get_services(repo_path)
+        return await handle_installer_tool(name, arguments, services["repo_path"])
+    
+    # Check if it's a temporal tool (NEW)
+    temporal_tool_names = [t.name for t in get_temporal_tools()]
+    if name in temporal_tool_names:
+        services = get_services(repo_path)
+        if services.get("temporal") is None:
+            return [TextContent(
+                type="text",
+                text="⚠️ **Temporal SCIP service not available**\n\n"
+                     "This may be because:\n"
+                     "1. SCIP service is not initialized\n"
+                     "2. Required dependencies are missing\n\n"
+                     "Run `historepo_status` to check service availability."
+            )]
+        return await handle_temporal_tool(name, arguments, services["temporal"])
+    
+    # Check if it's a semantic tool (NEW)
+    semantic_tool_names = [t.name for t in get_semantic_tools()]
+    if name in semantic_tool_names:
+        services = get_services(repo_path)
         
-        # Check if it's an installer tool
-        installer_tool_names = [t.name for t in get_installer_tools()]
-        if name in installer_tool_names:
-            services = get_services(repo_path)
-            return await handle_installer_tool(name, arguments, services["repo_path"])
+        # Get SCIP index for semantic analysis
+        scip_service = services.get("scip")
+        scip_index = {}
         
-        # Check if it's a temporal tool (NEW)
-        temporal_tool_names = [t.name for t in get_temporal_tools()]
-        if name in temporal_tool_names:
-            services = get_services(repo_path)
-            if services.get("temporal") is None:
-                return [TextContent(
-                    type="text",
-                    text="⚠️ **Temporal SCIP service not available**\n\n"
-                         "This may be because:\n"
-                         "1. SCIP service is not initialized\n"
-                         "2. Required dependencies are missing\n\n"
-                         "Run `historepo_status` to check service availability."
-                )]
-            return await handle_temporal_tool(name, arguments, services["temporal"])
-        
-        # Check if it's a semantic tool (NEW)
-        semantic_tool_names = [t.name for t in get_semantic_tools()]
-        if name in semantic_tool_names:
-            services = get_services(repo_path)
-            # Get SCIP index for semantic analysis
-            scip_service = services.get("scip")
-            scip_index = {}
-            if scip_service:
-                try:
-                    # Get the current commit's index
-                    current_commit = services["git"].repo.head.commit.hexsha
+        if scip_service:
+            try:
+                # Get the current commit's index
+                current_commit = services["git"].repo.head.commit.hexsha
+                
+                # IMPORTANT: Use the correct repo_id for this repository
+                repo_id = scip_service.repo_id
+                actual_repo_path = services["repo_path"]
+                
+                print(f"[Historepo.AI] Semantic tool '{name}' for repo: {actual_repo_path}", file=sys.stderr)
+                print(f"[Historepo.AI] repo_id={repo_id}, commit={current_commit[:8]}", file=sys.stderr)
+                
+                # Try to get cached index
+                scip_index = await scip_service.store.get_index(
+                    repo_id,
+                    current_commit
+                ) or {}
+                
+                # If no cached index, try to generate one
+                if not scip_index or not scip_index.get("documents"):
+                    print(f"[Historepo.AI] No cached index for {repo_id}, generating...", file=sys.stderr)
+                    index_result = await scip_service.index_current_commit()
                     
-                    # IMPORTANT: Use the correct repo_id for this repository
-                    repo_id = scip_service.repo_id
-                    print(f"[Historepo.AI] Getting SCIP index for repo_id={repo_id}, commit={current_commit[:8]}", file=sys.stderr)
+                    # Get the first language's index that has documents
+                    for lang, data in index_result.items():
+                        if isinstance(data, dict) and data.get("documents"):
+                            scip_index = data
+                            break
                     
-                    scip_index = await scip_service.store.get_index(
-                        repo_id,  # Use repo_id from scip_service, not hardcoded
-                        current_commit
-                    ) or {}
-                    
-                    # If no cached index, try to generate one
-                    if not scip_index:
-                        print(f"[Historepo.AI] No cached index, generating...", file=sys.stderr)
-                        index_result = await scip_service.index_current_commit()
-                        # Get the first language's index that has documents
-                        for lang, data in index_result.items():
-                            if isinstance(data, dict) and data.get("documents"):
-                                scip_index = data
-                                break
-                    
-                    # Verify the index is for the correct repository
-                    if scip_index:
+                    # CRITICAL: Verify the index matches the requested repository
+                    if scip_index and scip_index.get("documents"):
                         docs = scip_index.get("documents", [])
                         if docs:
                             first_path = docs[0].get("relative_path", "")
                             print(f"[Historepo.AI] Index contains {len(docs)} documents, first: {first_path}", file=sys.stderr)
                             
-                except Exception as e:
-                    print(f"[Historepo.AI] Failed to get SCIP index: {e}", file=sys.stderr)
-            
-            return await handle_semantic_tool(name, arguments, scip_index, services["repo_path"])
-        
-        # Check if it's a sentinel tool (NEW)
-        sentinel_tool_names = [t.name for t in get_sentinel_tools()]
-        if name in sentinel_tool_names:
-            services = get_services(repo_path)
-            if services.get("sentinel") is None:
-                return [TextContent(
-                    type="text",
-                    text="⚠️ **History Sentinel not available**\n\n"
-                        "The sentinel service requires temporal analysis to be run first.\n\n"
-                        "Run `analyze_repository_temporal` to enable sentinel features."
-                )]
-            return await handle_sentinel_tool(name, arguments, services["sentinel"])
-        
-        # Handle original tools
-        services = get_services(repo_path)
-        git_service = services["git"]
-        
-        # === historepo_status ===
-        if name == "historepo_status":
-            status = "# 🔍 Historepo.AI Status\n\n"
-            status += f"**Repository:** {services['repo_path']}\n"
-            status += f"**Branch:** {git_service.get_current_branch()}\n\n"
-            
-            status += "## Services\n\n"
-            status += f"- Git Service: ✅ Active\n"
-            status += f"- Storage: ✅ {services['store'].base_path}\n"
-            
-            if services['llm']:
-                info = services['llm'].get_provider_info()
-                status += f"- LLM Service: ✅ {info['provider']} ({info['model']})\n"
-            else:
-                status += f"- LLM Service: ❌ {services.get('llm_error', 'Not configured')}\n"
-            
-            if services['coupling']:
-                status += f"- Coupling Service: ✅ Active\n"
-            else:
-                status += f"- Coupling Service: ❌ NetworkX not installed\n"
-            
-            if services['legend']:
-                status += f"- Legend Service: ✅ Active\n"
-            else:
-                status += f"- Legend Service: ❌ {services.get('legend_error', 'Requires LLM')}\n"
-            
-            if services.get('scip'):
-                status += f"- SCIP Service: ✅ Active\n"
-            else:
-                status += f"- SCIP Service: ❌ Not available\n"
-            
-            # NEW: Temporal service status
-            if services.get('temporal'):
-                status += f"- Temporal SCIP Service: ✅ Active\n"
-            else:
-                status += f"- Temporal SCIP Service: ❌ Not available\n"
-            
-            return [TextContent(type="text", text=status)]
-        
-        # === Original Tools ===
-        if name == "get_file_history":
-            file_path = arguments["file_path"]
-            commits = git_service.get_file_commits(file_path)
-            
-            if not commits:
-                return [TextContent(
-                    type="text", 
-                    text=f"No commit history found for `{file_path}` in repository `{services['repo_path']}`.\n\nThe file may not exist or has no commits."
-                )]
-            
-            narrative = f"# Evolution of `{file_path}`\n\n"
-            narrative += f"**Repository:** {services['repo_path']}\n"
-            narrative += f"**Total commits affecting this file:** {len(commits)}\n\n"
-            
-            for commit in commits[:20]:
-                date_str = commit.committed_datetime.strftime('%Y-%m-%d %H:%M')
-                narrative += f"### {commit.hexsha[:8]} — {date_str}\n"
-                narrative += f"**Author:** {commit.author.name} <{commit.author.email}>\n"
-                narrative += f"**Message:** {commit.message.strip()}\n\n"
-            
-            if len(commits) > 20:
-                narrative += f"\n*...and {len(commits) - 20} more commits*\n"
-            
-            return [TextContent(type="text", text=narrative)]
-        
-        elif name == "get_commit_intent":
-            commit_hash = arguments["commit_hash"]
-            commit = git_service.repo.commit(commit_hash)
-            
-            try:
-                diff = git_service.get_diff(f"{commit_hash}~1", commit_hash)
-            except Exception:
-                diff = "Initial commit - no parent to diff against"
-            
-            changed_files = list(commit.stats.files.keys())
-            
-            result = f"# Commit Analysis: `{commit_hash[:8]}`\n\n"
-            result += f"**Repository:** {services['repo_path']}\n"
-            result += f"**Author:** {commit.author.name} <{commit.author.email}>\n"
-            result += f"**Date:** {commit.committed_datetime.strftime('%Y-%m-%d %H:%M:%S %Z')}\n"
-            result += f"**Message:** {commit.message.strip()}\n\n"
-            
-            result += f"## Files Changed ({len(changed_files)})\n"
-            for f in changed_files[:10]:
-                stats = commit.stats.files[f]
-                result += f"- `{f}` (+{stats['insertions']} / -{stats['deletions']})\n"
-            
-            if len(changed_files) > 10:
-                result += f"- *...and {len(changed_files) - 10} more files*\n"
-            
-            result += f"\n## Diff Preview\n```diff\n{diff[:3000]}"
-            if len(diff) > 3000:
-                result += "\n... (truncated)"
-            result += "\n```"
-            
-            return [TextContent(type="text", text=result)]
-        
-        elif name == "get_recent_changes":
-            limit = arguments.get("limit", 10)
-            commits = git_service.get_commit_history(limit=limit)
-            
-            narrative = f"# Recent Repository Activity\n\n"
-            narrative += f"**Repository:** {services['repo_path']}\n"
-            narrative += f"**Showing last {len(commits)} commits**\n\n"
-            
-            for commit in commits:
-                date_str = commit.committed_datetime.strftime('%Y-%m-%d %H:%M')
-                files_changed = len(commit.stats.files)
-                
-                narrative += f"### `{commit.hexsha[:8]}` — {date_str}\n"
-                narrative += f"**Author:** {commit.author.name}\n"
-                narrative += f"**Files Changed:** {files_changed}\n"
-                narrative += f"**Message:** {commit.message.strip()}\n\n"
-            
-            return [TextContent(type="text", text=narrative)]
-        
-        elif name == "search_commits_by_author":
-            author_name = arguments["author_name"]
-            limit = arguments.get("limit", 20)
-            commits = git_service.get_commits_by_author(author_name, limit=limit)
-            
-            if not commits:
-                return [TextContent(
-                    type="text", 
-                    text=f"No commits found by author matching '{author_name}' in `{services['repo_path']}`"
-                )]
-            
-            narrative = f"# Commits by `{author_name}`\n\n"
-            narrative += f"**Repository:** {services['repo_path']}\n"
-            narrative += f"**Found {len(commits)} commits**\n\n"
-            
-            for commit in commits:
-                date_str = commit.committed_datetime.strftime('%Y-%m-%d %H:%M')
-                narrative += f"- **{commit.hexsha[:8]}** ({date_str}): {commit.message.strip()}\n"
-            
-            return [TextContent(type="text", text=narrative)]
-        
-        elif name == "get_file_blame":
-            file_path = arguments["file_path"]
-            blame_info = git_service.get_file_blame(file_path)
-            return [TextContent(type="text", text=blame_info)]
-        
-        # === Temporal Coupling Analysis ===
-        elif name == "get_impact_analysis":
-            coupling_service = services.get("coupling")
-            if not coupling_service:
-                return [TextContent(
-                    type="text",
-                    text="⚠️ Coupling analysis unavailable. Install networkx: `pip install networkx`"
-                )]
-            
-            file_path = arguments["file_path"]
-            threshold = arguments.get("threshold", 50) / 100
-            
-            await coupling_service.build_coupling_graph()
-            result = await coupling_service.analyze_impact(file_path)
-            
-            narrative = f"# Impact Analysis for `{file_path}`\n\n"
-            narrative += f"**Repository:** {services['repo_path']}\n\n"
-            
-            if result.coupled_files:
-                narrative += "## 🔗 Temporally Coupled Files\n\n"
-                for cf in result.coupled_files:
-                    emoji = "🔴" if cf["coupling_strength"] >= 70 else "🟡" if cf["coupling_strength"] >= 50 else "🟢"
-                    narrative += f"- {emoji} `{cf['file']}` — **{cf['coupling_strength']}%** coupling\n"
-                
-                if result.warning_files:
-                    narrative += "\n## ⚠️ Warning: Unchecked Coupled Files\n\n"
-                    for wf in result.warning_files:
-                        narrative += f"- ❗ `{wf}`\n"
-            else:
-                narrative += "No significant temporal coupling detected.\n"
-            
-            return [TextContent(type="text", text=narrative)]
-        
-        # === Living Legend ===
-        elif name == "get_living_legend":
-            legend_service = services.get("legend")
-            
-            if not legend_service:
-                error_msg = services.get("legend_error", "Unknown error")
-                return [TextContent(
-                    type="text",
-                    text=f"⚠️ **Living Legend unavailable**\n\n"
-                         f"**Repository:** {services['repo_path']}\n"
-                         f"**Reason:** {error_msg}\n\n"
-                         f"**To fix:**\n"
-                         f"1. Get a free Groq API key at: https://console.groq.com/keys\n"
-                         f"2. Add to your `.env` file:\n"
-                         f"   ```\n"
-                         f"   LLM_PROVIDER=groq\n"
-                         f"   GROQ_API_KEY=gsk_your_key_here\n"
-                         f"   ```\n"
-                         f"3. Restart the MCP server\n\n"
-                         f"**Alternative:** Use `get_file_history` for basic commit history."
-                )]
-            
-            file_path = arguments["file_path"]
-            
-            try:
-                # Log what we're analyzing
-                print(f"[Historepo.AI] Generating legend for: {file_path} in {services['repo_path']}", file=sys.stderr)
-                
-                legend = await legend_service.get_or_create_legend(file_path)
-                
-                narrative = f"# 📜 Living Legend: `{file_path}`\n\n"
-                narrative += f"**Repository:** {services['repo_path']}\n"
-                narrative += f"*Last updated: {legend.last_updated.strftime('%Y-%m-%d %H:%M')} UTC*\n"
-                narrative += f"*Total commits: {legend.total_commits}*\n"
-                
-                if legend.evolution_arc:
-                    narrative += f"*Evolution: {legend.evolution_arc}*\n"
-                if legend.complexity_trend:
-                    narrative += f"*Complexity: {legend.complexity_trend}*\n"
-                if legend.key_functions:
-                    narrative += f"*Key functions: {', '.join(legend.key_functions[:5])}*\n"
-                
-                narrative += "\n---\n\n"
-                narrative += legend.narrative
-                
-                if legend.epochs:
-                    narrative += "\n\n---\n\n## 📅 Epoch Details\n\n"
-                    for epoch in legend.epochs:
-                        narrative += f"### {epoch.period}\n"
-                        narrative += f"*{epoch.commit_count} commits | {epoch.net_lines:+d} lines*\n\n"
-                        
-                        if epoch.snapshot_before:
-                            narrative += f"📍 **Before:** {epoch.snapshot_before}\n"
-                        if epoch.snapshot_after:
-                            narrative += f"📍 **After:** {epoch.snapshot_after}\n"
-                        
-                        narrative += f"\n{epoch.summary}\n"
-                        
-                        if epoch.functions_introduced:
-                            narrative += f"\n**New Functions:** {', '.join(epoch.functions_introduced[:5])}\n"
-                        if epoch.functions_retired:
-                            narrative += f"**Removed Functions:** {', '.join(epoch.functions_retired[:5])}\n"
-                        if epoch.major_changes:
-                            narrative += f"**Major Changes:** {', '.join(epoch.major_changes)}\n"
-                        
-                        narrative += "\n"
-                
-                return [TextContent(type="text", text=narrative)]
-                
+                            # Validate that documents belong to the correct repository
+                            # Check if any document path suggests wrong repo
+                            wrong_repo_indicators = []
+                            for doc in docs[:5]:  # Check first 5 docs
+                                doc_path = doc.get("relative_path", "")
+                                # If we're analyzing optimize_Ai but see historepo_ai paths, something is wrong
+                                if "historepo_ai" in doc_path and "historepo_ai" not in actual_repo_path:
+                                    wrong_repo_indicators.append(doc_path)
+                                elif "optimize" in actual_repo_path.lower() and "historepo" in doc_path.lower():
+                                    wrong_repo_indicators.append(doc_path)
+                            
+                            if wrong_repo_indicators:
+                                print(f"[Historepo.AI] ⚠️ Index mismatch detected! Paths suggest wrong repo:", file=sys.stderr)
+                                for p in wrong_repo_indicators:
+                                    print(f"[Historepo.AI]   - {p}", file=sys.stderr)
+                                
+                                # Clear the bad index and regenerate
+                                print(f"[Historepo.AI] Regenerating index for correct repo...", file=sys.stderr)
+                                scip_index = {}
+                                index_result = await scip_service.index_current_commit()
+                                for lang, data in index_result.items():
+                                    if isinstance(data, dict) and data.get("documents"):
+                                        scip_index = data
+                                        break
+                                        
             except Exception as e:
-                return [TextContent(
-                    type="text",
-                    text=f"❌ Error generating Living Legend for `{file_path}`:\n\n"
-                         f"**Repository:** {services['repo_path']}\n\n"
-                         f"```\n{str(e)}\n\n{traceback.format_exc()}\n```"
-                )]
+                print(f"[Historepo.AI] Failed to get SCIP index: {e}", file=sys.stderr)
+                import traceback
+                traceback.print_exc()
+            
+        # Final validation before calling semantic tool
+        if not scip_index or not scip_index.get("documents"):
+            return [TextContent(
+                type="text",
+                text=f"❌ **No SCIP Index Available**\n\n"
+                     f"No semantic index found for repository: `{services['repo_path']}`\n\n"
+                     f"Run `index_repository` first to build the semantic index."
+            )]
         
-        # === Quick Summary ===
-        elif name == "get_file_summary":
-            file_path = arguments["file_path"]
-            
-            legend_service = services.get("legend")
-            if legend_service:
-                try:
-                    summary = await legend_service.get_quick_summary(file_path)
-                    return [TextContent(type="text", text=summary)]
-                except Exception:
-                    pass
-            
-            # Fallback without LLM
-            commits = git_service.get_file_commits(file_path, limit=10)
-            if commits:
-                summary = f"`{file_path}`: {len(commits)}+ commits, last by {commits[0].author.name}"
-            else:
-                summary = f"No history found for `{file_path}` in `{services['repo_path']}`"
-            
-            return [TextContent(type="text", text=summary)]
+        return await handle_semantic_tool(name, arguments, scip_index, services["repo_path"])
+    
+    # Check if it's a sentinel tool (NEW)
+    sentinel_tool_names = [t.name for t in get_sentinel_tools()]
+    if name in sentinel_tool_names:
+        services = get_services(repo_path)
+        if services.get("sentinel") is None:
+            return [TextContent(
+                type="text",
+                text="⚠️ **History Sentinel not available**\n\n"
+                    "The sentinel service requires temporal analysis to be run first.\n\n"
+                    "Run `analyze_repository_temporal` to enable sentinel features."
+            )]
+        return await handle_sentinel_tool(name, arguments, services["sentinel"])
+    
+    # NEW: Check if it's an agentic tool
+    agentic_tool_names = [t.name for t in get_agentic_tools()]
+    if name in agentic_tool_names:
+        services = get_services(repo_path)
+        return await handle_agentic_tool(name, arguments, services)
+    
+    # Handle original tools
+    services = get_services(repo_path)
+    git_service = services["git"]
+    
+    # === historepo_status ===
+    if name == "historepo_status":
+        status = "# 🔍 Historepo.AI Status\n\n"
+        status += f"**Repository:** {services['repo_path']}\n"
+        status += f"**Branch:** {git_service.get_current_branch()}\n\n"
         
-        # === Coupling Stats ===
-        elif name == "get_coupling_stats":
-            coupling_service = services.get("coupling")
-            if not coupling_service:
-                return [TextContent(
-                    type="text",
-                    text="⚠️ Coupling analysis unavailable. Install networkx: `pip install networkx`"
-                )]
+        status += "## Services\n\n"
+        status += f"- Git Service: ✅ Active\n"
+        status += f"- Storage: ✅ {services['store'].base_path}\n"
+        
+        if services['llm']:
+            info = services['llm'].get_provider_info()
+            status += f"- LLM Service: ✅ {info['provider']} ({info['model']})\n"
+        else:
+            status += f"- LLM Service: ❌ {services.get('llm_error', 'Not configured')}\n"
+        
+        if services['coupling']:
+            status += f"- Coupling Service: ✅ Active\n"
+        else:
+            status += f"- Coupling Service: ❌ NetworkX not installed\n"
+        
+        if services['legend']:
+            status += f"- Legend Service: ✅ Active\n"
+        else:
+            status += f"- Legend Service: ❌ {services.get('legend_error', 'Requires LLM')}\n"
+        
+        if services.get('scip'):
+            status += f"- SCIP Service: ✅ Active\n"
+        else:
+            status += f"- SCIP Service: ❌ Not available\n"
+        
+        # NEW: Temporal service status
+        if services.get('temporal'):
+            status += f"- Temporal SCIP Service: ✅ Active\n"
+        else:
+            status += f"- Temporal SCIP Service: ❌ Not available\n"
+        
+        return [TextContent(type="text", text=status)]
+    
+    # === Original Tools ===
+    if name == "get_file_history":
+        file_path = arguments["file_path"]
+        commits = git_service.get_file_commits(file_path)
+        
+        if not commits:
+            return [TextContent(
+                type="text", 
+                text=f"No commit history found for `{file_path}` in repository `{services['repo_path']}`.\n\nThe file may not exist or has no commits."
+            )]
+        
+        narrative = f"# Evolution of `{file_path}`\n\n"
+        narrative += f"**Repository:** {services['repo_path']}\n"
+        narrative += f"**Total commits affecting this file:** {len(commits)}\n\n"
+        
+        for commit in commits[:20]:
+            date_str = commit.committed_datetime.strftime('%Y-%m-%d %H:%M')
+            narrative += f"### {commit.hexsha[:8]} — {date_str}\n"
+            narrative += f"**Author:** {commit.author.name} <{commit.author.email}>\n"
+            narrative += f"**Message:** {commit.message.strip()}\n\n"
+        
+        if len(commits) > 20:
+            narrative += f"\n*...and {len(commits) - 20} more commits*\n"
+        
+        return [TextContent(type="text", text=narrative)]
+    
+    elif name == "get_commit_intent":
+        commit_hash = arguments["commit_hash"]
+        commit = git_service.repo.commit(commit_hash)
+        
+        try:
+            diff = git_service.get_diff(f"{commit_hash}~1", commit_hash)
+        except Exception:
+            diff = "Initial commit - no parent to diff against"
+        
+        changed_files = list(commit.stats.files.keys())
+        
+        result = f"# Commit Analysis: `{commit_hash[:8]}`\n\n"
+        result += f"**Repository:** {services['repo_path']}\n"
+        result += f"**Author:** {commit.author.name} <{commit.author.email}>\n"
+        result += f"**Date:** {commit.committed_datetime.strftime('%Y-%m-%d %H:%M:%S %Z')}\n"
+        result += f"**Message:** {commit.message.strip()}\n\n"
+        
+        result += f"## Files Changed ({len(changed_files)})\n"
+        for f in changed_files[:10]:
+            stats = commit.stats.files[f]
+            result += f"- `{f}` (+{stats['insertions']} / -{stats['deletions']})\n"
+        
+        if len(changed_files) > 10:
+            result += f"- *...and {len(changed_files) - 10} more files*\n"
+        
+        result += f"\n## Diff Preview\n```diff\n{diff[:3000]}"
+        if len(diff) > 3000:
+            result += "\n... (truncated)"
+        result += "\n```"
+        
+        return [TextContent(type="text", text=result)]
+    
+    elif name == "get_recent_changes":
+        limit = arguments.get("limit", 10)
+        commits = git_service.get_commit_history(limit=limit)
+        
+        narrative = f"# Recent Repository Activity\n\n"
+        narrative += f"**Repository:** {services['repo_path']}\n"
+        narrative += f"**Showing last {len(commits)} commits**\n\n"
+        
+        for commit in commits:
+            date_str = commit.committed_datetime.strftime('%Y-%m-%d %H:%M')
+            files_changed = len(commit.stats.files)
             
-            await coupling_service.build_coupling_graph()
-            stats = coupling_service.get_graph_stats()
+            narrative += f"### `{commit.hexsha[:8]}` — {date_str}\n"
+            narrative += f"**Author:** {commit.author.name}\n"
+            narrative += f"**Files Changed:** {files_changed}\n"
+            narrative += f"**Message:** {commit.message.strip()}\n\n"
+        
+        return [TextContent(type="text", text=narrative)]
+    
+    elif name == "search_commits_by_author":
+        author_name = arguments["author_name"]
+        limit = arguments.get("limit", 20)
+        commits = git_service.get_commits_by_author(author_name, limit=limit)
+        
+        if not commits:
+            return [TextContent(
+                type="text", 
+                text=f"No commits found by author matching '{author_name}' in `{services['repo_path']}`"
+            )]
+        
+        narrative = f"# Commits by `{author_name}`\n\n"
+        narrative += f"**Repository:** {services['repo_path']}\n"
+        narrative += f"**Found {len(commits)} commits**\n\n"
+        
+        for commit in commits:
+            date_str = commit.committed_datetime.strftime('%Y-%m-%d %H:%M')
+            narrative += f"- **{commit.hexsha[:8]}** ({date_str}): {commit.message.strip()}\n"
+        
+        return [TextContent(type="text", text=narrative)]
+    
+    elif name == "get_file_blame":
+        file_path = arguments["file_path"]
+        blame_info = git_service.get_file_blame(file_path)
+        return [TextContent(type="text", text=blame_info)]
+    
+    # === Temporal Coupling Analysis ===
+    elif name == "get_impact_analysis":
+        coupling_service = services.get("coupling")
+        if not coupling_service:
+            return [TextContent(
+                type="text",
+                text="⚠️ Coupling analysis unavailable. Install networkx: `pip install networkx`"
+            )]
+        
+        file_path = arguments["file_path"]
+        threshold = arguments.get("threshold", 50) / 100
+        
+        await coupling_service.build_coupling_graph()
+        result = await coupling_service.analyze_impact(file_path)
+        
+        narrative = f"# Impact Analysis for `{file_path}`\n\n"
+        narrative += f"**Repository:** {services['repo_path']}\n\n"
+        
+        if result.coupled_files:
+            narrative += "## 🔗 Temporally Coupled Files\n\n"
+            for cf in result.coupled_files:
+                emoji = "🔴" if cf["coupling_strength"] >= 70 else "🟡" if cf["coupling_strength"] >= 50 else "🟢"
+                narrative += f"- {emoji} `{cf['file']}` — **{cf['coupling_strength']}%** coupling\n"
             
-            narrative = "# 📊 Repository Coupling Statistics\n\n"
-            narrative += f"**Repository:** {services['repo_path']}\n\n"
-            narrative += f"**Total Files Tracked:** {stats['total_files']}\n"
-            narrative += f"**Coupling Relationships:** {stats['total_coupling_edges']}\n"
-            narrative += f"**Average Coupling Strength:** {stats['average_coupling'] * 100:.1f}%\n\n"
+            if result.warning_files:
+                narrative += "\n## ⚠️ Warning: Unchecked Coupled Files\n\n"
+                for wf in result.warning_files:
+                    narrative += f"- ❗ `{wf}`\n"
+        else:
+            narrative += "No significant temporal coupling detected.\n"
+        
+        return [TextContent(type="text", text=narrative)]
+    
+    # === Living Legend ===
+    elif name == "get_living_legend":
+        legend_service = services.get("legend")
+        
+        if not legend_service:
+            error_msg = services.get("legend_error", "Unknown error")
+            return [TextContent(
+                type="text",
+                text=f"⚠️ **Living Legend unavailable**\n\n"
+                     f"**Repository:** {services['repo_path']}\n"
+                     f"**Reason:** {error_msg}\n\n"
+                     f"**To fix:**\n"
+                     f"1. Get a free Groq API key at: https://console.groq.com/keys\n"
+                     f"2. Add to your `.env` file:\n"
+                     f"   ```\n"
+                     f"   LLM_PROVIDER=groq\n"
+                     f"   GROQ_API_KEY=gsk_your_key_here\n"
+                     f"   ```\n"
+                     f"3. Restart the MCP server\n\n"
+                     f"**Alternative:** Use `get_file_history` for basic commit history."
+            )]
+        
+        file_path = arguments["file_path"]
+        
+        try:
+            # Log what we're analyzing
+            print(f"[Historepo.AI] Generating legend for: {file_path} in {services['repo_path']}", file=sys.stderr)
             
-            if stats.get("most_coupled_files"):
-                narrative += "## 🔝 Most Connected Files\n\n"
-                for file, degree in stats["most_coupled_files"]:
-                    narrative += f"- `{file}` — {degree} connections\n"
+            legend = await legend_service.get_or_create_legend(file_path)
+            
+            narrative = f"# 📜 Living Legend: `{file_path}`\n\n"
+            narrative += f"**Repository:** {services['repo_path']}\n"
+            narrative += f"*Last updated: {legend.last_updated.strftime('%Y-%m-%d %H:%M')} UTC*\n"
+            narrative += f"*Total commits: {legend.total_commits}*\n"
+            
+            if legend.evolution_arc:
+                narrative += f"*Evolution: {legend.evolution_arc}*\n"
+            if legend.complexity_trend:
+                narrative += f"*Complexity: {legend.complexity_trend}*\n"
+            if legend.key_functions:
+                narrative += f"*Key functions: {', '.join(legend.key_functions[:5])}*\n"
+            
+            narrative += "\n---\n\n"
+            narrative += legend.narrative
+            
+            if legend.epochs:
+                narrative += "\n\n---\n\n## 📅 Epoch Details\n\n"
+                for epoch in legend.epochs:
+                    narrative += f"### {epoch.period}\n"
+                    narrative += f"*{epoch.commit_count} commits | {epoch.net_lines:+d} lines*\n\n"
+                    
+                    if epoch.snapshot_before:
+                        narrative += f"📍 **Before:** {epoch.snapshot_before}\n"
+                    if epoch.snapshot_after:
+                        narrative += f"📍 **After:** {epoch.snapshot_after}\n"
+                    
+                    narrative += f"\n{epoch.summary}\n"
+                    
+                    if epoch.functions_introduced:
+                        narrative += f"\n**New Functions:** {', '.join(epoch.functions_introduced[:5])}\n"
+                    if epoch.functions_retired:
+                        narrative += f"**Removed Functions:** {', '.join(epoch.functions_retired[:5])}\n"
+                    if epoch.major_changes:
+                        narrative += f"**Major Changes:** {', '.join(epoch.major_changes)}\n"
+                    
+                    narrative += "\n"
             
             return [TextContent(type="text", text=narrative)]
-        
-        else:
-            return [TextContent(type="text", text=f"Unknown tool: {name}")]
             
-    except Exception as e:
-        return [TextContent(
-            type="text", 
-            text=f"❌ **Error:** {str(e)}\n\n```\n{traceback.format_exc()}\n```"
-        )]
+        except Exception as e:
+            return [TextContent(
+                type="text",
+                text=f"❌ Error generating Living Legend for `{file_path}`:\n\n"
+                     f"**Repository:** {services['repo_path']}\n\n"
+                     f"```\n{str(e)}\n\n{traceback.format_exc()}\n```"
+            )]
+    
+    # === Quick Summary ===
+    elif name == "get_file_summary":
+        file_path = arguments["file_path"]
+        
+        legend_service = services.get("legend")
+        if legend_service:
+            try:
+                summary = await legend_service.get_quick_summary(file_path)
+                return [TextContent(type="text", text=summary)]
+            except Exception:
+                pass
+        
+        # Fallback without LLM
+        commits = git_service.get_file_commits(file_path, limit=10)
+        if commits:
+            summary = f"`{file_path}`: {len(commits)}+ commits, last by {commits[0].author.name}"
+        else:
+            summary = f"No history found for `{file_path}` in `{services['repo_path']}`"
+        
+        return [TextContent(type="text", text=summary)]
+    
+    # === Coupling Stats ===
+    elif name == "get_coupling_stats":
+        coupling_service = services.get("coupling")
+        if not coupling_service:
+            return [TextContent(
+                type="text",
+                text="⚠️ Coupling analysis unavailable. Install networkx: `pip install networkx`"
+            )]
+        
+        await coupling_service.build_coupling_graph()
+        stats = coupling_service.get_graph_stats()
+        
+        narrative = "# 📊 Repository Coupling Statistics\n\n"
+        narrative += f"**Repository:** {services['repo_path']}\n\n"
+        narrative += f"**Total Files Tracked:** {stats['total_files']}\n"
+        narrative += f"**Coupling Relationships:** {stats['total_coupling_edges']}\n"
+        narrative += f"**Average Coupling Strength:** {stats['average_coupling'] * 100:.1f}%\n\n"
+        
+        if stats.get("most_coupled_files"):
+            narrative += "## 🔝 Most Connected Files\n\n"
+            for file, degree in stats["most_coupled_files"]:
+                narrative += f"- `{file}` — {degree} connections\n"
+        
+        return [TextContent(type="text", text=narrative)]
+    
+    else:
+        return [TextContent(type="text", text=f"Unknown tool: {name}")]
+        
+    # except Exception as e:
+    #     return [TextContent(
+    #         type="text", 
+    #         text=f"❌ **Error:** {str(e)}\n\n```\n{traceback.format_exc()}\n```"
+    #     )]
 
 
 async def main():
