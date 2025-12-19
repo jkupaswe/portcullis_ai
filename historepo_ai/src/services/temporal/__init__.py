@@ -27,7 +27,7 @@ except ImportError:
 try:
     from .worktree_manager import WorktreeManager, WorktreeError, Worktree
     from .worktree_indexer import WorktreeIndexer, WorktreeIndexTask, WorktreeIndexResult
-    HAS_WORKTREE = True
+    HAS_WORKTREE_SUPPORT = True
 except ImportError:
     WorktreeManager = None
     WorktreeError = None
@@ -35,18 +35,32 @@ except ImportError:
     WorktreeIndexer = None
     WorktreeIndexTask = None
     WorktreeIndexResult = None
-    HAS_WORKTREE = False
+    HAS_WORKTREE_SUPPORT = False
+
+# Worktree Garbage Collector (NEW)
+try:
+    from .worktree_gc import (
+        WorktreeGarbageCollector,
+        CleanupStats,
+        cleanup_stale_worktrees
+    )
+    HAS_WORKTREE_GC = True
+except ImportError:
+    WorktreeGarbageCollector = None
+    CleanupStats = None
+    cleanup_stale_worktrees = None
+    HAS_WORKTREE_GC = False
 
 
 def create_temporal_service(
+    repo_path: str,
     git_service,
     scip_service,
     llm_service=None,
     store=None,
-    use_worktrees=True
-):
-    """Factory function to create temporal service with dependencies."""
-    repo_path = str(git_service.repo.working_dir)
+    use_worktrees: bool = True
+) -> TemporalSCIPService:
+    """Factory function to create TemporalSCIPService."""
     return TemporalSCIPService(
         repo_path=repo_path,
         git_service=git_service,
@@ -72,12 +86,17 @@ __all__ = [
     "IncrementalIndexer",
     "IncrementalIndexPlan",
     "FileChange",
+    "create_temporal_service",
     
-    # Symbol name resolution (NEW)
+    # Symbol name resolution
     "SymbolNameResolver",
     "ResolvedSymbolInfo",
     "SymbolCategory",
     "HAS_SYMBOL_NAME_RESOLVER",
+    
+    # Architectural filtering
+    "ARCHITECTURAL_CATEGORIES",
+    "is_architectural_symbol",
     
     # Worktree support
     "WorktreeManager",
@@ -86,12 +105,11 @@ __all__ = [
     "WorktreeIndexer",
     "WorktreeIndexTask",
     "WorktreeIndexResult",
-    "HAS_WORKTREE",
+    "HAS_WORKTREE_SUPPORT",
     
-    # Factory
-    "create_temporal_service",
-
-    # Architectural filtering
-    "ARCHITECTURAL_CATEGORIES",
-    "is_architectural_symbol",
+    # Worktree GC (NEW)
+    "WorktreeGarbageCollector",
+    "CleanupStats",
+    "cleanup_stale_worktrees",
+    "HAS_WORKTREE_GC",
 ]

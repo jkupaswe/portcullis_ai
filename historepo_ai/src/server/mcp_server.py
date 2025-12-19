@@ -117,6 +117,26 @@ def _resolve_repo_path(repo_path: str) -> str:
     
     return repo_path
 
+async def _run_startup_cleanup():
+    """Run garbage collection for stale worktrees on startup."""
+    try:
+        from services.temporal.worktree_gc import WorktreeGarbageCollector
+        
+        print("[Historepo.AI] Running startup cleanup for stale worktrees...", file=sys.stderr)
+        
+        gc = WorktreeGarbageCollector()
+        stats = await gc.collect_garbage(max_age_hours=2)
+        
+        if stats.removed > 0:
+            print(f"[Historepo.AI] Cleaned up {stats.removed} stale worktrees "
+                  f"(freed {stats.bytes_freed / 1024 / 1024:.2f}MB)", file=sys.stderr)
+        else:
+            print("[Historepo.AI] No stale worktrees found", file=sys.stderr)
+            
+    except ImportError:
+        print("[Historepo.AI] Worktree GC not available, skipping cleanup", file=sys.stderr)
+    except Exception as e:
+        print(f"[Historepo.AI] Startup cleanup error (non-fatal): {e}", file=sys.stderr)
 
 def get_services(repo_path: str = None):
     """Get or create service instances for a repository."""
@@ -210,6 +230,7 @@ def get_services(repo_path: str = None):
             
             scip_store = SCIPStore()
             temporal_service = create_temporal_service(
+                repo_path=actual_repo_path,
                 git_service=git_service,
                 scip_service=services_dict.get("scip"),
                 llm_service=llm_service,
@@ -856,6 +877,8 @@ async def call_tool(name: str, arguments: dict):
 
 async def main():
     """Run the MCP server with stdio transport."""
+    await _run_startup_cleanup()
+
     async with stdio_server() as (read_stream, write_stream):
         await server.run(
             read_stream, 

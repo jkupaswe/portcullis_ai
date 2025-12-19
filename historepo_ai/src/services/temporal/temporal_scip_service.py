@@ -203,69 +203,6 @@ class TemporalSCIPService:
         
         print(f"[TemporalSCIP] Initialized with worktrees={use_worktrees}, incremental=True", file=sys.stderr)
     
-    # async def _index_all_commits_parallel(
-    #     self,
-    #     commits: List[str],
-    #     languages: Optional[List[str]],
-    #     errors: List[str]
-    # ) -> Dict[str, IndexedCommit]:
-    #     """
-    #     Index all commits in parallel using git worktrees with INCREMENTAL indexing.
-        
-    #     For each commit, we:
-    #     1. Check if we have a cached full index
-    #     2. If not, find the nearest ancestor with a cached index
-    #     3. Get only the changed files between ancestor and current commit
-    #     4. Index only those files
-    #     5. Merge with ancestor's index to create full index
-    #     """
-    #     print(f"[TemporalSCIP] Starting INCREMENTAL parallel indexing of {len(commits)} commits", file=sys.stderr)
-    #     print(f"[TemporalSCIP] Using worktrees: {self._use_worktrees}", file=sys.stderr)
-        
-    #     # Check cache first
-    #     cached: Dict[str, IndexedCommit] = {}
-    #     uncached: List[str] = []
-        
-    #     for commit_hash in commits:
-    #         cached_index = await self.store.get_index(self.repo_id, commit_hash)
-    #         if cached_index:
-    #             print(f"[TemporalSCIP] ✓ Cache hit: {commit_hash[:8]}", file=sys.stderr)
-    #             indexed = self._create_indexed_commit_from_cache(commit_hash, cached_index)
-    #             cached[commit_hash] = indexed
-    #         else:
-    #             print(f"[TemporalSCIP] ✗ Cache miss: {commit_hash[:8]}", file=sys.stderr)
-    #             uncached.append(commit_hash)
-        
-    #     print(f"[TemporalSCIP] Cached: {len(cached)}, To index: {len(uncached)}", file=sys.stderr)
-        
-    #     if not uncached:
-    #         return cached
-        
-    #     # NEW: Build incremental indexing plan
-    #     indexing_plan = await self._build_incremental_indexing_plan(uncached, cached, languages)
-        
-    #     # Index uncached commits using worktrees with incremental support
-    #     if self._use_worktrees:
-    #         indexed_data, index_errors = await self._index_with_worktrees_incremental(
-    #             indexing_plan, languages
-    #         )
-    #     else:
-    #         indexed_data, index_errors = await self._index_sequential_fallback(
-    #             uncached, languages
-    #         )
-        
-    #     errors.extend(index_errors)
-        
-    #     # Convert indexed data to IndexedCommit objects and cache
-    #     for commit_hash, index_data in indexed_data.items():
-    #         indexed = self._create_indexed_commit(commit_hash, index_data)
-    #         cached[commit_hash] = indexed
-    #         # Cache the full merged index
-    #         await self._cache_index(commit_hash, index_data)
-        
-    #     print(f"[TemporalSCIP] Total indexed: {len(cached)}", file=sys.stderr)
-    #     return cached
-    
     async def _build_incremental_indexing_plan(
         self,
         uncached_commits: List[str],
@@ -410,7 +347,6 @@ class TemporalSCIPService:
             commits = [p["commit_hash"] for p in indexing_plan]
             return await self._index_sequential_fallback(commits, languages)
     
-    
     def _get_name_resolver(self, index: Optional[Dict[str, Any]] = None) -> Optional[SymbolNameResolver]:
         """Get or create unified symbol name resolver."""
         if not HAS_SYMBOL_NAME_RESOLVER:
@@ -485,7 +421,8 @@ class TemporalSCIPService:
         self,
         max_commits: int = None,
         languages: Optional[List[str]] = None,
-        incremental: bool = True
+        incremental: bool = True,
+        cleanup_worktrees: bool = True
     ) -> TemporalAnalysisResult:
         """
         Perform FULL temporal analysis with PARALLEL SCIP indexing.
@@ -511,178 +448,231 @@ class TemporalSCIPService:
         
         print(f"[TemporalSCIP] Starting FULL PARALLEL analysis (max_commits={max_commits}, workers={self.MAX_PARALLEL_INDEXERS})", file=sys.stderr)
         
-        # Phase 1: Get commit history
-        print("[TemporalSCIP] Phase 1: Building commit history...", file=sys.stderr)
-        commits = self._get_commits_to_analyze(max_commits, incremental)
-        
-        if not commits:
-            return TemporalAnalysisResult(
-                success=True,
-                commits_analyzed=0,
-                commits_indexed=0,
-                symbols_tracked=0,
-                dependencies_found=0,
-                breaking_changes=0,
-                insights_generated=0,
-                analysis_time_seconds=time.time() - start_time,
-                errors=[]
-            )
-        
-        self._commit_order = commits
-        print(f"[TemporalSCIP] Found {len(commits)} commits to analyze", file=sys.stderr)
-        
-        # Phase 2: Index ALL commits in parallel
-        print("[TemporalSCIP] Phase 2: Full parallel SCIP indexing...", file=sys.stderr)
-        index_start = time.time()
-        indexed_commits = await self._index_all_commits_parallel(commits, languages, errors)
-        index_duration = time.time() - index_start
-        print(f"[TemporalSCIP] Indexed {len(indexed_commits)} commits in {index_duration:.1f}s", file=sys.stderr)
-        
-        # Phase 3: Extract complete symbol snapshots at each commit
-        print("[TemporalSCIP] Phase 3: Extracting symbol snapshots...", file=sys.stderr)
-        snapshot_start = time.time()
-        await self._extract_all_symbol_snapshots(indexed_commits)
-        snapshot_duration = time.time() - snapshot_start
-        print(f"[TemporalSCIP] Extracted symbols from {len(indexed_commits)} commits in {snapshot_duration:.1f}s", file=sys.stderr)
-        
-        # Phase 4: Compute semantic deltas between consecutive commits
-        print("[TemporalSCIP] Phase 4: Computing semantic deltas...", file=sys.stderr)
-        delta_start = time.time()
-        deltas = await self._compute_all_semantic_deltas(commits, indexed_commits)
-        delta_duration = time.time() - delta_start
-        print(f"[TemporalSCIP] Computed {len(deltas)} semantic deltas in {delta_duration:.1f}s", file=sys.stderr)
-        
-        # Phase 5: Build comprehensive symbol timelines
-        print("[TemporalSCIP] Phase 5: Building complete symbol timelines...", file=sys.stderr)
-        timeline_start = time.time()
-        timelines = await self._build_complete_timelines(commits, indexed_commits, deltas)
-        timeline_duration = time.time() - timeline_start
-        print(f"[TemporalSCIP] Built {len(timelines)} symbol timelines in {timeline_duration:.1f}s", file=sys.stderr)
-        
-        # Phase 6: Track complete dependency evolution
-        print("[TemporalSCIP] Phase 6: Tracking dependency evolution...", file=sys.stderr)
-        dep_start = time.time()
-        dep_graph, dep_evolution = await self._track_dependency_evolution(commits, indexed_commits)
-        # Handle both IncrementalDependencyGraph and RustworkxDependencyGraph
-        if hasattr(dep_graph, '_graph'):
-            # It's an IncrementalDependencyGraph - get the underlying graph
-            self._nx_dependency_graph = dep_graph._graph
-        else:
-            # It's already a RustworkxDependencyGraph
-            self._nx_dependency_graph = dep_graph
-        print(f"[TemporalSCIP] Stored graph: {self._nx_dependency_graph.total_nodes} nodes, "
-              f"{self._nx_dependency_graph.total_edges} edges", file=sys.stderr)
-        dep_duration = time.time() - dep_start
-        # Use total_edges property for NetworkXDependencyGraph
-        edge_count = dep_graph.total_edges if hasattr(dep_graph, 'total_edges') else len(dep_graph.edges)
-        print(f"[TemporalSCIP] Tracked {edge_count} dependencies across {len(dep_evolution)} transitions in {dep_duration:.1f}s", file=sys.stderr)
-        
-        # Phase 7: Detect ALL breaking changes with full context
-        print("[TemporalSCIP] Phase 7: Detecting breaking changes...", file=sys.stderr)
-        break_start = time.time()
-        breaking_alerts = await self._detect_all_breaking_changes(timelines, deltas, dep_graph)
-        break_duration = time.time() - break_start
-        print(f"[TemporalSCIP] Found {len(breaking_alerts)} breaking changes in {break_duration:.1f}s", file=sys.stderr)
-        
-        # Phase 8: Generate deep insights (if LLM available)
-        insights_count = 0
-        if self.insight_accumulator:
-            print("[TemporalSCIP] Phase 8: Generating deep insights...", file=sys.stderr)
-            insight_start = time.time()
-            insights_count = await self._generate_deep_insights(
-                timelines, dep_graph, dep_evolution, breaking_alerts, indexed_commits
-            )
-            insight_duration = time.time() - insight_start
-            print(f"[TemporalSCIP] Generated {insights_count} insights in {insight_duration:.1f}s", file=sys.stderr)
-        
-        # Build complete temporal context
-        await self._build_complete_temporal_context(
-            timelines, dep_graph, dep_evolution, breaking_alerts, commits, indexed_commits
-        )
-        
-        # Calculate statistics
-        stats = self._calculate_analysis_stats(deltas)
-        
-        # Save state
-        self._last_analysis_commit = commits[-1] if commits else None
-        await self._save_analysis_state()
-        
-        # -------------------------------------------------------------------------
-        # FIX: Ensure in-memory state is set so get_temporal_context works immediately
-        # NOTE: Do NOT overwrite self._nx_dependency_graph here - it was already
-        # correctly set above (lines 567-572). The dep_graph variable may be an
-        # IncrementalDependencyGraph wrapper, but self._nx_dependency_graph already
-        # has the correctly extracted RustworkxDependencyGraph.
-        # -------------------------------------------------------------------------
         try:
-            # Log the graph state for debugging
-            print(f"[TemporalSCIP] Graph state before context setup: "
-                  f"{self._nx_dependency_graph.total_nodes if self._nx_dependency_graph else 0} nodes, "
-                  f"{self._nx_dependency_graph.total_edges if self._nx_dependency_graph else 0} edges", 
-                  file=sys.stderr)
+        
+            # Phase 1: Get commit history
+            print("[TemporalSCIP] Phase 1: Building commit history...", file=sys.stderr)
+            commits = self._get_commits_to_analyze(max_commits, incremental)
             
-            # Get insights from accumulator if available
-            accumulated_insights = []
-            if self.insight_accumulator:
-                accumulated_insights = self.insight_accumulator.get_insights()
-            
-            # If _current_context wasn't set by _build_complete_temporal_context,
-            # set a minimal dict that get_temporal_context can use
-            if not self._current_context:
-                # Calculate repository age
-                repo_age_days = 0
-                if commits:
-                    try:
-                        first_commit = self.git_service.repo.commit(commits[0])
-                        last_commit = self.git_service.repo.commit(commits[-1])
-                        repo_age_days = (last_commit.committed_datetime - first_commit.committed_datetime).days
-                    except Exception:
-                        pass
-                
-                self._current_context = TemporalContext(
-                    current_commit=commits[-1] if commits else "",
-                    repository_age_days=repo_age_days,
-                    total_commits_analyzed=len(commits) if commits else 0,
-                    symbol_timelines=timelines if timelines else {},
-                    current_dependency_graph=dep_graph.to_dependency_graph() if dep_graph and hasattr(dep_graph, 'to_dependency_graph') else None,
-                    dependency_evolution=dep_evolution if dep_evolution else [],
-                    recent_breaking_changes=breaking_alerts if breaking_alerts else [],
-                    high_risk_symbols=[],
-                    architectural_insights=accumulated_insights,
-                    pattern_insights=[],
-                    predicted_impacts={}
+            if not commits:
+                return TemporalAnalysisResult(
+                    success=True,
+                    commits_analyzed=0,
+                    commits_indexed=0,
+                    symbols_tracked=0,
+                    dependencies_found=0,
+                    breaking_changes=0,
+                    insights_generated=0,
+                    analysis_time_seconds=time.time() - start_time,
+                    errors=[]
                 )
             
-            print(f"[TemporalSCIP] Context set: graph={self._nx_dependency_graph is not None}, "
-                  f"context={self._current_context is not None}", file=sys.stderr)
+            self._commit_order = commits
+            print(f"[TemporalSCIP] Found {len(commits)} commits to analyze", file=sys.stderr)
+            
+            # Phase 2: Index ALL commits in parallel
+            print("[TemporalSCIP] Phase 2: Full parallel SCIP indexing...", file=sys.stderr)
+            index_start = time.time()
+            indexed_commits = await self._index_all_commits_parallel(commits, languages, errors)
+            index_duration = time.time() - index_start
+            print(f"[TemporalSCIP] Indexed {len(indexed_commits)} commits in {index_duration:.1f}s", file=sys.stderr)
+            
+            # Phase 3: Extract complete symbol snapshots at each commit
+            print("[TemporalSCIP] Phase 3: Extracting symbol snapshots...", file=sys.stderr)
+            snapshot_start = time.time()
+            await self._extract_all_symbol_snapshots(indexed_commits)
+            snapshot_duration = time.time() - snapshot_start
+            print(f"[TemporalSCIP] Extracted symbols from {len(indexed_commits)} commits in {snapshot_duration:.1f}s", file=sys.stderr)
+            
+            # Phase 4: Compute semantic deltas between consecutive commits
+            print("[TemporalSCIP] Phase 4: Computing semantic deltas...", file=sys.stderr)
+            delta_start = time.time()
+            deltas = await self._compute_all_semantic_deltas(commits, indexed_commits)
+            delta_duration = time.time() - delta_start
+            print(f"[TemporalSCIP] Computed {len(deltas)} semantic deltas in {delta_duration:.1f}s", file=sys.stderr)
+            
+            # Phase 5: Build comprehensive symbol timelines
+            print("[TemporalSCIP] Phase 5: Building complete symbol timelines...", file=sys.stderr)
+            timeline_start = time.time()
+            timelines = await self._build_complete_timelines(commits, indexed_commits, deltas)
+            timeline_duration = time.time() - timeline_start
+            print(f"[TemporalSCIP] Built {len(timelines)} symbol timelines in {timeline_duration:.1f}s", file=sys.stderr)
+            
+            # Phase 6: Track complete dependency evolution
+            print("[TemporalSCIP] Phase 6: Tracking dependency evolution...", file=sys.stderr)
+            dep_start = time.time()
+            dep_graph, dep_evolution = await self._track_dependency_evolution(commits, indexed_commits)
+            # Handle both IncrementalDependencyGraph and RustworkxDependencyGraph
+            if hasattr(dep_graph, '_graph'):
+                # It's an IncrementalDependencyGraph - get the underlying graph
+                self._nx_dependency_graph = dep_graph._graph
+            else:
+                # It's already a RustworkxDependencyGraph
+                self._nx_dependency_graph = dep_graph
+            print(f"[TemporalSCIP] Stored graph: {self._nx_dependency_graph.total_nodes} nodes, "
+                f"{self._nx_dependency_graph.total_edges} edges", file=sys.stderr)
+            dep_duration = time.time() - dep_start
+            # Use total_edges property for NetworkXDependencyGraph
+            edge_count = dep_graph.total_edges if hasattr(dep_graph, 'total_edges') else len(dep_graph.edges)
+            print(f"[TemporalSCIP] Tracked {edge_count} dependencies across {len(dep_evolution)} transitions in {dep_duration:.1f}s", file=sys.stderr)
+            
+            # Phase 7: Detect ALL breaking changes with full context
+            print("[TemporalSCIP] Phase 7: Detecting breaking changes...", file=sys.stderr)
+            break_start = time.time()
+            breaking_alerts = await self._detect_all_breaking_changes(timelines, deltas, dep_graph)
+            break_duration = time.time() - break_start
+            print(f"[TemporalSCIP] Found {len(breaking_alerts)} breaking changes in {break_duration:.1f}s", file=sys.stderr)
+            
+            # Phase 8: Generate deep insights (if LLM available)
+            insights_count = 0
+            if self.insight_accumulator:
+                print("[TemporalSCIP] Phase 8: Generating deep insights...", file=sys.stderr)
+                insight_start = time.time()
+                insights_count = await self._generate_deep_insights(
+                    timelines, dep_graph, dep_evolution, breaking_alerts, indexed_commits
+                )
+                insight_duration = time.time() - insight_start
+                print(f"[TemporalSCIP] Generated {insights_count} insights in {insight_duration:.1f}s", file=sys.stderr)
+            
+            # Build complete temporal context
+            await self._build_complete_temporal_context(
+                timelines, dep_graph, dep_evolution, breaking_alerts, commits, indexed_commits
+            )
+            
+            # Calculate statistics
+            stats = self._calculate_analysis_stats(deltas)
+            
+            # Save state
+            self._last_analysis_commit = commits[-1] if commits else None
+            await self._save_analysis_state()
+        
+            # -------------------------------------------------------------------------
+            # FIX: Ensure in-memory state is set so get_temporal_context works immediately
+            # NOTE: Do NOT overwrite self._nx_dependency_graph here - it was already
+            # correctly set above (lines 567-572). The dep_graph variable may be an
+            # IncrementalDependencyGraph wrapper, but self._nx_dependency_graph already
+            # has the correctly extracted RustworkxDependencyGraph.
+            # -------------------------------------------------------------------------
+            try:
+                # Log the graph state for debugging
+                print(f"[TemporalSCIP] Graph state before context setup: "
+                    f"{self._nx_dependency_graph.total_nodes if self._nx_dependency_graph else 0} nodes, "
+                    f"{self._nx_dependency_graph.total_edges if self._nx_dependency_graph else 0} edges", 
+                    file=sys.stderr)
+                
+                # Get insights from accumulator if available
+                accumulated_insights = []
+                if self.insight_accumulator:
+                    accumulated_insights = self.insight_accumulator.get_insights()
+                
+                # If _current_context wasn't set by _build_complete_temporal_context,
+                # set a minimal dict that get_temporal_context can use
+                if not self._current_context:
+                    # Calculate repository age
+                    repo_age_days = 0
+                    if commits:
+                        try:
+                            first_commit = self.git_service.repo.commit(commits[0])
+                            last_commit = self.git_service.repo.commit(commits[-1])
+                            repo_age_days = (last_commit.committed_datetime - first_commit.committed_datetime).days
+                        except Exception:
+                            pass
+                    
+                    self._current_context = TemporalContext(
+                        current_commit=commits[-1] if commits else "",
+                        repository_age_days=repo_age_days,
+                        total_commits_analyzed=len(commits) if commits else 0,
+                        symbol_timelines=timelines if timelines else {},
+                        current_dependency_graph=dep_graph.to_dependency_graph() if dep_graph and hasattr(dep_graph, 'to_dependency_graph') else None,
+                        dependency_evolution=dep_evolution if dep_evolution else [],
+                        recent_breaking_changes=breaking_alerts if breaking_alerts else [],
+                        high_risk_symbols=[],
+                        architectural_insights=accumulated_insights,
+                        pattern_insights=[],
+                        predicted_impacts={}
+                    )
+                
+                print(f"[TemporalSCIP] Context set: graph={self._nx_dependency_graph is not None}, "
+                    f"context={self._current_context is not None}", file=sys.stderr)
+            except Exception as e:
+                # Don't fail the analysis if context setup fails
+                print(f"[TemporalSCIP] Warning: Failed to set context: {e}", file=sys.stderr)
+            # -------------------------------------------------------------------------
+            
+            elapsed = time.time() - start_time
+            print(f"[TemporalSCIP] ✅ FULL analysis complete in {elapsed:.1f}s", file=sys.stderr)
+            print(f"[TemporalSCIP]    - Indexing: {index_duration:.1f}s ({len(indexed_commits)} commits)", file=sys.stderr)
+            print(f"[TemporalSCIP]    - Snapshots: {snapshot_duration:.1f}s", file=sys.stderr)
+            print(f"[TemporalSCIP]    - Deltas: {delta_duration:.1f}s ({len(deltas)} transitions)", file=sys.stderr)
+            print(f"[TemporalSCIP]    - Timelines: {timeline_duration:.1f}s ({len(timelines)} symbols)", file=sys.stderr)
+            print(f"[TemporalSCIP]    - Dependencies: {dep_duration:.1f}s ({edge_count} edges)", file=sys.stderr)
+            
+            return TemporalAnalysisResult(
+                success=len(errors) < len(commits) // 2,
+                commits_analyzed=len(commits),
+                commits_indexed=len(indexed_commits),
+                symbols_tracked=len(timelines),
+                dependencies_found=edge_count,
+                breaking_changes=len(breaking_alerts),
+                insights_generated=insights_count,
+                analysis_time_seconds=elapsed,
+                errors=errors,
+                symbols_created=stats['created'],
+                symbols_deleted=stats['deleted'],
+                symbols_modified=stats['modified'],
+                dependency_changes=stats['dep_changes']
+            )
+            
+        finally:
+            # NEW: Phase 9 - Cleanup worktrees
+            if cleanup_worktrees:
+                cleanup_stats = await self._cleanup_worktrees()
+                if cleanup_stats.get("total_removed", 0) > 0:
+                    print(f"[TemporalSCIP] Cleanup: removed {cleanup_stats['total_removed']} worktrees", 
+                          file=sys.stderr)
+                    
+                    
+    async def _cleanup_worktrees(self) -> Dict[str, Any]:
+        """
+        Clean up all worktrees created during analysis.
+        
+        Returns:
+            Stats about what was cleaned up
+        """
+        stats = {
+            "total_removed": 0,
+            "total_failed": 0,
+            "bytes_freed": 0,
+            "errors": []
+        }
+        
+        # Clean up via indexer if available
+        if hasattr(self, '_worktree_indexer') and self._worktree_indexer:
+            try:
+                indexer_stats = await self._worktree_indexer.cleanup()
+                stats["total_removed"] += indexer_stats.get("total_removed", 0)
+                stats["total_failed"] += indexer_stats.get("total_failed", 0)
+                stats["errors"].extend(indexer_stats.get("errors", []))
+            except Exception as e:
+                stats["errors"].append(f"Indexer cleanup failed: {e}")
+                
+        if self._executor:
+            self._executor.shutdown(wait=False)
+        
+        # Also run global GC for any orphans
+        try:
+            from .worktree_gc import WorktreeGarbageCollector
+            gc = WorktreeGarbageCollector()
+            gc_stats = await gc.collect_for_repo(self.repo_path)
+            stats["total_removed"] += gc_stats.removed
+            stats["total_failed"] += gc_stats.failed
+            stats["bytes_freed"] = gc_stats.bytes_freed
+            stats["errors"].extend(gc_stats.errors)
         except Exception as e:
-            # Don't fail the analysis if context setup fails
-            print(f"[TemporalSCIP] Warning: Failed to set context: {e}", file=sys.stderr)
-        # -------------------------------------------------------------------------
+            stats["errors"].append(f"GC cleanup failed: {e}")
         
-        elapsed = time.time() - start_time
-        print(f"[TemporalSCIP] ✅ FULL analysis complete in {elapsed:.1f}s", file=sys.stderr)
-        print(f"[TemporalSCIP]    - Indexing: {index_duration:.1f}s ({len(indexed_commits)} commits)", file=sys.stderr)
-        print(f"[TemporalSCIP]    - Snapshots: {snapshot_duration:.1f}s", file=sys.stderr)
-        print(f"[TemporalSCIP]    - Deltas: {delta_duration:.1f}s ({len(deltas)} transitions)", file=sys.stderr)
-        print(f"[TemporalSCIP]    - Timelines: {timeline_duration:.1f}s ({len(timelines)} symbols)", file=sys.stderr)
-        print(f"[TemporalSCIP]    - Dependencies: {dep_duration:.1f}s ({edge_count} edges)", file=sys.stderr)
-        
-        return TemporalAnalysisResult(
-            success=len(errors) < len(commits) // 2,
-            commits_analyzed=len(commits),
-            commits_indexed=len(indexed_commits),
-            symbols_tracked=len(timelines),
-            dependencies_found=edge_count,
-            breaking_changes=len(breaking_alerts),
-            insights_generated=insights_count,
-            analysis_time_seconds=elapsed,
-            errors=errors,
-            symbols_created=stats['created'],
-            symbols_deleted=stats['deleted'],
-            symbols_modified=stats['modified'],
-            dependency_changes=stats['dep_changes']
-        )
+        print(f"[TemporalSCIP] Cleanup complete", file=sys.stderr)
+        return stats
     
     # ============== Full Parallel Indexing ==============
     
@@ -958,15 +948,8 @@ class TemporalSCIPService:
         """Clean up resources including worktrees."""
         print(f"[TemporalSCIP] Cleaning up resources...", file=sys.stderr)
         
-        if self._worktree_indexer:
-            await self._worktree_indexer.cleanup()
-            self._worktree_indexer = None
-        
-        if self._executor:
-            self._executor.shutdown(wait=False)
-        
-        print(f"[TemporalSCIP] Cleanup complete", file=sys.stderr)
-    
+        return await self._cleanup_worktrees()
+
     async def __aenter__(self):
         """Async context manager entry."""
         return self

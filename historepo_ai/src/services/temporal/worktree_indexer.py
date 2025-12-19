@@ -882,19 +882,47 @@ class WorktreeIndexer:
         
         return doc_dict
     
-    async def cleanup(self):
-        """Clean up all worktrees and resources."""
-        print(f"[WorktreeIndexer] Cleaning up...", file=sys.stderr)
-        await self._worktree_manager.cleanup()
-        self._index_cache.clear()
-        print(f"[WorktreeIndexer] Cleanup complete", file=sys.stderr)
+    async def cleanup(self) -> Dict[str, Any]:
+        """
+        Clean up all worktrees and return stats.
+        
+        Returns:
+            Dict with cleanup statistics
+        """
+        print(f"[WorktreeIndexer] Starting cleanup...", file=sys.stderr)
+        
+        stats = {
+            "worktree_stats": {},
+            "total_removed": 0,
+            "total_failed": 0,
+            "errors": []
+        }
+        
+        if self.worktree_manager:
+            try:
+                wt_stats = await self.worktree_manager.force_cleanup_all()
+                stats["worktree_stats"] = wt_stats
+                stats["total_removed"] = wt_stats.get("removed", 0)
+                stats["total_failed"] = wt_stats.get("failed", 0)
+                stats["errors"].extend(wt_stats.get("errors", []))
+            except Exception as e:
+                stats["errors"].append(f"Worktree cleanup error: {e}")
+                print(f"[WorktreeIndexer] Cleanup error: {e}", file=sys.stderr)
+        
+        print(f"[WorktreeIndexer] ✓ Cleanup complete: removed={stats['total_removed']}", file=sys.stderr)
+        return stats
     
     async def __aenter__(self):
         """Async context manager entry."""
         return self
     
     async def __aexit__(self, exc_type, exc_val, exc_tb):
-        """Async context manager exit - cleanup."""
+        """
+        Async context manager exit - always cleanup, even on exception.
+        
+        Returns:
+            False to not suppress exceptions
+        """
         await self.cleanup()
         return False
     

@@ -7,11 +7,12 @@ without checkout conflicts in the main repository.
 import os
 import sys
 import asyncio
+import subprocess
 import tempfile
 import shutil
-import subprocess
+import hashlib
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Any
 from dataclasses import dataclass, field
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -26,7 +27,8 @@ class Worktree:
     in_use: bool = False
     
     def __post_init__(self):
-        self.path = os.path.abspath(self.path)
+        if isinstance(self.created_at, str):
+            self.created_at = datetime.fromisoformat(self.created_at)
 
 
 class WorktreeError(Exception):
@@ -61,12 +63,18 @@ class WorktreeManager:
         self.repo_path = os.path.abspath(repo_path)
         self.max_worktrees = max_worktrees
         
-        # Create base directory for worktrees
+        # Create base directory for worktrees with repo-specific hash
         if base_dir:
-            self.base_dir = os.path.abspath(base_dir)
-            os.makedirs(self.base_dir, exist_ok=True)
+            self.base_dir = base_dir
         else:
-            self.base_dir = tempfile.mkdtemp(prefix="historepo_worktrees_")
+            # Use repo path hash to create unique temp directory
+            repo_hash = hashlib.sha256(self.repo_path.encode()).hexdigest()[:12]
+            self.base_dir = os.path.join(
+                tempfile.gettempdir(),
+                f"historepo_worktrees_{repo_hash}"
+            )
+        
+        os.makedirs(self.base_dir, exist_ok=True)
         
         # Track active worktrees
         self._worktrees: Dict[str, Worktree] = {}  # path -> Worktree
@@ -110,11 +118,10 @@ class WorktreeManager:
         async with self._lock:
             # Check if we already have a worktree for this commit
             if commit_hash in self._commit_worktrees:
-                existing_path = self._commit_worktrees[commit_hash]
-                worktree = self._worktrees[existing_path]
-                if not worktree.in_use:
+                path = self._commit_worktrees[commit_hash]
+                if path in self._worktrees:
+                    worktree = self._worktrees[path]
                     worktree.in_use = True
-                    print(f"[WorktreeManager] Reusing worktree for {commit_hash[:8]}", file=sys.stderr)
                     return worktree
         
         # Create unique directory name
@@ -128,14 +135,13 @@ class WorktreeManager:
         # Create the worktree
         result = await self._run_git(
             "worktree", "add",
-            "--detach",  # Detached HEAD, no branch
+            "--detach",  # Don't create a branch
             worktree_path,
             commit_hash
         )
         
         if result.returncode != 0:
-            error_msg = result.stderr.decode().strip()
-            print(f"[WorktreeManager] ✗ Failed to create worktree: {error_msg}", file=sys.stderr)
+            error_msg = result.stderr.decode() if result.stderr else "Unknown error"
             raise WorktreeError(f"Failed to create worktree: {error_msg}")
         
         worktree = Worktree(
@@ -176,22 +182,22 @@ class WorktreeManager:
         result = await self._run_git(*args)
         
         if result.returncode != 0:
-            # Try force remove if normal remove failed
-            if not force:
-                return await self.remove_worktree(worktree, force=True)
-            
-            error_msg = result.stderr.decode().strip()
-            print(f"[WorktreeManager] ⚠ Failed to remove worktree: {error_msg}", file=sys.stderr)
-            
-            # Manual cleanup as fallback
-            if os.path.exists(path):
-                shutil.rmtree(path, ignore_errors=True)
+            # Fallback: try to remove directory directly
+            print(f"[WorktreeManager] git worktree remove failed, trying rmtree", file=sys.stderr)
+            try:
+                if os.path.exists(path):
+                    shutil.rmtree(path, ignore_errors=True)
+            except Exception as e:
+                print(f"[WorktreeManager] rmtree failed: {e}", file=sys.stderr)
+                return False
         
         # Update tracking
         async with self._lock:
-            self._worktrees.pop(path, None)
-            if self._commit_worktrees.get(commit_hash) == path:
-                self._commit_worktrees.pop(commit_hash, None)
+            if path in self._worktrees:
+                del self._worktrees[path]
+            if commit_hash in self._commit_worktrees:
+                if self._commit_worktrees[commit_hash] == path:
+                    del self._commit_worktrees[commit_hash]
         
         print(f"[WorktreeManager] ✓ Removed worktree for {commit_hash[:8]}", file=sys.stderr)
         return True
@@ -201,31 +207,45 @@ class WorktreeManager:
         async with self._lock:
             if worktree.path in self._worktrees:
                 self._worktrees[worktree.path].in_use = False
-                print(f"[WorktreeManager] Released worktree for {worktree.commit_hash[:8]}", file=sys.stderr)
     
     @asynccontextmanager
     async def checkout(self, commit_hash: str):
         """
-        Context manager for temporary worktree checkout.
+        Context manager for checking out a commit in a worktree.
         
         Usage:
-            async with manager.checkout("abc123") as worktree_path:
-                # worktree_path is checked out to commit abc123
-                await run_indexer(worktree_path)
+            async with manager.checkout("abc123") as path:
+                # Work with files in path
+                pass
+            # Worktree is automatically released (not removed)
         """
-        # Acquire semaphore to limit concurrent worktrees
-        async with self._semaphore:
-            worktree = None
-            try:
-                worktree = await self.create_worktree(commit_hash)
-                yield worktree.path
-            finally:
-                if worktree:
-                    await self.release_worktree(worktree)
+        await self._semaphore.acquire()
+        worktree = None
+        try:
+            worktree = await self.create_worktree(commit_hash)
+            yield worktree.path
+        finally:
+            if worktree:
+                await self.release_worktree(worktree)
+            self._semaphore.release()
     
-    async def cleanup(self):
-        """Remove all worktrees and clean up."""
+    async def cleanup(self, verify: bool = True) -> Dict[str, Any]:
+        """
+        Remove all worktrees and clean up.
+        
+        Args:
+            verify: Verify directories are actually removed
+            
+        Returns:
+            Stats about what was cleaned up
+        """
         print(f"[WorktreeManager] Cleaning up all worktrees...", file=sys.stderr)
+        
+        stats = {
+            "removed": 0,
+            "failed": 0,
+            "errors": []
+        }
         
         # Get list of worktrees to remove
         async with self._lock:
@@ -234,27 +254,118 @@ class WorktreeManager:
         # Remove each worktree
         for worktree in worktrees:
             try:
-                await self.remove_worktree(worktree, force=True)
+                success = await self.remove_worktree(worktree, force=True)
+                if success:
+                    stats["removed"] += 1
+                else:
+                    stats["failed"] += 1
+                    stats["errors"].append(f"Failed to remove: {worktree.path}")
             except Exception as e:
-                print(f"[WorktreeManager] ⚠ Error removing worktree: {e}", file=sys.stderr)
+                stats["failed"] += 1
+                stats["errors"].append(f"Error removing {worktree.path}: {e}")
         
-        # Prune any orphaned worktrees
+        # Prune any orphaned worktrees in git
         await self._run_git("worktree", "prune")
         
-        # Remove base directory if it's a temp directory
+        # Remove base directory if it's a temp directory and empty or we should force it
         if self.base_dir.startswith(tempfile.gettempdir()):
             try:
-                shutil.rmtree(self.base_dir, ignore_errors=True)
-                print(f"[WorktreeManager] Removed temp directory: {self.base_dir}", file=sys.stderr)
+                if os.path.exists(self.base_dir):
+                    shutil.rmtree(self.base_dir, ignore_errors=True)
+                    print(f"[WorktreeManager] Removed base directory: {self.base_dir}", file=sys.stderr)
             except Exception as e:
-                print(f"[WorktreeManager] ⚠ Could not remove temp dir: {e}", file=sys.stderr)
+                stats["errors"].append(f"Failed to remove base dir: {e}")
         
-        print(f"[WorktreeManager] ✓ Cleanup complete", file=sys.stderr)
+        # Verify cleanup if requested
+        if verify and os.path.exists(self.base_dir):
+            remaining = os.listdir(self.base_dir) if os.path.isdir(self.base_dir) else []
+            if remaining:
+                stats["errors"].append(f"Remaining items in base_dir: {remaining}")
+        
+        print(f"[WorktreeManager] ✓ Cleanup complete: removed={stats['removed']}, failed={stats['failed']}", 
+              file=sys.stderr)
+        
+        return stats
+    
+    async def force_cleanup_all(self) -> Dict[str, Any]:
+        """
+        Aggressively clean up ALL worktrees and temp directories.
+        
+        This is more aggressive than cleanup() - it:
+        1. Removes all tracked worktrees
+        2. Removes the entire base directory
+        3. Prunes git worktree references
+        4. Verifies everything is gone
+        
+        Returns:
+            Stats about what was cleaned up
+        """
+        print(f"[WorktreeManager] Force cleaning all worktrees...", file=sys.stderr)
+        
+        stats = {
+            "removed": 0,
+            "failed": 0,
+            "bytes_freed": 0,
+            "errors": []
+        }
+        
+        # Calculate size before removal
+        if os.path.exists(self.base_dir):
+            for root, dirs, files in os.walk(self.base_dir):
+                for f in files:
+                    try:
+                        stats["bytes_freed"] += os.path.getsize(os.path.join(root, f))
+                    except OSError:
+                        pass
+        
+        # First: try git worktree remove for each tracked worktree
+        async with self._lock:
+            worktrees = list(self._worktrees.values())
+        
+        for worktree in worktrees:
+            try:
+                await self._run_git("worktree", "remove", "--force", worktree.path)
+                stats["removed"] += 1
+            except Exception:
+                pass  # We'll clean up manually below
+        
+        # Second: prune git worktree references
+        await self._run_git("worktree", "prune")
+        
+        # Third: force remove the entire base directory
+        if os.path.exists(self.base_dir):
+            try:
+                shutil.rmtree(self.base_dir, ignore_errors=False)
+            except Exception as e:
+                # Try more aggressive removal
+                try:
+                    if sys.platform != 'win32':
+                        subprocess.run(['rm', '-rf', self.base_dir], timeout=30)
+                    else:
+                        shutil.rmtree(self.base_dir, ignore_errors=True)
+                except Exception as e2:
+                    stats["errors"].append(f"Failed to remove base_dir: {e2}")
+                    stats["failed"] += 1
+        
+        # Clear tracking
+        async with self._lock:
+            self._worktrees.clear()
+            self._commit_worktrees.clear()
+        
+        # Verify
+        if os.path.exists(self.base_dir):
+            stats["errors"].append(f"Base directory still exists: {self.base_dir}")
+        
+        print(f"[WorktreeManager] ✓ Force cleanup complete: "
+              f"removed={stats['removed']}, freed={stats['bytes_freed'] / 1024 / 1024:.2f}MB", 
+              file=sys.stderr)
+        
+        return stats
     
     async def get_active_count(self) -> int:
         """Get number of currently active worktrees."""
         async with self._lock:
-            return sum(1 for wt in self._worktrees.values() if wt.in_use)
+            return sum(1 for w in self._worktrees.values() if w.in_use)
     
     async def list_worktrees(self) -> List[Worktree]:
         """List all managed worktrees."""
@@ -262,12 +373,10 @@ class WorktreeManager:
             return list(self._worktrees.values())
     
     def __del__(self):
-        """Destructor - attempt cleanup."""
-        # Note: This is a fallback. Prefer explicit cleanup() call.
-        try:
-            # Can't await in __del__, so use sync cleanup
-            if hasattr(self, 'base_dir') and os.path.exists(self.base_dir):
-                if self.base_dir.startswith(tempfile.gettempdir()):
-                    shutil.rmtree(self.base_dir, ignore_errors=True)
-        except Exception:
-            pass
+        """Destructor - attempt cleanup on garbage collection."""
+        # Note: This is best-effort, async cleanup may not work in __del__
+        if hasattr(self, 'base_dir') and os.path.exists(self.base_dir):
+            try:
+                shutil.rmtree(self.base_dir, ignore_errors=True)
+            except Exception:
+                pass

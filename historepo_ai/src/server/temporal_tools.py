@@ -282,7 +282,42 @@ Shows what the symbol looked like at a point in history.
                 },
                 "required": ["symbol_name", "commit_hash"]
             }
-        )
+        ),
+        
+        # ============== Garbage Collection Tools ==============
+        Tool(
+            name="cleanup_worktrees",
+            description="""Clean up stale worktree directories from previous analyses.
+
+Use this to manually clean up orphaned worktree directories that may be:
+- Left over from crashed analysis sessions
+- Older than the specified age threshold
+- Taking up disk space in temp directories
+
+This is automatically called after analyze_repository_temporal,
+but can be run manually if needed.
+            """,
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "max_age_hours": {
+                        "type": "integer",
+                        "default": 2,
+                        "description": "Remove worktrees older than this (0 = remove all)"
+                    },
+                    "dry_run": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "If true, just report what would be removed"
+                    },
+                    "repo_path": {
+                        "type": "string",
+                        "default": ".",
+                        "description": "Clean only worktrees for this repository"
+                    }
+                }
+            }
+        ),
     ]
 
 
@@ -773,6 +808,47 @@ async def handle_temporal_tool(
             output += f"\n## Dependents\n\n"
             for dep in snapshot.dependents[:10]:
                 output += f"- `{dep}`\n"
+        
+        return [TextContent(type="text", text=output)]
+    
+    # ============== Garbage Collection Tools ==============
+    if name == "cleanup_worktrees":
+        from services.temporal.worktree_gc import WorktreeGarbageCollector
+        
+        max_age_hours = arguments.get("max_age_hours", 2)
+        dry_run = arguments.get("dry_run", False)
+        repo_path = arguments.get("repo_path", ".")
+        
+        gc = WorktreeGarbageCollector()
+        
+        if repo_path and repo_path != ".":
+            stats = await gc.collect_for_repo(repo_path, dry_run=dry_run)
+        else:
+            stats = await gc.collect_garbage(max_age_hours=max_age_hours, dry_run=dry_run)
+        
+        output = "# 🧹 Worktree Cleanup Results\n\n"
+        
+        if dry_run:
+            output += "**Mode:** Dry run (no files removed)\n\n"
+        
+        output += f"| Metric | Value |\n"
+        output += f"|--------|-------|\n"
+        output += f"| Found | {stats.found} |\n"
+        output += f"| Removed | {stats.removed} |\n"
+        output += f"| Failed | {stats.failed} |\n"
+        output += f"| Space Freed | {stats.bytes_freed / 1024 / 1024:.2f} MB |\n"
+        
+        if stats.errors:
+            output += "\n## ⚠️ Errors\n\n"
+            for error in stats.errors[:5]:
+                output += f"- {error}\n"
+            if len(stats.errors) > 5:
+                output += f"- ... and {len(stats.errors) - 5} more\n"
+        
+        if stats.removed == 0 and stats.found == 0:
+            output += "\n✅ No stale worktrees found.\n"
+        elif stats.removed > 0:
+            output += f"\n✅ Successfully cleaned up {stats.removed} worktree(s).\n"
         
         return [TextContent(type="text", text=output)]
     
