@@ -574,16 +574,56 @@ class SymbolResolver:
         
         return last_part
     
-    def _determine_kind(self, scip_id: str) -> SymbolKind:
-        """Determine symbol kind from SCIP ID."""
-        if "()" in scip_id or "()." in scip_id:
-            if "#" in scip_id:
-                return SymbolKind.METHOD
-            return SymbolKind.FUNCTION
+    def _determine_kind(self, scip_id: str, sym: Optional[Dict] = None) -> SymbolKind:
+        """Determine symbol kind from SCIP ID and optional symbol info."""
+        # Check symbol info first
+        if sym and "kind" in sym:
+            kind_value = sym["kind"]
+            kind_map = {
+                "function": SymbolKind.FUNCTION,
+                "method": SymbolKind.METHOD,
+                "class": SymbolKind.CLASS,
+                "variable": SymbolKind.VARIABLE,
+                "constant": SymbolKind.CONSTANT,
+                "parameter": SymbolKind.PARAMETER,
+                "module": SymbolKind.MODULE,
+                "interface": SymbolKind.INTERFACE,
+                "property": SymbolKind.PROPERTY,
+            }
+            if isinstance(kind_value, str) and kind_value.lower() in kind_map:
+                return kind_map[kind_value.lower()]
+        
+        # Infer from symbol structure
+        if not scip_id:
+            return SymbolKind.UNKNOWN
+        
+        # Parameters: methodName().(paramName) - check BEFORE stripping parentheses
+        # Pattern: ends with .(name) where name doesn't contain ()
+        if re.search(r'\.\([^()]+\)$', scip_id):
+            return SymbolKind.PARAMETER
+        
+        # Local variables
+        if scip_id.startswith("local "):
+            return SymbolKind.VARIABLE
+        
+        # Methods: ClassName#methodName().
         if "#" in scip_id:
-            return SymbolKind.CLASS
+            if "()" in scip_id:
+                return SymbolKind.METHOD
+            return SymbolKind.PROPERTY
+        
+        # Functions: functionName().
+        if "()" in scip_id or "()." in scip_id:
+            return SymbolKind.FUNCTION
+        
+        # Modules: end with /
         if scip_id.endswith("/"):
             return SymbolKind.MODULE
+        
+        # Classes: `ClassName`#
+        if scip_id.endswith("#"):
+            return SymbolKind.CLASS
+        
         return SymbolKind.VARIABLE
     
     def _find_definition_line(self, doc: Dict[str, Any], scip_id: str) -> int:

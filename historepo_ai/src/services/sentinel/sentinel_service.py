@@ -11,8 +11,11 @@ AI-assisted code review. It provides temporal intelligence to detect:
 Uses local storage and in-memory caching (V1 - no SQLite).
 """
 import re
+import os
 import sys
 import hashlib
+import subprocess
+import traceback
 from datetime import datetime, timezone, timedelta
 from typing import Dict, List, Optional, Any, Tuple, Set
 from dataclasses import dataclass, field, asdict
@@ -392,6 +395,9 @@ class HistoricalSentinelService:
             reverts = await self.revert_detector.scan_history()
             print(f"[Sentinel] Found {len(reverts)} reverts in history", file=sys.stderr)
         
+        # Normalize file path
+        file_path = self._normalize_file_path(file_path)
+        
         # Parse diff to extract affected symbols
         changed_symbols = self._parse_diff_symbols(file_path, diff_content)
         
@@ -714,21 +720,57 @@ class HistoricalSentinelService:
         
         return symbols
 
+    def _normalize_file_path(self, file_path: str) -> str:
+        """
+        Normalize a file path for git operations.
+
+        - If `file_path` is inside the current repo, return a path relative to repo root.
+        - If it's outside the repo (or cannot be normalized safely), return the original input.
+        """
+        if not file_path:
+            return file_path
+
+        repo_root = os.path.abspath(getattr(self.git_service.repo, "working_dir", "") or "")
+        if not repo_root:
+            return file_path
+
+        # Convert to absolute so we can reliably check containment.
+        abs_path = os.path.abspath(file_path) if os.path.isabs(file_path) else os.path.abspath(
+            os.path.join(repo_root, file_path)
+        )
+
+        try:
+            common = os.path.commonpath([repo_root, abs_path])
+        except ValueError:
+            # e.g., different drives on Windows
+            return file_path
+
+        # If outside repo, keep as-is (caller should avoid git commands).
+        if common != repo_root:
+            return file_path
+
+        return os.path.relpath(abs_path, repo_root)
+
+    def _is_path_in_repo(self, file_path: str) -> bool:
+        """Return True if file_path is relative-to-repo (i.e., safe for `git show HEAD:{path}` usage)."""
+        if not file_path:
+            return False
+        return not os.path.isabs(file_path) and not file_path.startswith("..")
+
     async def _populate_oscillation_from_history(self, time_window_days: int = 30):
         """
         Populate oscillation tracker from git history.
-        
+
         This scans recent commits to build oscillation data without
         requiring a full temporal analysis.
         """
-        import sys
         from datetime import datetime, timezone, timedelta
         from models.sentinel_schemas import SymbolEvent, ChangeClassification, compute_structural_hash
-        
+
         print(f"[Sentinel] Populating oscillation data from git history...", file=sys.stderr)
-        
+
         cutoff_date = datetime.now(timezone.utc) - timedelta(days=time_window_days)
-        
+
         try:
             # Get recent commits
             commits = list(self.git_service.repo.iter_commits(max_count=200))
@@ -807,10 +849,972 @@ class HistoricalSentinelService:
             
         except Exception as e:
             print(f"[Sentinel] Error populating oscillation data: {e}", file=sys.stderr)
-            import traceback
             traceback.print_exc(file=sys.stderr)
             raise
+        
+# ==================== Chesterton's Fence API ====================
 
+    
+    async def find_chestertons_fences(
+        self,
+        file_path: str
+    ) -> List[Dict[str, Any]]:
+        """
+        Find potential Chesterton's Fences in a file.
+        
+        A Chesterton's Fence is code that appears unnecessary but exists for
+        a specific historical reason - often to prevent a past bug.
+        
+        Returns rich context including:
+        - The commit that added the code and WHY
+        - Whether it was added after a bug fix or incident
+        - Revert events that motivated the code
+        - Risk classification for removal
+        """
+        fences: List[Dict[str, Any]] = []
+        normalized_path = self._normalize_file_path(file_path)
+        
+        # ==================== Step 1: Get git blame for the file ====================
+        try:
+            blame_data = await self._get_file_blame(normalized_path)
+        except Exception as e:
+            print(f"[Sentinel] Could not get blame for {file_path}: {e}", file=sys.stderr)
+            return []
+        
+        # ==================== Step 2: Identify candidate lines ====================
+        # Lines with defensive patterns, bug-related comments, or old stable code
+        candidates = self._identify_fence_candidates(normalized_path, blame_data)
+        
+        # ==================== Step 3: Enrich each candidate with historical context ====================
+        for candidate in candidates:
+            fence = await self._enrich_fence_candidate(candidate, normalized_path)
+            if fence:
+                fences.append(fence)
+        
+        # Sort by risk level (highest first)
+        risk_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+        fences.sort(key=lambda f: risk_order.get(f.get("risk_level", "low"), 4))
+        
+        return fences
+    
+    async def _get_file_blame(self, file_path: str) -> List[Dict[str, Any]]:
+        """Get git blame data for a file."""
+        try:
+            # Normalize file path to relative
+            file_path = self._normalize_file_path(file_path)
+            
+            result = subprocess.run(
+                ["git", "blame", "--line-porcelain", file_path],
+                cwd=self.git_service.repo.working_dir,
+                capture_output=True,
+                text=True,
+                timeout=30
+            )
+            if result.returncode != 0:
+                print(f"[Sentinel] Blame command failed: {result.stderr}", file=sys.stderr)
+                return []
+            
+            blame_lines = []
+            current_entry = {}
+            current_line_number = 0
+            
+            for line in result.stdout.split('\n'):
+                if line.startswith('\t'):
+                    # This is the actual code line
+                    current_entry['code'] = line[1:]  # Remove leading tab
+                    current_entry['line_number'] = current_line_number
+                    blame_lines.append(current_entry)
+                    current_entry = {}
+                elif line.startswith('author '):
+                    current_entry['author'] = line[7:]
+                elif line.startswith('author-time '):
+                    try:
+                        current_entry['timestamp'] = int(line[12:])
+                    except ValueError:
+                        current_entry['timestamp'] = 0
+                elif line.startswith('summary '):
+                    current_entry['message'] = line[8:]
+                elif line and not line.startswith((' ', '\t')):
+                    # This might be a commit hash line
+                    # Format: <sha1> <orig-line> <final-line> [<num-lines>]
+                    # The SHA1 is always 40 hex characters
+                    parts = line.split(' ')
+                    if len(parts) >= 1 and len(parts[0]) == 40:
+                        # Valid commit hash
+                        try:
+                            # Verify it's a valid hex string
+                            int(parts[0], 16)
+                            current_entry['commit'] = parts[0]
+                            
+                            # Try to extract line number from parts[2] (final-line)
+                            if len(parts) >= 3:
+                                try:
+                                    current_line_number = int(parts[2])
+                                except ValueError:
+                                    # parts[2] is not a number, use incremental
+                                    current_line_number += 1
+                            else:
+                                current_line_number += 1
+                        except ValueError:
+                            # Not a valid hex hash, skip
+                            pass
+            
+            return blame_lines
+        except subprocess.TimeoutExpired:
+            print(f"[Sentinel] Blame timed out for {file_path}", file=sys.stderr)
+            return []
+        except Exception as e:
+            print(f"[Sentinel] Blame failed: {e}", file=sys.stderr)
+            return []
+    
+    def _identify_fence_candidates(
+        self,
+        file_path: str,
+        blame_data: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        """Identify lines that might be Chesterton's Fences."""
+        candidates = []
+        
+        # Keywords that suggest defensive/bug-fix code
+        defensive_keywords = {
+            'fix', 'bug', 'workaround', 'hack', 'todo', 'fixme', 'xxx',
+            'note:', 'warning:', 'caution:', 'do not remove', 'do not delete',
+            'needed for', 'required for', 'prevents', 'handles edge case',
+            'backwards compat', 'legacy', 'deprecated but'
+        }
+        
+        # Patterns that suggest defensive code structure
+        defensive_patterns = [
+            r'if\s+\w+\s+is\s+None',           # None checks
+            r'if\s+not\s+\w+',                  # Falsy checks
+            r'except\s+\w*:',                   # Exception handlers
+            r'try:',                            # Try blocks
+            r'assert\s+',                       # Assertions
+            r'\.get\([^,]+,\s*[^)]+\)',        # Dict.get with default
+            r'or\s+["\'][^"\']*["\']',         # Fallback values
+            r'if\s+len\(\w+\)\s*[<>=]',        # Length checks
+        ]
+        
+        for i, blame_entry in enumerate(blame_data):
+            code = blame_entry.get('code', '')
+            code_lower = code.lower()
+            message = blame_entry.get('message', '').lower()
+            
+            is_candidate = False
+            reason = []
+            
+            # Check for defensive keywords in comments
+            if '#' in code:
+                comment = code[code.index('#'):].lower()
+                for keyword in defensive_keywords:
+                    if keyword in comment:
+                        is_candidate = True
+                        reason.append(f"Comment contains '{keyword}'")
+                        break
+            
+            # Check commit message for bug-fix indicators
+            bug_message_keywords = ['fix', 'bug', 'issue', 'error', 'crash', 'revert', 'hotfix']
+            for keyword in bug_message_keywords:
+                if keyword in message:
+                    is_candidate = True
+                    reason.append(f"Commit message indicates '{keyword}'")
+                    break
+            
+            # Check for defensive code patterns
+            for pattern in defensive_patterns:
+                if re.search(pattern, code):
+                    is_candidate = True
+                    reason.append(f"Defensive pattern: {pattern[:30]}...")
+                    break
+            
+            # Check for old stable code (> 1 year without changes)
+            timestamp = blame_entry.get('timestamp', 0)
+            if timestamp:
+                age_days = (datetime.now().timestamp() - timestamp) / 86400
+                if age_days > 365:
+                    is_candidate = True
+                    reason.append(f"Code unchanged for {int(age_days)} days")
+            
+            if is_candidate:
+                candidates.append({
+                    'line_number': blame_entry.get('line_number', i + 1),
+                    'code': code,
+                    'commit': blame_entry.get('commit', ''),
+                    'author': blame_entry.get('author', ''),
+                    'timestamp': timestamp,
+                    'message': blame_entry.get('message', ''),
+                    'detection_reasons': reason
+                })
+        
+        return candidates
+    
+    async def _enrich_fence_candidate(
+        self,
+        candidate: Dict[str, Any],
+        file_path: str
+    ) -> Optional[Dict[str, Any]]:
+        """Enrich a fence candidate with deep historical context."""
+        commit_hash = candidate.get('commit', '')
+        if not commit_hash or len(commit_hash) < 7:
+            return None
+        
+        # ==================== Get commit details ====================
+        try:
+            commit = self.git_service.repo.commit(commit_hash)
+        except Exception:
+            return None
+        
+        commit_message = commit.message.strip()
+        commit_date = commit.committed_datetime
+        author = commit.author.name
+        
+        # ==================== Check if this commit was a bug fix ====================
+        is_bug_fix = self._is_bug_fix_commit(commit_message)
+        
+        # ==================== Check if related to a revert ====================
+        related_reverts = await self._find_related_reverts(commit_hash, file_path)
+        
+        # ==================== Check if commit was right after a revert ====================
+        is_post_revert_fix = await self._is_post_revert_fix(commit_hash, file_path)
+        
+        # ==================== Calculate age and churn ====================
+        age_days = (datetime.now(timezone.utc) - commit_date.replace(tzinfo=timezone.utc)).days
+        recent_churn = await self._get_line_churn(file_path, candidate['line_number'])
+        
+        # ==================== Determine risk level ====================
+        risk_level = self._calculate_fence_risk(
+            is_bug_fix=is_bug_fix,
+            related_reverts=related_reverts,
+            is_post_revert_fix=is_post_revert_fix,
+            age_days=age_days,
+            recent_churn=recent_churn
+        )
+        
+        # ==================== Generate LLM insight if available ====================
+        insight = await self._generate_fence_insight(
+            candidate, commit_message, is_bug_fix, related_reverts, risk_level
+        )
+        
+        return {
+            "line_number": candidate['line_number'],
+            "code": candidate['code'],
+            "risk_level": risk_level,
+            
+            # Historical context
+            "added_in_commit": commit_hash[:8],
+            "added_by": author,
+            "added_date": commit_date.strftime('%Y-%m-%d'),
+            "age_days": age_days,
+            "commit_message": commit_message[:200],
+            
+            # Classification
+            "is_bug_fix": is_bug_fix,
+            "is_post_revert_fix": is_post_revert_fix,
+            "related_reverts": [r['revert_commit'][:8] for r in related_reverts],
+            
+            # Detection info
+            "detection_reasons": candidate['detection_reasons'],
+            "recent_churn": recent_churn,
+            
+            # Actionable insight
+            "insight": insight,
+            "recommendation": self._get_recommendation(risk_level, is_bug_fix, related_reverts)
+        }
+    
+    def _is_bug_fix_commit(self, message: str) -> bool:
+        """Check if a commit message indicates a bug fix."""
+        message_lower = message.lower()
+        bug_keywords = [
+            'fix', 'bug', 'issue', 'error', 'crash', 'broken', 'regression',
+            'hotfix', 'patch', 'resolve', 'correct', 'repair'
+        ]
+        return any(kw in message_lower for kw in bug_keywords)
+    
+    async def _find_related_reverts(
+        self,
+        commit_hash: str,
+        file_path: str
+    ) -> List[Dict[str, Any]]:
+        """Find revert events related to this commit or file."""
+        related = []
+        
+        # Check if this commit was later reverted
+        for revert in self._revert_cache.values():
+            if revert.target_commit.startswith(commit_hash[:8]):
+                related.append({
+                    'revert_commit': revert.revert_commit,
+                    'reason': revert.reason,
+                    'relationship': 'this_commit_was_reverted'
+                })
+            elif file_path in revert.affected_files:
+                related.append({
+                    'revert_commit': revert.revert_commit,
+                    'reason': revert.reason,
+                    'relationship': 'same_file_had_revert'
+                })
+        
+        return related
+    
+    async def _is_post_revert_fix(self, commit_hash: str, file_path: str) -> bool:
+        """Check if this commit came right after a revert affecting the same file."""
+        try:
+            commit = self.git_service.repo.commit(commit_hash)
+            if not commit.parents:
+                return False
+            
+            # Check the 3 commits before this one
+            for parent in list(commit.parents)[:1]:
+                for ancestor in list(parent.iter_parents())[:3]:
+                    message = ancestor.message.lower()
+                    if 'revert' in message:
+                        # Check if revert affected same file
+                        try:
+                            diff = ancestor.diff(ancestor.parents[0] if ancestor.parents else None)
+                            for d in diff:
+                                if file_path in (d.a_path or '', d.b_path or ''):
+                                    return True
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+        
+        return False
+    
+    async def _get_line_churn(self, file_path: str, line_number: int) -> int:
+        """Get how many times this line area has changed recently."""
+        # Simplified: count commits touching this file in last 90 days
+        try:
+            result = subprocess.run(
+                ["git", "log", "--oneline", "--since=90.days", "--", file_path],
+                cwd=self.git_service.repo.working_dir,
+                capture_output=True,
+                text=True,
+                timeout=10
+            )
+            return len(result.stdout.strip().split('\n')) if result.stdout.strip() else 0
+        except Exception:
+            return 0
+    
+    def _calculate_fence_risk(
+        self,
+        is_bug_fix: bool,
+        related_reverts: List[Dict],
+        is_post_revert_fix: bool,
+        age_days: int,
+        recent_churn: int
+    ) -> str:
+        """Calculate risk level for removing/modifying this fence."""
+        score = 0
+        
+        # Bug fix code = higher risk
+        if is_bug_fix:
+            score += 2
+        
+        # Related to reverts = much higher risk
+        if related_reverts:
+            score += 3
+        
+        # Post-revert fix = critical
+        if is_post_revert_fix:
+            score += 4
+        
+        # Old stable code = higher risk (load-bearing legacy)
+        if age_days > 730:  # > 2 years
+            score += 2
+        elif age_days > 365:  # > 1 year
+            score += 1
+        
+        # Low recent churn = stable, risky to change
+        if recent_churn == 0:
+            score += 1
+        
+        if score >= 6:
+            return "critical"
+        elif score >= 4:
+            return "high"
+        elif score >= 2:
+            return "medium"
+        else:
+            return "low"
+    
+    async def _generate_fence_insight(
+        self,
+        candidate: Dict[str, Any],
+        commit_message: str,
+        is_bug_fix: bool,
+        related_reverts: List[Dict],
+        risk_level: str
+    ) -> str:
+        """Generate an LLM-powered insight about why this fence exists."""
+        if not self.llm_service:
+            # Fallback to rule-based insight
+            return self._generate_fallback_insight(
+                candidate, commit_message, is_bug_fix, related_reverts, risk_level
+            )
+        
+        prompt = f"""Analyze this code and explain WHY it likely exists based on the historical context.
+
+Code: {candidate['code'][:200]}
+Commit message: {commit_message[:200]}
+Is bug fix: {is_bug_fix}
+Related reverts: {len(related_reverts)}
+Risk level: {risk_level}
+
+In 1-2 sentences, explain:
+1. Why this code was likely added
+2. What might break if it's removed
+
+Be specific and actionable."""
+
+        try:
+            response = await self.llm_service.complete(prompt)
+            return response.content[:500]
+        except Exception:
+            return self._generate_fallback_insight(
+                candidate, commit_message, is_bug_fix, related_reverts, risk_level
+            )
+    
+    def _generate_fallback_insight(
+        self,
+        candidate: Dict[str, Any],
+        commit_message: str,
+        is_bug_fix: bool,
+        related_reverts: List[Dict],
+        risk_level: str
+    ) -> str:
+        """Generate insight without LLM."""
+        parts = []
+        
+        if is_bug_fix:
+            parts.append(f"Added as part of a bug fix: '{commit_message[:80]}...'")
+        
+        if related_reverts:
+            parts.append(f"Related to {len(related_reverts)} revert event(s) - likely prevents a previously-fixed bug")
+        
+        if 'defensive' in str(candidate.get('detection_reasons', [])).lower():
+            parts.append("Contains defensive patterns that may handle edge cases")
+        
+        if not parts:
+            parts.append(f"Code from commit: '{commit_message[:80]}...'")
+        
+        return " ".join(parts)
+    
+    def _get_recommendation(
+        self,
+        risk_level: str,
+        is_bug_fix: bool,
+        related_reverts: List[Dict]
+    ) -> str:
+        """Get a specific recommendation based on risk analysis."""
+        if risk_level == "critical":
+            if related_reverts:
+                return "🔴 DO NOT REMOVE - This code was added after a revert to prevent a previously-fixed bug. Removing it may reintroduce the original issue."
+            return "🔴 DO NOT REMOVE without understanding the full bug-fix context. This is load-bearing legacy code."
+        
+        elif risk_level == "high":
+            if is_bug_fix:
+                return "🟠 CAUTION - This was added as a bug fix. Before removal, verify the original bug is no longer possible."
+            return "🟠 CAUTION - This is stable legacy code. Change only with thorough testing."
+        
+        elif risk_level == "medium":
+            return "🟡 REVIEW REQUIRED - Check commit history before modifying. Consider adding tests first."
+        
+        else:
+            return "🟢 PROCEED WITH CAUTION - Lower risk, but still verify behavior after changes."
+
+    # ==================== Symbol Risk Profile API ====================
+    
+    async def get_symbol_risk_profile(
+        self,
+        symbol_name: str,
+        file_path: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Get the complete risk profile for a specific symbol.
+        """
+        print(f"[Sentinel] Getting risk profile for symbol: {symbol_name}", file=sys.stderr)
+        
+        # Normalize file path if provided
+        if file_path:
+            file_path = self._normalize_file_path(file_path)
+        
+        # Ensure we have revert history
+        if not self.revert_detector._revert_cache:
+            await self.revert_detector.scan_history()
+        
+        # Find reverts affecting this symbol/file FIRST (before oscillation)
+        reverts_for_symbol: List[RevertEvent] = []
+        for revert in self.revert_detector._revert_cache.values():
+            # Check symbol match
+            symbol_match = symbol_name.lower() in ' '.join(revert.affected_symbols).lower() if revert.affected_symbols else False
+            
+            # Check file match
+            file_match = False
+            if file_path:
+                file_match = any(
+                    file_path in f or f in file_path or
+                    file_path.endswith(f) or f.endswith(file_path)
+                    for f in revert.affected_files
+                )
+            
+            if symbol_match or file_match:
+                reverts_for_symbol.append(revert)
+        
+        print(f"[Sentinel] Found {len(reverts_for_symbol)} reverts for symbol/file", file=sys.stderr)
+        
+        # Get oscillation metrics for the symbol
+        # NOTE: Oscillation tracker may not have events if we haven't scanned history
+        oscillation = self.oscillation_tracker.calculate_oscillation(
+            symbol_id=symbol_name,
+            window_days=self.OSCILLATION_WINDOW_DAYS
+        )
+        
+        # IMPORTANT: If oscillation is 0 but we have reverts, the code is still volatile!
+        # Override oscillation metrics based on revert count
+        if len(reverts_for_symbol) >= 2 and oscillation.oscillation_index < 0.5:
+            print(f"[Sentinel] Overriding oscillation: {len(reverts_for_symbol)} reverts detected", file=sys.stderr)
+            # Create adjusted metrics that reflect the revert history
+            oscillation = OscillationMetrics(
+                symbol_id=symbol_name,
+                oscillation_index=min(1.0, len(reverts_for_symbol) * 0.4),  # Each revert adds 0.4
+                change_count=len(reverts_for_symbol) * 2,  # Approximate (revert + original)
+                distinct_authors=len(set(r.author for r in reverts_for_symbol)),
+                revert_count=len(reverts_for_symbol),
+                last_change=max((r.timestamp for r in reverts_for_symbol), default=datetime.now(timezone.utc)),
+                window_days=self.OSCILLATION_WINDOW_DAYS,
+                is_flapping=len(reverts_for_symbol) >= 2,  # Multiple reverts = flapping
+                is_contentious=len(set(r.author for r in reverts_for_symbol)) >= 2
+            )
+        
+        # Calculate stability score
+        stability_score = self._calculate_stability_score(oscillation, reverts_for_symbol)
+        
+        # Determine risk level
+        risk_level = self._determine_symbol_risk_level(oscillation, reverts_for_symbol, stability_score)
+        
+        # Get last modification info
+        last_modified = await self._get_last_modification_info(symbol_name, file_path)
+        
+        return {
+            "symbol_name": symbol_name,
+            "file_path": file_path,
+            "oscillation_index": oscillation.oscillation_index,
+            "is_flapping": oscillation.is_flapping,
+            "is_contentious": oscillation.is_contentious,
+            "change_count": oscillation.change_count,
+            "distinct_authors": oscillation.distinct_authors,
+            "revert_count": len(reverts_for_symbol),
+            "reverts": [
+                {
+                    "revert_commit": r.revert_commit[:8],
+                    "target_commit": r.target_commit[:8],
+                    "reason": r.reason,
+                    "timestamp": r.timestamp.isoformat() if r.timestamp else None
+                }
+                for r in reverts_for_symbol[:5]
+            ],
+            "stability_score": stability_score,
+            "risk_level": risk_level,
+            "modification_count": oscillation.change_count,
+            "last_change": oscillation.last_change.isoformat() if oscillation.last_change else None,
+            "last_modified": last_modified
+        }
+    
+    def _calculate_stability_score(
+        self,
+        oscillation: OscillationMetrics,
+        reverts: List[RevertEvent]
+    ) -> float:
+        """Calculate stability score from 0.0 (volatile) to 1.0 (stable)."""
+        score = 1.0
+        
+        # Reduce for high oscillation
+        if oscillation.oscillation_index > 0:
+            score -= min(oscillation.oscillation_index * 0.3, 0.3)
+        
+        # Reduce for flapping
+        if oscillation.is_flapping:
+            score -= 0.2
+        
+        # Reduce for contention
+        if oscillation.is_contentious:
+            score -= 0.1
+        
+        # Reduce for reverts
+        revert_penalty = len(reverts) * 0.1
+        score -= min(revert_penalty, 0.3)
+        
+        # Reduce for high churn
+        if oscillation.change_count > 10:
+            score -= 0.1
+        elif oscillation.change_count > 5:
+            score -= 0.05
+        
+        return max(0.0, min(1.0, score))
+    
+    def _determine_symbol_risk_level(
+        self,
+        oscillation: OscillationMetrics,
+        reverts: List[RevertEvent],
+        stability_score: float
+    ) -> str:
+        """Determine risk level for a symbol."""
+        # Critical: has been reverted multiple times
+        if len(reverts) >= 2:
+            return "critical"
+        
+        # High: reverted once or very high oscillation
+        if len(reverts) == 1 or oscillation.oscillation_index > 0.8:
+            return "high"
+        
+        # Medium: flapping or contentious
+        if oscillation.is_flapping or oscillation.is_contentious:
+            return "medium"
+        
+        # Medium: moderate oscillation
+        if oscillation.oscillation_index > 0.5:
+            return "medium"
+        
+        # Low: some activity but stable
+        if stability_score < 0.7:
+            return "low"
+        
+        return "none"
+    
+    async def _get_last_modification_info(
+        self,
+        symbol_name: str,
+        file_path: Optional[str]
+    ) -> Optional[Dict[str, Any]]:
+        """Get info about the last modification to a symbol."""
+        if not file_path:
+            return None
+        
+        try:
+            # Get the most recent commit touching this file
+            commits = list(self.git_service.repo.iter_commits(
+                paths=file_path,
+                max_count=1
+            ))
+            
+            if commits:
+                commit = commits[0]
+                return {
+                    "commit": commit.hexsha[:8],
+                    "author": commit.author.name,
+                    "date": commit.committed_datetime.isoformat(),
+                    "message": commit.message.strip()[:100]
+                }
+        except Exception:
+            pass
+        
+        return None
+
+    # ==================== Refactor Validation API ====================
+    
+    async def validate_refactor_safety(
+        self,
+        file_path: str,
+        refactor_type: str,
+        affected_symbols: List[str] = None,
+        diff_content: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Validate if a refactoring operation is safe based on historical patterns.
+        
+        Args:
+            file_path: File being refactored
+            refactor_type: Type of refactoring (rename, move, extract, inline, simplify, other)
+            affected_symbols: Symbols affected by the refactor
+            diff_content: Optional proposed diff
+            
+        Returns:
+            Dict with safety assessment and recommendations
+        """
+        print(f"[Sentinel] Validating refactor safety for {file_path}", file=sys.stderr)
+        print(f"[Sentinel] Refactor type: {refactor_type}", file=sys.stderr)
+        print(f"[Sentinel] Affected symbols: {affected_symbols}", file=sys.stderr)
+        
+        affected_symbols = affected_symbols or []
+        file_path = self._normalize_file_path(file_path)
+        
+        # Check for similar past refactors that were reverted
+        similar_reverted_refactors = await self._find_similar_reverted_refactors(
+            file_path, refactor_type, affected_symbols
+        )
+        
+        # Check oscillation for affected symbols
+        symbol_oscillations: Dict[str, OscillationMetrics] = {}
+        volatile_symbols: List[str] = []
+        for symbol in affected_symbols:
+            metrics = self.oscillation_tracker.calculate_oscillation(symbol)
+            symbol_oscillations[symbol] = metrics
+            if metrics.is_flapping or metrics.oscillation_index > 0.5:
+                volatile_symbols.append(symbol)
+        
+        # Check for zombie patterns if diff provided
+        zombie_check = None
+        if diff_content:
+            zombie_check = await self.check_zombie_pattern(file_path, diff_content)
+        
+        # Get dependents count (blast radius)
+        blast_radius = await self._estimate_blast_radius(file_path, affected_symbols)
+        
+        # Calculate overall safety
+        is_safe, risk_level, warnings, recommendations = self._assess_refactor_safety(
+            similar_reverted_refactors=similar_reverted_refactors,
+            volatile_symbols=volatile_symbols,
+            zombie_check=zombie_check,
+            blast_radius=blast_radius,
+            refactor_type=refactor_type
+        )
+        
+        return {
+            "file_path": file_path,
+            "refactor_type": refactor_type,
+            "is_safe": is_safe,
+            "risk_level": risk_level,
+            "blast_radius": blast_radius,
+            "similar_reverted_refactors": [
+                {
+                    "commit": r.revert_commit[:8],
+                    "reason": r.reason,
+                    "date": r.timestamp.isoformat() if r.timestamp else None
+                }
+                for r in similar_reverted_refactors[:3]
+            ],
+            "volatile_symbols": volatile_symbols,
+            "zombie_detected": zombie_check.get("zombies_found", False) if zombie_check else False,
+            "warnings": warnings,
+            "recommendations": recommendations,
+            "symbol_risks": {
+                sym: {
+                    "oscillation_index": m.oscillation_index,
+                    "is_flapping": m.is_flapping,
+                    "risk_level": "high" if m.is_flapping else "medium" if m.oscillation_index > 0.5 else "low"
+                }
+                for sym, m in symbol_oscillations.items()
+            }
+        }
+    
+    async def _find_similar_reverted_refactors(
+        self,
+        file_path: str,
+        refactor_type: str,
+        affected_symbols: List[str]
+    ) -> List[RevertEvent]:
+        """Find past refactors on similar code that were reverted."""
+        similar: List[RevertEvent] = []
+        
+        # Ensure we have revert history
+        if not self.revert_detector._revert_cache:
+            await self.revert_detector.scan_history()
+        
+        print(f"[Sentinel] Searching {len(self.revert_detector._revert_cache)} reverts for file: {file_path}", file=sys.stderr)
+        print(f"[Sentinel] Affected symbols: {affected_symbols}", file=sys.stderr)
+        
+        for revert in self.revert_detector._revert_cache.values():
+            # Check if this revert affected the same file
+            # Use flexible matching since paths may be absolute vs relative
+            file_match = False
+            for f in revert.affected_files:
+                # Normalize both paths for comparison
+                f_normalized = f.replace('\\', '/').strip('/')
+                file_path_normalized = file_path.replace('\\', '/').strip('/')
+                
+                # Check various match conditions
+                if (f_normalized == file_path_normalized or
+                    f_normalized.endswith(file_path_normalized) or
+                    file_path_normalized.endswith(f_normalized) or
+                    f_normalized in file_path_normalized or
+                    file_path_normalized in f_normalized):
+                    file_match = True
+                    break
+            
+            if not file_match:
+                continue
+            
+            print(f"[Sentinel] Found file match: {revert.revert_commit[:8]} -> {revert.affected_files}", file=sys.stderr)
+            
+            # If file matches, check symbol overlap (optional - file match is enough for risk)
+            # Include all file-level reverts, symbol matching is bonus
+            symbol_overlap = True  # Default to True for file matches
+            
+            if affected_symbols and revert.affected_symbols:
+                # Check if any affected symbols overlap (fuzzy match)
+                for sym in affected_symbols:
+                    sym_lower = sym.lower()
+                    for rev_sym in revert.affected_symbols:
+                        rev_sym_lower = rev_sym.lower()
+                        if (sym_lower in rev_sym_lower or 
+                            rev_sym_lower in sym_lower or
+                            sym_lower == rev_sym_lower):
+                            print(f"[Sentinel] Symbol match: {sym} ~ {rev_sym}", file=sys.stderr)
+                            break
+            
+            # File matched - this is a similar revert
+            similar.append(revert)
+            print(f"[Sentinel] Added revert {revert.revert_commit[:8]} to similar list", file=sys.stderr)
+        
+        # Sort by recency
+        similar.sort(key=lambda r: r.timestamp if r.timestamp else datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+        
+        print(f"[Sentinel] Found {len(similar)} similar reverted refactors", file=sys.stderr)
+        return similar
+    
+    async def _estimate_blast_radius(
+        self,
+        file_path: str,
+        affected_symbols: List[str]
+    ) -> Dict[str, Any]:
+        """Estimate how many files/symbols would be affected by changes."""
+        # If we have a graph manager, use it for accurate analysis
+        if self.graph_manager:
+            total_dependents = 0
+            affected_files: Set[str] = set()
+            
+            for symbol in affected_symbols:
+                try:
+                    # Try to get dependents from graph
+                    graph = await self.graph_manager.get_graph_at_commit("HEAD")
+                    if graph:
+                        dependents = graph.get_dependents(symbol)
+                        total_dependents += len(dependents)
+                        for dep in dependents:
+                            sym_info = graph.get_symbol(dep)
+                            if sym_info and sym_info.get("file_path"):
+                                affected_files.add(sym_info["file_path"])
+                except Exception:
+                    pass
+            
+            return {
+                "dependent_count": total_dependents,
+                "affected_files": list(affected_files)[:10],
+                "affected_file_count": len(affected_files)
+            }
+        
+        # Fallback: estimate based on file
+        return {
+            "dependent_count": 0,
+            "affected_files": [],
+            "affected_file_count": 0,
+            "note": "Dependency graph not available for accurate analysis"
+        }
+    
+    def _assess_refactor_safety(
+        self,
+        similar_reverted_refactors: List[RevertEvent],
+        volatile_symbols: List[str],
+        zombie_check: Optional[Dict[str, Any]],
+        blast_radius: Dict[str, Any],
+        refactor_type: str
+    ) -> Tuple[bool, str, List[str], List[str]]:
+        """Assess overall refactor safety."""
+        warnings: List[str] = []
+        recommendations: List[str] = []
+        risk_score = 0.0
+        
+        # Check for similar reverted refactors - THIS IS THE KEY SIGNAL
+        if similar_reverted_refactors:
+            # Multiple reverts = very dangerous
+            revert_count = len(similar_reverted_refactors)
+            if revert_count >= 2:
+                risk_score += 0.8  # Almost guaranteed to be critical
+                warnings.append(
+                    f"🔴 CRITICAL: {revert_count} similar changes to this file/symbol were reverted in the past!"
+                )
+            else:
+                risk_score += 0.4  # Single revert = high risk
+                warnings.append(
+                    f"⚠️ {revert_count} similar refactor(s) were reverted in the past"
+                )
+            
+            # Add specific revert info
+            for revert in similar_reverted_refactors[:3]:
+                reason = revert.reason[:100] if revert.reason else "Unknown reason"
+                warnings.append(
+                    f"   - Revert `{revert.revert_commit[:8]}`: {reason}"
+                )
+            
+            recommendations.append(
+                "Review the reasons for past reverts before proceeding"
+            )
+            recommendations.append(
+                "This exact type of change has been tried and rejected before"
+            )
+        
+        # Check for volatile symbols
+        if volatile_symbols:
+            risk_score += len(volatile_symbols) * 0.2
+            warnings.append(
+                f"⚠️ {len(volatile_symbols)} symbol(s) have high oscillation"
+            )
+            recommendations.append(
+                "Consider stabilizing volatile symbols before refactoring"
+            )
+        
+        # Check for zombie patterns
+        if zombie_check and zombie_check.get("zombies_found"):
+            risk_score += 0.4
+            warnings.append(
+                "🧟 Proposed change may reintroduce previously reverted code"
+            )
+            recommendations.append(
+                "Verify this change doesn't reintroduce past bugs"
+            )
+        
+        # Check blast radius
+        dependent_count = blast_radius.get("dependent_count", 0)
+        if dependent_count > 10:
+            risk_score += 0.3
+            warnings.append(
+                f"💥 High blast radius: {dependent_count} dependents may be affected"
+            )
+            recommendations.append(
+                "Consider incremental refactoring to reduce risk"
+            )
+        elif dependent_count > 5:
+            risk_score += 0.15
+            warnings.append(
+                f"⚡ Moderate blast radius: {dependent_count} dependents"
+            )
+        
+        # Determine risk level - FIXED: Lower thresholds and clearer logic
+        if risk_score >= 0.6:
+            risk_level = "critical"
+            is_safe = False
+        elif risk_score >= 0.4:
+            risk_level = "high"
+            is_safe = False
+        elif risk_score >= 0.2:
+            risk_level = "medium"
+            is_safe = True  # Safe but with caution
+        elif risk_score >= 0.1:
+            risk_level = "low"
+            is_safe = True
+        else:
+            risk_level = "none"
+            is_safe = True
+        
+        # Add general recommendations
+        if not recommendations:
+            recommendations.append("✅ No significant historical risks detected")
+        
+        if refactor_type in ("rename", "move"):
+            recommendations.append(
+                "Use IDE refactoring tools to update all references automatically"
+            )
+        
+        if is_safe and warnings:
+            recommendations.append(
+                "Proceed with standard code review process"
+            )
+        elif not is_safe:
+            recommendations.append(
+                "🔴 Consider team lead review before proceeding"
+            )
+        
+        return is_safe, risk_level, warnings, recommendations
 
 def create_sentinel_service(
     git_service: GitService,

@@ -1,9 +1,16 @@
 """
-Insight Accumulator - Accumulates and manages temporal insights.
+Accumulates and persists temporal insights about the codebase.
+
+Uses LLM to generate insights from temporal patterns and changes.
+All insights are persisted to compressed JSON storage.
 """
-from datetime import datetime, timezone
-from typing import Dict, List, Optional, Any
+import sys
 import uuid
+import gzip
+import json
+from typing import Dict, List, Optional, Any
+from datetime import datetime, timezone
+from pathlib import Path
 
 from models.temporal_schemas import TemporalInsight
 
@@ -13,6 +20,7 @@ class InsightAccumulator:
     Accumulates insights about the codebase over time.
     
     Uses LLM to generate insights from temporal patterns and changes.
+    All insights are persisted to compressed storage.
     """
     
     def __init__(
@@ -21,19 +29,16 @@ class InsightAccumulator:
         store: Optional[Any] = None,
         repo_id: str = ""
     ):
-        """
-        Initialize the InsightAccumulator.
-        
-        Args:
-            llm_service: Optional LLM service for generating insights
-            store: Optional storage for persisting insights
-            repo_id: Repository identifier
-        """
         self.llm_service = llm_service
         self.store = store
         self.repo_id = repo_id
+        
+        # In-memory storage
         self._insights: Dict[str, TemporalInsight] = {}
         self._pending_evidence: List[Dict[str, Any]] = []
+        
+        # Track what's been persisted to avoid duplicates
+        self._persisted_ids: set = set()
     
     async def add_evidence(
         self,
@@ -73,14 +78,11 @@ class InsightAccumulator:
                 if insight:
                     new_insights.append(insight)
                     self._insights[insight.insight_id] = insight
+                    # Persist immediately
+                    await self._persist_insight(insight)
         
         # Clear pending evidence
         self._pending_evidence = []
-        
-        # Persist insights if store is available
-        if self.store and new_insights:
-            for insight in new_insights:
-                await self._persist_insight(insight)
         
         return new_insights
     
@@ -152,16 +154,67 @@ DESCRIPTION: <description>"""
                 description = content.split("DESCRIPTION:")[1].strip()
             
             return title, description
+            
         except Exception:
-            return f"{category} Pattern", "Pattern detected."
+            return f"{category.title()} Pattern", "Pattern detected."
     
     async def _persist_insight(self, insight: TemporalInsight):
         """Persist insight to storage."""
+        # Skip if already persisted
+        if insight.insight_id in self._persisted_ids:
+            return
+        
         if self.store:
             try:
                 await self.store.save_insight(self.repo_id, insight.to_dict())
-            except Exception:
-                pass
+                self._persisted_ids.add(insight.insight_id)
+                print(f"[InsightAccumulator] Persisted insight: {insight.insight_id}", file=sys.stderr)
+            except Exception as e:
+                print(f"[InsightAccumulator] Failed to persist insight: {e}", file=sys.stderr)
+    
+    async def _persist_all_insights(self):
+        """Persist all insights to compressed storage."""
+        if not self.store or not self._insights:
+            return
+        
+        try:
+            # Persist each insight individually
+            for insight_id, insight in self._insights.items():
+                if insight_id not in self._persisted_ids:
+                    await self._persist_insight(insight)
+            
+            # Also save a combined insights file for efficient loading
+            await self._save_combined_insights()
+            
+            print(f"[InsightAccumulator] Persisted {len(self._insights)} insights total", file=sys.stderr)
+        except Exception as e:
+            print(f"[InsightAccumulator] Failed to persist insights: {e}", file=sys.stderr)
+    
+    async def _save_combined_insights(self):
+        """Save all insights to a single compressed file for efficient loading."""
+        if not self.store:
+            return
+        
+        try:
+            # Get the insights directory
+            insights_path = self.store._get_temporal_path(self.repo_id) / "insights"
+            insights_path.mkdir(parents=True, exist_ok=True)
+            
+            # Save combined file
+            combined_path = insights_path / "all_insights.json.gz"
+            insights_data = {
+                "version": 1,
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "count": len(self._insights),
+                "insights": [i.to_dict() for i in self._insights.values()]
+            }
+            
+            with gzip.open(combined_path, 'wt', encoding='utf-8') as f:
+                json.dump(insights_data, f, indent=2, default=str)
+            
+            print(f"[InsightAccumulator] Saved combined insights to {combined_path}", file=sys.stderr)
+        except Exception as e:
+            print(f"[InsightAccumulator] Failed to save combined insights: {e}", file=sys.stderr)
     
     def get_insights(self, category: Optional[str] = None) -> List[TemporalInsight]:
         """Get accumulated insights, optionally filtered by category."""
@@ -179,12 +232,30 @@ DESCRIPTION: <description>"""
             return 0
         
         try:
+            # Try loading combined file first (faster)
+            insights_path = self.store._get_temporal_path(self.repo_id) / "insights"
+            combined_path = insights_path / "all_insights.json.gz"
+            
+            if combined_path.exists():
+                with gzip.open(combined_path, 'rt', encoding='utf-8') as f:
+                    data = json.load(f)
+                    for insight_data in data.get("insights", []):
+                        insight = TemporalInsight.from_dict(insight_data)
+                        self._insights[insight.insight_id] = insight
+                        self._persisted_ids.add(insight.insight_id)
+                    print(f"[InsightAccumulator] Loaded {len(self._insights)} insights from combined file", 
+                          file=sys.stderr)
+                    return len(self._insights)
+            
+            # Fall back to individual files
             stored = await self.store.get_all_insights(self.repo_id)
             for data in stored:
                 insight = TemporalInsight.from_dict(data)
                 self._insights[insight.insight_id] = insight
+                self._persisted_ids.add(insight.insight_id)
             return len(stored)
-        except Exception:
+        except Exception as e:
+            print(f"[InsightAccumulator] Failed to load insights: {e}", file=sys.stderr)
             return 0
     
     def get_context_summary(self) -> str:
@@ -298,11 +369,16 @@ DESCRIPTION: <description>"""
             )
             
             self._insights[insight.insight_id] = insight
+            
+            # Persist immediately
+            await self._persist_insight(insight)
+            
             return insight
         
         return None
-
+    
     def clear(self):
         """Clear all accumulated insights and evidence."""
         self._insights.clear()
         self._pending_evidence.clear()
+        self._persisted_ids.clear()

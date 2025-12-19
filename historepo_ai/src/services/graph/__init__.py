@@ -1,38 +1,67 @@
-"""Graph analysis services."""
+"""Graph services for dependency analysis."""
 
 from .dependency_graph import (
     RustworkxDependencyGraph,
-    NetworkXDependencyGraph,  # Alias for backward compatibility
+    NetworkXDependencyGraph,
     create_dependency_graph,
-    ImpactAnalysis,
     CouplingMetrics,
-    DependencyEdge
+    ImpactAnalysis,
+    DependencyEdge,
+    HAS_GRAPH_LIBRARY,
+    HAS_RUSTWORKX,
+    HAS_NETWORKX,
+    HAS_NETWORKX_GRAPH,
 )
 
 from .incremental_dependency_graph import (
     IncrementalDependencyGraph,
     GraphDelta,
-    create_incremental_graph
+    create_incremental_graph,
 )
 
 from .commit_graph_manager import (
     CommitGraphManager,
-    CommitGraphInfo
+    CommitGraphInfo,
 )
 
+# Export architectural filter from dependency_tracker for reuse
+try:
+    from services.temporal.dependency_tracker import (
+        ARCHITECTURAL_CATEGORIES,
+        is_architectural_symbol,
+    )
+except ImportError:
+    ARCHITECTURAL_CATEGORIES = {'module', 'class', 'function', 'method'}
+    def is_architectural_symbol(category: str, symbol_id: str = "") -> bool:
+        return category in ARCHITECTURAL_CATEGORIES
+
 __all__ = [
-    # Core graph
-    'RustworkxDependencyGraph',
-    'NetworkXDependencyGraph',
-    'create_dependency_graph',
-    'ImpactAnalysis',
-    'CouplingMetrics',
-    'DependencyEdge',
-    # Incremental graph
-    'IncrementalDependencyGraph',
-    'GraphDelta',
-    'create_incremental_graph',
-    # Per-commit graph management
-    'CommitGraphManager',
-    'CommitGraphInfo'
+    # Main graph class
+    "RustworkxDependencyGraph",
+    "NetworkXDependencyGraph",
+    "create_dependency_graph",
+    
+    # Metrics
+    "CouplingMetrics",
+    "ImpactAnalysis",
+    "DependencyEdge",
+    
+    # Incremental
+    "IncrementalDependencyGraph",
+    "GraphDelta",
+    "create_incremental_graph",
+    
+    # Manager
+    "CommitGraphManager",
+    "CommitGraphInfo",
+    
+    # Flags
+    "HAS_GRAPH_LIBRARY",
+    "HAS_RUSTWORKX",
+    "HAS_NETWORKX",
+    "HAS_NETWORKX_GRAPH",
+    
+    # Architectural filtering
+    "ARCHITECTURAL_CATEGORIES",
+    "is_architectural_symbol",
 ]

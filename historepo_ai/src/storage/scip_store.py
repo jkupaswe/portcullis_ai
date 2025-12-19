@@ -366,7 +366,22 @@ class SCIPStore(BaseStore):
             return []
         
         insights = []
+        
+        # Try loading compressed combined file first
+        combined_path = insights_path / "all_insights.json.gz"
+        if combined_path.exists():
+            try:
+                import gzip
+                with gzip.open(combined_path, 'rt', encoding='utf-8') as f:
+                    data = json.load(f)
+                    return data.get("insights", [])
+            except Exception as e:
+                print(f"[SCIPStore] Failed to load combined insights: {e}", file=sys.stderr)
+        
+        # Fall back to individual files
         for f in insights_path.glob("*.json"):
+            if f.name == "all_insights.json":
+                continue  # Skip uncompressed combined file
             try:
                 with open(f, 'r') as file:
                     insights.append(json.load(file))

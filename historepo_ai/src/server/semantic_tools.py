@@ -159,6 +159,34 @@ async def handle_semantic_tool(
 ) -> List[TextContent]:
     """Handle semantic tool invocations."""
     from services.temporal.semantic_query_service import SemanticQueryService
+    import sys
+    
+    # IMPORTANT: Validate that scip_index matches the requested repo_path
+    requested_repo = arguments.get("repo_path", ".")
+    if requested_repo and requested_repo != "." and requested_repo != repo_path:
+        return [TextContent(
+            type="text",
+            text=f"❌ **Repository Mismatch**\n\n"
+                 f"You requested analysis for: `{requested_repo}`\n"
+                 f"But the current indexed repository is: `{repo_path}`\n\n"
+                 f"Please ensure you're running the MCP server from the correct repository, "
+                 f"or specify the correct `repo_path` argument."
+        )]
+    
+    # Validate that scip_index has documents
+    if not scip_index or not scip_index.get("documents"):
+        return [TextContent(
+            type="text",
+            text=f"❌ **No SCIP Index Available**\n\n"
+                 f"No semantic index found for repository: `{repo_path}`\n\n"
+                 f"Run `analyze_repository` first to build the semantic index."
+        )]
+    
+    # Log what we're searching
+    doc_paths = [doc.get("relative_path", "") for doc in scip_index.get("documents", [])]
+    print(f"[SemanticTools] Searching in {len(doc_paths)} documents from {repo_path}", file=sys.stderr)
+    if doc_paths:
+        print(f"[SemanticTools] Sample paths: {doc_paths[:5]}", file=sys.stderr)
     
     try:
         service = SemanticQueryService(scip_index, repo_path)

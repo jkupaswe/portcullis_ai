@@ -690,10 +690,32 @@ class WorktreeIndexer:
         # This is the key fix - resolve "local 0", "local 1" etc to actual names
         if HAS_SOURCE_RESOLVER:
             print(f"[WorktreeIndexer] Resolving local symbol names...", file=sys.stderr)
+
+            # DIAGNOSTIC: how many docs refer to files that don't exist in this worktree?
+            missing_on_disk = 0
+            for doc in combined_index.get("documents", []):
+                rel = doc.get("relative_path", "")
+                if not rel:
+                    continue
+                # If document has embedded text, disk presence isn't required for resolution
+                if doc.get("text"):
+                    continue
+                if not (Path(worktree_path) / rel).exists():
+                    missing_on_disk += 1
+
+            if missing_on_disk:
+                print(
+                    f"[WorktreeIndexer] ⚠️ {missing_on_disk}/{len(combined_index.get('documents', []))} documents "
+                    f"have no embedded text and no file on disk at this commit (possible stale docs from merge)",
+                    file=sys.stderr,
+                )
+
+            # IMPORTANT: In worktree mode, prefer disk and DO NOT fall back to `git show`.
+            # Passing commit_hash=None prevents git-show noise for files absent at this commit.
             combined_index = enrich_index_with_resolved_names(
-                combined_index, 
-                worktree_path,  # Use worktree path, not main repo
-                commit_hash
+                combined_index,
+                worktree_path,          # Use worktree path, not main repo
+                commit_hash=None,       # <- key change
             )
             
             # Count how many were resolved
@@ -1204,10 +1226,28 @@ class WorktreeIndexer:
         # Resolve local symbols
         if HAS_SOURCE_RESOLVER and combined_index["documents"]:
             print(f"[WorktreeIndexer] Resolving local symbol names...", file=sys.stderr)
+
+            missing_on_disk = 0
+            for doc in combined_index.get("documents", []):
+                rel = doc.get("relative_path", "")
+                if not rel:
+                    continue
+                if doc.get("text"):
+                    continue
+                if not (Path(worktree_path) / rel).exists():
+                    missing_on_disk += 1
+
+            if missing_on_disk:
+                print(
+                    f"[WorktreeIndexer] ⚠️ {missing_on_disk}/{len(combined_index.get('documents', []))} documents "
+                    f"have no embedded text and no file on disk at this commit (possible stale docs from merge)",
+                    file=sys.stderr,
+                )
+
             combined_index = enrich_index_with_resolved_names(
-                combined_index, 
+                combined_index,
                 worktree_path,
-                commit_hash
+                commit_hash=None,       # <- key change
             )
         
         print(f"[WorktreeIndexer] Incremental index: {len(combined_index['documents'])} documents", 

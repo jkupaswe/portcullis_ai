@@ -9,6 +9,7 @@ Ensures all symbols throughout the temporal analysis pipeline have:
 
 This is the single source of truth for symbol name resolution.
 """
+import re
 import sys
 import hashlib
 from typing import Dict, List, Optional, Any, Tuple
@@ -150,12 +151,12 @@ class SymbolNameResolver:
     Uses the SCIP index to resolve all symbols to human-friendly names
     with complete metadata. Results are cached and can be persisted.
     
-    Usage:
-        resolver = SymbolNameResolver(scip_index)
-        resolved = resolver.resolve("scip-python python ... /MyClass#method().")
-        print(resolved.display_name)  # "method"
-        print(resolved.qualified_name)  # "module.MyClass.method"
-        print(resolved.category)  # SymbolCategory.METHOD
+    SCIP Symbol Format Examples:
+    - Class: scip-python python . 1.0.0 `utils.logger`/MinifierLogger#
+    - Method: scip-python python . 1.0.0 `utils.logger`/MinifierLogger#log_error().
+    - Parameter: scip-python python . 1.0.0 `utils.logger`/MinifierLogger#log_error().(self)
+    - Function: scip-python python . 1.0.0 `utils.helper`/process_data().
+    - Module: scip-python python . 1.0.0 `utils.logger`/
     """
     
     def __init__(self, scip_index: Optional[Dict[str, Any]] = None, repo_path: str = "."):
@@ -188,6 +189,10 @@ class SymbolNameResolver:
             for sym in doc.get("symbols", []):
                 scip_id = sym.get("symbol", "")
                 if scip_id:
+                    # SKIP unresolved local symbols - they shouldn't be cached
+                    if scip_id.startswith("local "):
+                        continue
+                    
                     resolved = self._resolve_from_symbol_info(scip_id, sym, file_path)
                     self._cache[scip_id] = resolved
                     self._name_to_ids[resolved.display_name.lower()].append(scip_id)
@@ -199,12 +204,43 @@ class SymbolNameResolver:
                 
                 # Only index definitions (role bit 0)
                 if scip_id and (roles & 1):
+                    # SKIP unresolved local symbols
+                    if scip_id.startswith("local "):
+                        # BUT: Check if it was resolved by source_resolver
+                        resolved_name = occ.get("resolved_name")
+                        if resolved_name and resolved_name != scip_id:
+                            # Use the resolved name instead
+                            resolved = self._resolve_from_occurrence(scip_id, occ, doc, file_path)
+                            # Override with actual resolved name
+                            resolved.display_name = resolved_name
+                            resolved.qualified_name = self._build_qualified_name_with_resolved(
+                                resolved_name, file_path
+                            )
+                            self._cache[scip_id] = resolved
+                            self._name_to_ids[resolved_name.lower()].append(scip_id)
+                        # else: Skip - unresolved local symbol
+                        continue
+                    
                     if scip_id not in self._cache:
                         resolved = self._resolve_from_occurrence(scip_id, occ, doc, file_path)
                         self._cache[scip_id] = resolved
                         self._name_to_ids[resolved.display_name.lower()].append(scip_id)
         
         print(f"[SymbolNameResolver] Indexed {len(self._cache)} symbols", file=sys.stderr)
+    
+    def _build_qualified_name_with_resolved(self, resolved_name: str, file_path: Optional[str]) -> str:
+        """Build qualified name using a resolved display name."""
+        parts = []
+        
+        # Extract module from file path
+        if file_path:
+            module = file_path.replace("/", ".").replace("\\", ".")
+            if module.endswith(".py"):
+                module = module[:-3]
+            parts.append(module)
+        
+        parts.append(resolved_name)
+        return ".".join(parts)
     
     def resolve(self, scip_id: str) -> ResolvedSymbolInfo:
         """
@@ -220,7 +256,12 @@ class SymbolNameResolver:
         if scip_id in self._cache:
             return self._cache[scip_id]
         
-        # Parse and resolve
+        # IMPORTANT: Don't cache unresolved local symbols
+        if scip_id.startswith("local "):
+            # Return a temporary result but DON'T cache it
+            return self._parse_scip_symbol(scip_id)
+        
+        # Parse and resolve (non-local symbols)
         resolved = self._parse_scip_symbol(scip_id)
         self._cache[scip_id] = resolved
         self._name_to_ids[resolved.display_name.lower()].append(scip_id)
@@ -350,7 +391,15 @@ class SymbolNameResolver:
         )
     
     def _extract_display_name(self, scip_id: str) -> str:
-        """Extract human-readable name from SCIP ID."""
+        """
+        Extract human-readable name from SCIP ID.
+        
+        SCIP Format Analysis:
+        - `module.path`/ClassName#methodName().(paramName)
+        - After `/` and before `#` = class name
+        - After `#` and before `().` = method name
+        - Inside final `()` after `().` = parameter name
+        """
         if not scip_id:
             return ""
         
@@ -358,34 +407,77 @@ class SymbolNameResolver:
         if scip_id.startswith("local "):
             return scip_id
         
-        # Split by "/" to get path segments
-        parts = scip_id.split("/")
-        if not parts:
+        # Get the last meaningful segment after the package info
+        # Split by space first to skip "scip-python python . 1.0.0"
+        parts = scip_id.split(" ")
+        if len(parts) < 4:
             return scip_id
         
-        last_part = parts[-1]
+        # The descriptor part is everything after the version
+        descriptor = " ".join(parts[4:]) if len(parts) > 4 else parts[-1]
         
-        # Handle parameters: methodName().(paramName)
-        if last_part.startswith("(") and last_part.endswith(")"):
-            return last_part[1:-1]
+        # 1. Check for PARAMETER: pattern is methodName().(paramName)
+        param_match = re.search(r'\.\(([^)]+)\)$', descriptor)
+        if param_match:
+            return param_match.group(1)
         
-        # Remove trailing punctuation: ()., #, :
-        last_part = last_part.rstrip("().#:")
+        # 2. Check for METHOD: pattern is ClassName#methodName().
+        method_match = re.search(r'#([^#(]+)\(\)\.?$', descriptor)
+        if method_match:
+            return method_match.group(1)
         
-        # Remove backticks
-        last_part = last_part.strip("`")
+        # 3. Check for CLASS: pattern is /ClassName# or /`ClassName`#
+        class_match = re.search(r'/`?([^`#/]+)`?#$', descriptor)
+        if class_match:
+            return class_match.group(1)
         
-        # Handle method notation: ClassName#methodName
-        if "#" in last_part:
-            method_part = last_part.split("#")[-1]
-            method_part = method_part.rstrip("().")
-            return method_part
+        # 4. Check for MODULE: pattern ends with /
+        if descriptor.endswith('/'):
+            # Extract module name from backticks
+            module_match = re.search(r'`([^`]+)`/$', descriptor)
+            if module_match:
+                # Return just the last part of the module path
+                module_path = module_match.group(1)
+                return module_path.split('.')[-1]
         
-        return last_part
-    
+        # 5. Check for standalone FUNCTION: pattern is functionName().
+        func_match = re.search(r'/`?([^`#/]+)`?\(\)\.?$', descriptor)
+        if func_match:
+            return func_match.group(1)
+        
+        # 6. Check for VARIABLE: pattern is /`varName`. or /varName.
+        var_match = re.search(r'/`?([^`#/]+)`?\.?$', descriptor)
+        if var_match:
+            name = var_match.group(1)
+            # Don't return if it looks like a file path
+            if not name.endswith('.py'):
+                return name
+        
+        # Fallback: try to extract something meaningful
+        # Split by common delimiters and get the last clean part
+        for delim in ['#', '/']:
+            if delim in descriptor:
+                last_part = descriptor.split(delim)[-1]
+                # Clean up
+                clean = last_part.strip('`').rstrip('().')
+                if clean and not clean.startswith('('):
+                    return clean
+        
+        return scip_id
+
     def _determine_kind(self, scip_id: str, sym: Optional[Dict] = None) -> SymbolKind:
-        """Determine symbol kind from SCIP ID and optional symbol info."""
-        # Check symbol info first
+        """
+        Determine symbol kind from SCIP ID and optional symbol info.
+        
+        Detection order (most specific first):
+        1. Parameter: has ().(name) at the end
+        2. Method: has # followed by name()
+        3. Class: ends with # (after class name)
+        4. Function: has () but no #
+        5. Module: ends with /
+        6. Variable: everything else
+        """
+        # Check symbol info first (from SCIP index)
         if sym and "kind" in sym:
             kind_value = sym["kind"]
             kind_map = {
@@ -402,127 +494,167 @@ class SymbolNameResolver:
             if isinstance(kind_value, str) and kind_value.lower() in kind_map:
                 return kind_map[kind_value.lower()]
         
-        # Infer from symbol structure
         if not scip_id:
             return SymbolKind.UNKNOWN
         
-        # Parameters: ().(name)
-        if "().(" in scip_id or scip_id.endswith(")"):
-            if "(" in scip_id.split("/")[-1]:
-                last = scip_id.split("/")[-1]
-                if last.startswith("("):
-                    return SymbolKind.PARAMETER
-        
-        # Methods: ClassName#methodName().
-        if "#" in scip_id:
-            if "()" in scip_id or "()." in scip_id:
-                return SymbolKind.METHOD
-            return SymbolKind.PROPERTY
-        
-        # Functions: functionName().
-        if "()" in scip_id or "()." in scip_id:
-            return SymbolKind.FUNCTION
-        
-        # Modules: end with /
-        if scip_id.endswith("/"):
-            return SymbolKind.MODULE
-        
-        # Classes: `ClassName`#
-        if scip_id.endswith("#"):
-            return SymbolKind.CLASS
-        
         # Local variables
-        if "local " in scip_id:
+        if scip_id.startswith("local "):
             return SymbolKind.VARIABLE
         
+        # 1. PARAMETER: ends with ().(name)
+        # Pattern: methodName().(paramName)
+        if re.search(r'\.\([^)]+\)$', scip_id):
+            return SymbolKind.PARAMETER
+        
+        # 2. METHOD: has # and ()
+        # Pattern: ClassName#methodName().
+        if '#' in scip_id and re.search(r'#[^#]+\(\)', scip_id):
+            return SymbolKind.METHOD
+        
+        # 3. CLASS: ends with # (after class name, not method)
+        # Pattern: /ClassName# or /`ClassName`#
+        if scip_id.rstrip().endswith('#'):
+            return SymbolKind.CLASS
+        
+        # 4. PROPERTY: has # but no ()
+        # Pattern: ClassName#propertyName.
+        if '#' in scip_id and '()' not in scip_id:
+            return SymbolKind.PROPERTY
+        
+        # 5. FUNCTION: has () but no #
+        # Pattern: /functionName().
+        if '()' in scip_id and '#' not in scip_id:
+            return SymbolKind.FUNCTION
+        
+        # 6. MODULE: ends with /
+        if scip_id.rstrip().endswith('/'):
+            return SymbolKind.MODULE
+        
+        # Default to variable
         return SymbolKind.VARIABLE
-    
+
     def _kind_to_category(self, kind: SymbolKind) -> SymbolCategory:
         """Convert SymbolKind to broader SymbolCategory."""
         mapping = {
-            SymbolKind.CLASS: SymbolCategory.CLASS,
             SymbolKind.FUNCTION: SymbolCategory.FUNCTION,
             SymbolKind.METHOD: SymbolCategory.METHOD,
+            SymbolKind.CLASS: SymbolCategory.CLASS,
             SymbolKind.VARIABLE: SymbolCategory.VARIABLE,
             SymbolKind.CONSTANT: SymbolCategory.CONSTANT,
             SymbolKind.PARAMETER: SymbolCategory.PARAMETER,
             SymbolKind.MODULE: SymbolCategory.MODULE,
-            SymbolKind.IMPORT: SymbolCategory.IMPORT,
-            SymbolKind.PROPERTY: SymbolCategory.PROPERTY,
             SymbolKind.INTERFACE: SymbolCategory.CLASS,
+            SymbolKind.PROPERTY: SymbolCategory.PROPERTY,
+            SymbolKind.IMPORT: SymbolCategory.IMPORT,
             SymbolKind.ENUM: SymbolCategory.CLASS,
+            SymbolKind.UNKNOWN: SymbolCategory.UNKNOWN,
         }
         return mapping.get(kind, SymbolCategory.UNKNOWN)
-    
+
     def _build_qualified_name(self, scip_id: str, file_path: Optional[str]) -> str:
-        """Build a qualified name from SCIP ID."""
+        """
+        Build a fully qualified name from SCIP ID.
+        
+        Examples:
+        - Class: utils.logger.MinifierLogger
+        - Method: utils.logger.MinifierLogger.log_error
+        - Parameter: utils.logger.MinifierLogger.log_error.self
+        """
         parts = []
         
-        # Extract module from file path
-        if file_path:
-            module = file_path.replace("/", ".").replace("\\", ".")
-            if module.endswith(".py"):
-                module = module[:-3]
-            parts.append(module)
+        # Extract module from file path or SCIP ID
+        module_path = self._extract_module_path(scip_id, file_path)
+        if module_path:
+            parts.append(module_path)
         
-        # Parse SCIP path segments
-        scip_parts = scip_id.split("/")
-        for part in scip_parts:
-            # Skip scheme and package info
-            if part.startswith("scip-") or part in ("python", ".", "local"):
-                continue
-            if part.startswith("`") and part.endswith("`"):
-                continue  # Skip file markers
-            
-            # Clean up the part
-            clean = part.strip("`").rstrip("().#:")
-            if clean and clean not in ("", "."):
-                if "#" in clean:
-                    subparts = clean.split("#")
-                    parts.extend(p for p in subparts if p)
+        # Parse the SCIP descriptor part
+        scip_parts = scip_id.split(" ")
+        if len(scip_parts) < 4:
+            return self._extract_display_name(scip_id)
+        
+        descriptor = " ".join(scip_parts[4:]) if len(scip_parts) > 4 else scip_parts[-1]
+        
+        # Extract class name (after / and before #)
+        class_match = re.search(r'/`?([^`#/]+)`?#', descriptor)
+        if class_match:
+            parts.append(class_match.group(1))
+        
+        # Extract method name (after # and before ().)
+        method_match = re.search(r'#([^#(]+)\(\)', descriptor)
+        if method_match:
+            parts.append(method_match.group(1))
+        
+        # Extract parameter name (inside final parentheses)
+        param_match = re.search(r'\.\(([^)]+)\)$', descriptor)
+        if param_match:
+            parts.append(param_match.group(1))
+        
+        # If we got nothing from the descriptor, try display name
+        if len(parts) <= 1:
+            display = self._extract_display_name(scip_id)
+            if display and display != scip_id:
+                if parts:
+                    parts.append(display)
                 else:
-                    parts.append(clean)
+                    return display
         
         return ".".join(parts) if parts else self._extract_display_name(scip_id)
-    
+
     def _extract_module_path(self, scip_id: str, file_path: Optional[str]) -> Optional[str]:
-        """Extract Python module path."""
-        import re
+        """Extract Python module path from SCIP ID or file path."""
+        # Try to extract from SCIP ID first (more accurate)
+        # Pattern: `module.path`/
+        module_match = re.search(r'`([^`]+)`/', scip_id)
+        if module_match:
+            return module_match.group(1)
         
-        # Try from SCIP symbol
-        if "`" in scip_id:
-            matches = re.findall(r'`([^`]+)`', scip_id)
-            for match in matches:
-                if "/" not in match and not match.endswith(".py"):
-                    return match
-        
-        # Fall back to file path
+        # Fallback to file path
         if file_path:
             module = file_path.replace("/", ".").replace("\\", ".")
             if module.endswith(".py"):
                 module = module[:-3]
+            # Remove common prefixes
+            for prefix in ["src.", "lib.", "historepo_ai."]:
+                if module.startswith(prefix):
+                    module = module[len(prefix):]
             return module
         
         return None
     
-    def _extract_file_from_symbol(self, scip_id: str) -> Optional[str]:
-        """Try to extract file path from SCIP symbol."""
-        import re
-        matches = re.findall(r'`([^`]+\.py)`', scip_id)
-        if matches:
-            return matches[0]
+    def _extract_class_name(self, scip_id: str) -> Optional[str]:
+        """Extract class name from SCIP ID if present."""
+        # Pattern: /ClassName# or /`ClassName`#
+        class_match = re.search(r'/`?([^`#/]+)`?#', scip_id)
+        if class_match:
+            return class_match.group(1)
         return None
-    
+
+    def _extract_method_name(self, scip_id: str) -> Optional[str]:
+        """Extract method name from SCIP ID if present."""
+        # Pattern: #methodName().
+        method_match = re.search(r'#([^#(]+)\(\)', scip_id)
+        if method_match:
+            return method_match.group(1)
+        return None
+
     def _extract_parent_from_symbol(self, scip_id: str) -> Tuple[Optional[str], Optional[str]]:
         """Extract parent symbol from SCIP ID structure."""
-        if "#" not in scip_id:
-            return None, None
+        # For parameters, parent is the method
+        param_match = re.search(r'\.\([^)]+\)$', scip_id)
+        if param_match:
+            # Remove the parameter part to get method
+            method_scip = scip_id[:param_match.start()] + '.'
+            method_name = self._extract_method_name(scip_id)
+            return method_scip, method_name
         
-        parts = scip_id.rsplit("#", 1)
-        if len(parts) == 2:
-            parent_scip = parts[0] + "#"
-            parent_display = self._extract_display_name(parent_scip)
-            return parent_scip, parent_display
+        # For methods, parent is the class
+        if '#' in scip_id and '()' in scip_id:
+            # Extract class part
+            class_match = re.search(r'^(.*?#)([^(]+)\(\)', scip_id)
+            if class_match:
+                class_scip = class_match.group(1)
+                class_name = self._extract_class_name(scip_id)
+                return class_scip, class_name
         
         return None, None
     

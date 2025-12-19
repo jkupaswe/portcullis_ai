@@ -5,6 +5,7 @@ Resolves "local" variable names and provides actual source code snippets
 for symbols in SCIP indices by reading from git at specific commits.
 """
 import os
+import sys
 import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional, Any, Tuple
@@ -37,19 +38,34 @@ class SourceResolver:
             File content as string, or None if file doesn't exist
         """
         try:
+            # Normalize file path - remove leading slashes
+            file_path = file_path.lstrip("/")
+            
             result = subprocess.run(
                 ["git", "show", f"{commit_hash}:{file_path}"],
+                cwd=self.repo_path,
                 capture_output=True,
                 text=True,
-                cwd=self.repo_path,
                 timeout=10
             )
             
             if result.returncode == 0:
                 return result.stdout
-            return None
+            else:
+                # Log the error for debugging
+                if result.stderr:
+                    print(f"[SourceResolver] git show failed for {file_path}@{commit_hash[:8]}: {result.stderr.strip()[:100]}", 
+                          file=sys.stderr)
+                return None
             
-        except (subprocess.TimeoutExpired, FileNotFoundError):
+        except subprocess.TimeoutExpired:
+            print(f"[SourceResolver] git show timed out for {file_path}", file=sys.stderr)
+            return None
+        except FileNotFoundError:
+            print(f"[SourceResolver] git not found", file=sys.stderr)
+            return None
+        except Exception as e:
+            print(f"[SourceResolver] Error reading {file_path}: {e}", file=sys.stderr)
             return None
     
     def get_file_content_from_disk(self, file_path: str) -> Optional[str]:
@@ -63,12 +79,21 @@ class SourceResolver:
             File content as string, or None if file doesn't exist
         """
         try:
+            # Normalize file path
+            file_path = file_path.lstrip("/")
             full_path = os.path.join(self.repo_path, file_path)
-            if os.path.exists(full_path):
-                with open(full_path, 'r', encoding='utf-8', errors='ignore') as f:
-                    return f.read()
-            return None
-        except Exception:
+            
+            if not os.path.exists(full_path):
+                # Try without normalization in case path is already absolute
+                if os.path.isabs(file_path) and os.path.exists(file_path):
+                    full_path = file_path
+                else:
+                    return None
+            
+            with open(full_path, 'r', encoding='utf-8', errors='replace') as f:
+                return f.read()
+        except Exception as e:
+            print(f"[SourceResolver] Error reading {file_path} from disk: {e}", file=sys.stderr)
             return None
     
     def resolve_symbol_at_position(
@@ -92,10 +117,13 @@ class SourceResolver:
         Returns:
             The actual symbol name, or None if not found
         """
-        if commit_hash:
+        # IMPORTANT: For worktree indexing, prefer disk over git show
+        # Try disk first, fall back to git show
+        content = self.get_file_content_from_disk(file_path)
+        
+        if not content and commit_hash:
+            # Only try git show if disk read failed
             content = self.get_file_content_at_commit(file_path, commit_hash)
-        else:
-            content = self.get_file_content_from_disk(file_path)
         
         if not content:
             return None
@@ -122,10 +150,11 @@ class SourceResolver:
         commit_hash: Optional[str] = None
     ) -> Optional[str]:
         """Get a specific line from a file."""
-        if commit_hash:
+        # IMPORTANT: For worktree indexing, prefer disk over git show
+        content = self.get_file_content_from_disk(file_path)
+        
+        if not content and commit_hash:
             content = self.get_file_content_at_commit(file_path, commit_hash)
-        else:
-            content = self.get_file_content_from_disk(file_path)
         
         if not content:
             return None
@@ -220,12 +249,16 @@ class DocumentSourceResolver:
             # Parse range (SCIP format: [line, start, end] or [startLine, start, endLine, end])
             if len(range_data) == 3:
                 # Single line: [line, start, end]
-                line, start_char, end_char = range_data
-            elif len(range_data) == 4:
+                line, start_char, end_char = range_data[0], range_data[1], range_data[2]
+            elif len(range_data) >= 4:
                 # Multi-line: [startLine, start, endLine, end]
-                # For now, just use start position
-                line, start_char = range_data[0], range_data[1]
-                end_char = range_data[3] if range_data[2] == range_data[0] else range_data[1] + 20
+                line = range_data[0]
+                start_char = range_data[1]
+                end_line = range_data[2]
+                end_char = range_data[3]
+                # For multi-line, handle appropriately
+                if end_line != line:
+                    end_char = start_char + 50  # Use reasonable max for identifier
             else:
                 continue
             
@@ -255,33 +288,99 @@ class DocumentSourceResolver:
         commit_hash: Optional[str] = None,
         replace_symbol: bool = True
     ) -> Dict[str, Any]:
-        """
-        Add resolved names to all occurrences in a document.
+        """Add resolved names to all occurrences in a document."""
+        import sys
         
-        Args:
-            document: SCIP document dict
-            commit_hash: Git commit hash
-            replace_symbol: If True, replace "local X" with resolved name in symbol field
+        debug_limit = 10
+        debug_printed = 0
+        file_path = document.get("relative_path", "")
+        occurrences = document.get("occurrences", [])
         
-        Modifies the document in-place and returns it.
-        """
-        resolved_names = self.resolve_document_names(document, commit_hash)
+        # IMPORTANT: Try to get content from document's text field first,
+        # then from disk, and only then from git
+        content = None
         
-        for occ in document.get("occurrences", []):
-            symbol = occ.get("symbol", "")
-            if symbol in resolved_names:
-                resolved_name = resolved_names[symbol]
-                occ["resolved_name"] = resolved_name
-                
-                # Optionally replace the symbol field itself
+        # 1. Try document's embedded text
+        if document.get("text"):
+            content = document["text"]
+        
+        # 2. Try reading from disk (for worktree case)
+        if not content:
+            content = self.source_resolver.get_file_content_from_disk(file_path)
+        
+        # 3. Fall back to git show
+        if not content and commit_hash:
+            content = self.source_resolver.get_file_content_at_commit(file_path, commit_hash)
+        
+        if not content:
+            if debug_printed < debug_limit:
+                print(f"[SourceResolver] Could not read content for {file_path}", file=sys.stderr)
+            return document
+        
+        lines = content.splitlines()
+
+        for occ in occurrences:
+            sym = occ.get("symbol", "")
+            if not sym.startswith("local "):
+                continue
+
+            occ_range = occ.get("range", [])
+            
+            # Parse range (3 or 4 elements)
+            if len(occ_range) == 3:
+                line = occ_range[0]
+                start_char = occ_range[1]
+                end_char = occ_range[2]
+            elif len(occ_range) >= 4:
+                line = occ_range[0]
+                start_char = occ_range[1]
+                end_char = occ_range[3]
+            else:
+                continue
+
+            # Validate line number
+            if line < 0 or line >= len(lines):
+                continue
+            
+            target_line = lines[line]
+            
+            # Validate character positions
+            if end_char > len(target_line):
+                end_char = len(target_line)
+            
+            if start_char < 0 or start_char >= len(target_line):
+                continue
+
+            # Extract the symbol text
+            raw_text = target_line[start_char:end_char]
+            resolved = raw_text.strip()
+            
+            # Handle single-character valid Python identifiers (like 'k', 'v' in comprehensions)
+            if len(resolved) == 1 and resolved.isidentifier():
+                # Valid single-char identifier (common in list comprehensions)
+                occ["resolved_name"] = resolved
                 if replace_symbol:
-                    # Create a proper symbol string with the resolved name
-                    # Format: scip-python python local `file.py`/resolved_name.
-                    file_path = document.get("relative_path", "unknown")
-                    new_symbol = f"scip-python python local `{file_path}`/{resolved_name}."
-                    occ["original_symbol"] = symbol  # Keep the original
-                    occ["symbol"] = new_symbol
-        
+                    occ["symbol"] = resolved
+                continue
+            
+            # Skip if empty or just punctuation
+            if not resolved or not resolved[0].isalpha() and resolved[0] != '_':
+                if debug_printed < debug_limit:
+                    preview = target_line[:100] + "..." if len(target_line) > 100 else target_line
+                    print(
+                        f"[SourceResolver] extracted empty/invalid symbol: "
+                        f"file={file_path} range={occ_range} symbol={sym} "
+                        f"raw_text={raw_text!r} line_preview={preview!r}",
+                        file=sys.stderr,
+                    )
+                    debug_printed += 1
+                continue
+
+            occ["resolved_name"] = resolved
+
+            if replace_symbol:
+                occ["symbol"] = resolved
+
         return document
 
 
