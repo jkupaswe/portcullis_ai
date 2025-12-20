@@ -425,21 +425,68 @@ async def handle_agentic_tool(
                 output += "## 📈 Symbol Stability\n\n"
                 unstable = await temporal.get_unstable_symbols(threshold=0.5)
                 
+                # Also get breaking changes to cross-reference
+                breaking_symbol_ids = set()
+                breaking_changes_for_stability = []
+                try:
+                    breaking_changes_for_stability = await temporal.get_breaking_changes_since(since_commit)
+                    if not breaking_changes_for_stability and hasattr(temporal, '_current_context') and temporal._current_context:
+                        ctx = temporal._current_context
+                        if ctx.recent_breaking_changes:
+                            breaking_changes_for_stability = [
+                                {'symbol': bc.symbol_id, 'change_type': bc.change_type.value if hasattr(bc.change_type, 'value') else str(bc.change_type)}
+                                for bc in ctx.recent_breaking_changes
+                            ]
+                    breaking_symbol_ids = {bc.get('symbol', bc.get('symbol_id', '')) for bc in breaking_changes_for_stability}
+                except Exception:
+                    pass  # Silently continue if breaking changes unavailable
+                
+                # Count symbols with breaking changes
+                breaking_count = len(breaking_symbol_ids)
+                unstable_count = len(unstable) if unstable else 0
+                
+                # Summary line
+                if unstable_count > 0 or breaking_count > 0:
+                    output += f"**Summary:** {unstable_count} unstable (high churn) | {breaking_count} with breaking changes\n\n"
+                
                 if unstable and len(unstable) > 0:
-                    output += f"Found **{len(unstable)}** unstable symbols (stability < 0.5):\n\n"
-                    output += "| Symbol | Stability | Changes |\n"
-                    output += "|--------|-----------|--------|\n"
+                    output += f"### Unstable Symbols (stability < 0.5)\n\n"
+                    output += f"Found **{len(unstable)}** unstable symbols:\n\n"
+                    output += "| Symbol | Stability | Changes | Breaking? |\n"
+                    output += "|--------|-----------|--------|----------|\n"
                     for symbol in unstable[:10]:
                         name = symbol.get('symbol', symbol.get('name', 'unknown'))
+                        symbol_id = symbol.get('symbol_id', name)
                         stability = symbol.get('stability_score', 0)
                         changes = symbol.get('total_changes', symbol.get('total_modifications', 0))
-                        output += f"| `{name}` | {stability:.2f} | {changes} |\n"
+                        has_breaking = "🔴 Yes" if symbol_id in breaking_symbol_ids or name in breaking_symbol_ids else "—"
+                        output += f"| `{name}` | {stability:.2f} | {changes} | {has_breaking} |\n"
                     if len(unstable) > 10:
                         output += f"\n*...and {len(unstable) - 10} more*\n"
+                    output += "\n"
                 else:
-                    output += "✅ All tracked symbols are stable (stability ≥ 0.5)\n"
+                    output += "✅ All tracked symbols are stable (stability ≥ 0.5)\n\n"
                 
-                output += "\n"
+                # Show stable symbols that have breaking changes (the dangerous case!)
+                if breaking_count > 0 and unstable_count == 0:
+                    output += "⚠️ **Warning:** All symbols appear stable by churn metrics, but breaking changes were detected.\n"
+                    output += "This may indicate API deletions or signature changes in otherwise stable code.\n\n"
+                elif breaking_count > 0:
+                    # Find breaking changes on symbols NOT in the unstable list
+                    unstable_symbol_ids = {s.get('symbol_id', s.get('symbol', '')) for s in (unstable or [])}
+                    stable_with_breaking = breaking_symbol_ids - unstable_symbol_ids
+                    if stable_with_breaking:
+                        output += f"### Stable Symbols with Breaking Changes\n\n"
+                        output += f"⚠️ **{len(stable_with_breaking)}** symbols appear stable but have breaking changes:\n\n"
+                        for symbol_id in list(stable_with_breaking)[:5]:
+                            # Find the change type
+                            change_info = next((bc for bc in breaking_changes_for_stability if bc.get('symbol', bc.get('symbol_id')) == symbol_id), {})
+                            change_type = change_info.get('change_type', 'unknown')
+                            output += f"- `{symbol_id}` — {change_type}\n"
+                        if len(stable_with_breaking) > 5:
+                            output += f"\n*...and {len(stable_with_breaking) - 5} more*\n"
+                        output += "\n"
+                
             except Exception as e:
                 output += f"⚠️ Error analyzing symbol stability: {e}\n\n"
         
@@ -697,7 +744,7 @@ async def handle_agentic_tool(
                 type="text",
                 text="❌ Temporal service not available. Run `historepo_status` to check."
             )]
-        
+        router = get_agentic_router()
         # Create async job
         job_id = router.create_job("full_analysis")
         
@@ -733,6 +780,8 @@ async def handle_agentic_tool(
     elif name == "historepo_check_job_status":
         job_id = arguments["job_id"]
         
+
+        router = get_agentic_router()
         status = router.get_job_status(job_id)
         if not status:
             return [TextContent(type="text", text=f"❌ Job `{job_id}` not found.")]
@@ -815,6 +864,7 @@ async def _handle_architecture_audit(
     services: Dict[str, Any]
 ) -> str:
     """Handle comprehensive architecture audit."""
+    
     output = "# 🏗️ Architecture Audit\n\n"
     
     repo_path = arguments.get("repo_path", ".")

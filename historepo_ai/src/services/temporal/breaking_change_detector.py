@@ -4,6 +4,7 @@ Detects potentially breaking changes in code evolution.
 from typing import Dict, List, Optional, Set, Tuple, Any, Union
 from datetime import datetime, timezone
 import hashlib
+import sys
 from collections import defaultdict
 
 from models.temporal_schemas import (
@@ -12,6 +13,7 @@ from models.temporal_schemas import (
 )
 from services.git_service import GitService
 from services.graph import NetworkXDependencyGraph
+from services.temporal.dependency_tracker import ARCHITECTURAL_CATEGORIES, is_architectural_symbol
 
 # Import IndexedCommit for type hints - use TYPE_CHECKING to avoid circular imports
 from typing import TYPE_CHECKING
@@ -272,91 +274,263 @@ class BreakingChangeDetector:
         curr_commit: "IndexedCommit"
     ) -> List[SymbolChange]:
         """
-        Detect breaking changes within a single delta.
+        Detect breaking changes from a delta between commits.
         
-        UPDATED: Now uses the per-commit graph for accurate dependent counts.
+        Args:
+            removed: Symbols that were removed
+            modified: Pairs of (before, after) for modified symbols
+            prev_commit: The previous commit's indexed data
+            curr_commit: The current commit's indexed data
+            
+        Returns:
+            List of SymbolChange objects representing breaking changes
         """
-        breaking = []
+        breaking_changes: List[SymbolChange] = []
         
-        # Get the previous commit's graph for accurate dependent lookup
-        prev_graph = None
-        if hasattr(self, '_commit_graph_manager') and self._commit_graph_manager:
-            # Use sync wrapper or cache - in practice you'd make this async
-            # For now we use the indexed commit's dependencies
-            pass
-        
-        # Deleted public symbols
-        for symbol in removed:
-            if symbol.visibility == 'public':
-                # Count dependents from the previous commit's state
-                dependents = [
-                    e.source_symbol for e in prev_commit.dependencies
-                    if e.target_symbol == symbol.symbol_id
-                ]
+        # Check removed symbols (deletions are potentially breaking)
+        for sym in removed:
+            # Skip non-architectural symbols
+            if not self._is_architectural_symbol(sym):
+                continue
+            
+            # Count dependents to assess risk
+            dependent_count = self._count_dependents(sym.symbol_id, prev_commit)
+            
+            if dependent_count > 0:
+                risk_level = self._calculate_deletion_risk(dependent_count, sym.symbol_id)
                 
-                breaking.append(SymbolChange(
-                    symbol_id=symbol.symbol_id,
+                change = SymbolChange(
+                    symbol_id=sym.symbol_id,
+                    name=sym.name,
+                    kind=sym.kind,
                     change_type=ChangeType.DELETED,
-                    before=symbol,
+                    file_path=sym.file_path,
+                    old_line=sym.line_number,
+                    new_line=None,
+                    old_signature=sym.signature,
+                    new_signature=None,
+                    old_visibility=sym.visibility,
+                    new_visibility=None,
+                    commit_hash=curr_commit.commit_hash,
+                    risk_level=risk_level.value if hasattr(risk_level, 'value') else str(risk_level),
+                    signature_diff=None,
+                    before=sym,
                     after=None,
-                    commit_hash=curr_commit.commit_hash,
-                    commit_message=curr_commit.message,
-                    author=curr_commit.author,
-                    timestamp=curr_commit.timestamp,
-                    breaking_change_risk=self._calculate_deletion_risk(len(dependents)),
-                    affected_dependents=dependents
-                ))
+                    commit_message=getattr(curr_commit, 'message', ''),
+                    author=getattr(curr_commit, 'author', ''),
+                    timestamp=getattr(curr_commit, 'timestamp', None),
+                    dependent_count=dependent_count,
+                )
+                breaking_changes.append(change)
         
-        # Modified public symbols with signature changes
-        for prev_snap, curr_snap in modified:
-            if prev_snap.signature != curr_snap.signature and prev_snap.visibility == 'public':
-                dependents = [
-                    e.source_symbol for e in prev_commit.dependencies
-                    if e.target_symbol == prev_snap.symbol_id
-                ]
+        # Check modified symbols for signature changes
+        for before, after in modified:
+            # Skip non-architectural symbols
+            if not self._is_architectural_symbol(before):
+                continue
+            
+            # Check for signature changes
+            old_sig = before.signature or ""
+            new_sig = after.signature or ""
+            
+            if old_sig != new_sig and self._is_breaking_signature_change(old_sig, new_sig):
+                dependent_count = self._count_dependents(before.symbol_id, prev_commit)
+                risk_level = self._calculate_signature_change_risk(dependent_count, before.symbol_id, "signature")
+                signature_diff = self._compute_signature_diff(old_sig, new_sig)
                 
-                breaking.append(SymbolChange(
-                    symbol_id=prev_snap.symbol_id,
+                change = SymbolChange(
+                    symbol_id=before.symbol_id,
+                    name=before.name,
+                    kind=before.kind,
                     change_type=ChangeType.SIGNATURE_CHANGED,
-                    before=prev_snap,
-                    after=curr_snap,
+                    file_path=after.file_path,
+                    old_line=before.line_number,
+                    new_line=after.line_number,
+                    old_signature=old_sig,
+                    new_signature=new_sig,
+                    old_visibility=before.visibility,
+                    new_visibility=after.visibility,
                     commit_hash=curr_commit.commit_hash,
-                    commit_message=curr_commit.message,
-                    author=curr_commit.author,
-                    timestamp=curr_commit.timestamp,
-                    signature_diff=self._compute_signature_diff(
-                        prev_snap.signature, curr_snap.signature
-                    ),
-                    breaking_change_risk=self._calculate_signature_change_risk(len(dependents)),
-                    affected_dependents=dependents
-                ))
+                    risk_level=risk_level.value if hasattr(risk_level, 'value') else str(risk_level),
+                    signature_diff=signature_diff,
+                    before=before,
+                    after=after,
+                    commit_message=getattr(curr_commit, 'message', ''),
+                    author=getattr(curr_commit, 'author', ''),
+                    timestamp=getattr(curr_commit, 'timestamp', None),
+                    dependent_count=dependent_count,
+                )
+                breaking_changes.append(change)
+            
+            # Check for visibility changes (public -> private is breaking)
+            old_vis = before.visibility or "public"
+            new_vis = after.visibility or "public"
+            
+            if old_vis == "public" and new_vis in ("private", "protected"):
+                dependent_count = self._count_dependents(before.symbol_id, prev_commit)
+                
+                if dependent_count > 0:
+                    risk_level = self._calculate_signature_change_risk(dependent_count, before.symbol_id, "visibility")
+                    
+                    change = SymbolChange(
+                        symbol_id=before.symbol_id,
+                        name=before.name,
+                        kind=before.kind,
+                        change_type=ChangeType.VISIBILITY_CHANGED,
+                        file_path=after.file_path,
+                        old_line=before.line_number,
+                        new_line=after.line_number,
+                        old_signature=before.signature,
+                        new_signature=after.signature,
+                        old_visibility=old_vis,
+                        new_visibility=new_vis,
+                        commit_hash=curr_commit.commit_hash,
+                        risk_level=risk_level.value if hasattr(risk_level, 'value') else str(risk_level),
+                        signature_diff=None,
+                        before=before,
+                        after=after,
+                        commit_message=getattr(curr_commit, 'message', ''),
+                        author=getattr(curr_commit, 'author', ''),
+                        timestamp=getattr(curr_commit, 'timestamp', None),
+                        dependent_count=dependent_count,
+                    )
+                    breaking_changes.append(change)
         
-        return breaking
+        return breaking_changes
+
+    def _is_architectural_symbol(self, sym: SymbolSnapshot) -> bool:
+        """Check if a symbol is architectural (class, function, method, module)."""
+        return sym.kind in ARCHITECTURAL_CATEGORIES
+
+    def _is_breaking_signature_change(self, old_sig: str, new_sig: str) -> bool:
+        """
+        Determine if a signature change is breaking.
+        
+        Breaking changes include:
+        - Removing parameters
+        - Changing parameter types
+        - Changing return type
+        - Removing default values
+        """
+        if not old_sig or not new_sig:
+            return False
+        
+        old_params = self._extract_params(old_sig)
+        new_params = self._extract_params(new_sig)
+        
+        # Removing parameters is breaking
+        if len(new_params) < len(old_params):
+            return True
+        
+        # Changing existing parameter names/types could be breaking
+        for i, old_param in enumerate(old_params):
+            if i >= len(new_params):
+                return True
+            if old_param != new_params[i]:
+                # Parameter changed - could be breaking
+                return True
+        
+        return False
+
+    def _extract_params(self, signature: str) -> List[str]:
+        """Extract parameter list from a signature string."""
+        import re
+        # Match content inside parentheses
+        match = re.search(r'\(([^)]*)\)', signature)
+        if not match:
+            return []
+        
+        params_str = match.group(1).strip()
+        if not params_str:
+            return []
+        
+        # Split by comma, handling nested types
+        params = []
+        depth = 0
+        current = []
+        for char in params_str:
+            if char in '([{<':
+                depth += 1
+                current.append(char)
+            elif char in ')]}>':
+                depth -= 1
+                current.append(char)
+            elif char == ',' and depth == 0:
+                params.append(''.join(current).strip())
+                current = []
+            else:
+                current.append(char)
+        
+        if current:
+            params.append(''.join(current).strip())
+        
+        return params
+
+    def _count_dependents(self, symbol_id: str, commit: "IndexedCommit") -> int:
+        """Count how many symbols depend on this one."""
+        count = 0
+        for dep in commit.dependencies:
+            if dep.target_symbol == symbol_id:
+                count += 1
+        return count
     
-    def _calculate_deletion_risk(self, dependent_count: int) -> BreakingChangeRisk:
+    def _calculate_deletion_risk(self, dependent_count: int, symbol_id: str = "") -> BreakingChangeRisk:
         """Calculate risk level for a deleted symbol."""
-        if dependent_count >= 10:
-            return BreakingChangeRisk.CRITICAL
-        elif dependent_count >= 5:
-            return BreakingChangeRisk.HIGH
-        elif dependent_count >= 1:
-            return BreakingChangeRisk.MEDIUM
-        return BreakingChangeRisk.LOW
+        if dependent_count > 10:
+            risk = BreakingChangeRisk.CRITICAL
+        elif dependent_count > 5:
+            risk = BreakingChangeRisk.HIGH
+        elif dependent_count > 0:
+            risk = BreakingChangeRisk.MEDIUM
+        else:
+            risk = BreakingChangeRisk.LOW
+        
+        print(f"[RiskCalc] DELETION: {symbol_id[:60] if symbol_id else 'unknown'}"
+              f" | dependents={dependent_count} | risk={risk.value}", file=sys.stderr)
+        return risk
     
-    def _calculate_signature_change_risk(self, dependent_count: int) -> BreakingChangeRisk:
+    def _calculate_signature_change_risk(self, dependent_count: int, symbol_id: str = "", change_type: str = "signature") -> BreakingChangeRisk:
         """Calculate risk level for a signature change."""
-        if dependent_count >= 10:
-            return BreakingChangeRisk.HIGH
-        elif dependent_count >= 5:
-            return BreakingChangeRisk.MEDIUM
-        elif dependent_count >= 1:
-            return BreakingChangeRisk.LOW
-        return BreakingChangeRisk.NONE
+        if dependent_count > 20:
+            risk = BreakingChangeRisk.HIGH
+        elif dependent_count > 5:
+            risk = BreakingChangeRisk.MEDIUM
+        elif dependent_count > 0:
+            risk = BreakingChangeRisk.LOW
+        else:
+            risk = BreakingChangeRisk.NONE
+        
+        print(f"[RiskCalc] {change_type.upper()}: {symbol_id[:60] if symbol_id else 'unknown'}"
+              f" | dependents={dependent_count} | risk={risk.value}", file=sys.stderr)
+        return risk
     
     def _compute_signature_diff(self, old_sig: str, new_sig: str) -> str:
-        """Compute a human-readable diff between signatures."""
-        if old_sig == new_sig:
+        """Compute a human-readable diff between two signatures."""
+        if not old_sig and not new_sig:
             return ""
-        return f"- {old_sig}\n+ {new_sig}"
-    
-    # ...existing code...
+        if not old_sig:
+            return f"Added: {new_sig}"
+        if not new_sig:
+            return f"Removed: {old_sig}"
+        
+        # Extract parameters for comparison
+        old_params = self._extract_params(old_sig)
+        new_params = self._extract_params(new_sig)
+        
+        changes = []
+        
+        # Check for removed parameters
+        for i, param in enumerate(old_params):
+            if i >= len(new_params):
+                changes.append(f"Removed param: {param}")
+            elif param != new_params[i]:
+                changes.append(f"Changed param {i}: {param} -> {new_params[i]}")
+        
+        # Check for added parameters
+        for i in range(len(old_params), len(new_params)):
+            changes.append(f"Added param: {new_params[i]}")
+        
+        if changes:
+            return "; ".join(changes)
+        
+        return f"{old_sig} -> {new_sig}"
