@@ -2,16 +2,17 @@
 
 from .dependency_graph import (
     RustworkxDependencyGraph,
-    NetworkXDependencyGraph,
-    create_dependency_graph,
     CouplingMetrics,
     ImpactAnalysis,
-    DependencyEdge,
     HAS_GRAPH_LIBRARY,
+    HAS_NETWORKX_GRAPH,
     HAS_RUSTWORKX,
     HAS_NETWORKX,
-    HAS_NETWORKX_GRAPH,
+    create_dependency_graph,
 )
+
+# Backward compatibility alias
+NetworkXDependencyGraph = RustworkxDependencyGraph
 
 from .incremental_dependency_graph import (
     IncrementalDependencyGraph,
@@ -24,52 +25,45 @@ from .commit_graph_manager import (
     CommitGraphInfo,
 )
 
-# Export architectural filter from dependency_tracker for reuse
+# Import architectural categories from dependency_tracker
 try:
     from services.temporal.dependency_tracker import (
         ARCHITECTURAL_CATEGORIES,
         is_architectural_symbol,
     )
 except ImportError:
-    ARCHITECTURAL_CATEGORIES = {'module', 'class', 'function', 'method'}
+    # Define locally if dependency_tracker not available
+    ARCHITECTURAL_CATEGORIES = frozenset({'module', 'class', 'function', 'method'})
+    
     def is_architectural_symbol(category: str, symbol_id: str = "") -> bool:
-        if category not in ARCHITECTURAL_CATEGORIES:
-            return False
-        if symbol_id:
-            is_local = (
-                symbol_id.startswith("scip-python python local") or
-                symbol_id.startswith("scip-python python . ")
-            )
-            if not is_local:
-                return False
-        return True
-
+        return category in ARCHITECTURAL_CATEGORIES
 
 __all__ = [
     # Main graph class
     "RustworkxDependencyGraph",
-    "NetworkXDependencyGraph",
+    "NetworkXDependencyGraph",  # Backward compat alias
+    
+    # Factory function
     "create_dependency_graph",
     
-    # Metrics
+    # Data classes
     "CouplingMetrics",
     "ImpactAnalysis",
-    "DependencyEdge",
     
-    # Incremental
+    # Feature flags
+    "HAS_GRAPH_LIBRARY",
+    "HAS_NETWORKX_GRAPH",
+    "HAS_RUSTWORKX",
+    "HAS_NETWORKX",
+    
+    # Incremental graph
     "IncrementalDependencyGraph",
     "GraphDelta",
     "create_incremental_graph",
     
-    # Manager
+    # Commit graph manager
     "CommitGraphManager",
     "CommitGraphInfo",
-    
-    # Flags
-    "HAS_GRAPH_LIBRARY",
-    "HAS_RUSTWORKX",
-    "HAS_NETWORKX",
-    "HAS_NETWORKX_GRAPH",
     
     # Architectural filtering
     "ARCHITECTURAL_CATEGORIES",

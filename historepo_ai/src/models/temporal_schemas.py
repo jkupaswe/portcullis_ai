@@ -29,15 +29,145 @@ class BreakingChangeRisk(Enum):
 
 
 class DependencyType(Enum):
-    """Type of dependency relationship."""
+    """
+    Type of dependency relationship between symbols.
+    Phase 1 & 3 Enhancements included.
+    """
+    # Standard relationships
     IMPORT = "import"
     CALL = "call"
     INHERITANCE = "inheritance"
     IMPLEMENTATION = "implementation"
     TYPE_REFERENCE = "type_reference"
-    INSTANTIATION = "instantiation"
     PARAMETER = "parameter"
     RETURN_TYPE = "return_type"
+    
+    # Phase 1: Enhanced Granularity
+    INSTANTIATION = "instantiation"       # obj = MyClass()
+    METHOD_CALL = "method_call"           # obj.method()
+    STATIC_CALL = "static_call"           # MyClass.static_method()
+    CLASS_CALL = "class_call"             # MyClass.class_method()
+    ATTRIBUTE_ACCESS = "attribute_access" # obj.property
+    
+    # Fallback
+    REFERENCE = "reference"
+    
+    @classmethod
+    def from_string(cls, s: str) -> "DependencyType":
+        """Convert string to DependencyType with fallback."""
+        if not s:
+            return cls.REFERENCE
+        try:
+            return cls(s.lower())
+        except ValueError:
+            # Try matching by name
+            for member in cls:
+                if member.name.lower() == s.lower():
+                    return member
+            return cls.REFERENCE
+
+
+@dataclass
+class ImpactAnalysis:
+    """
+    Enhanced impact analysis with breakdown by dependency type.
+    
+    Phase 3: Provides detailed risk assessment based on:
+    - Dependency type weights (instantiation > inheritance > method_call > call)
+    - Subclass count and inheritance depth
+    - Transitive dependent analysis
+    """
+    symbol_id: str
+    risk_level: str  # "critical", "high", "medium", "low", "none"
+    risk_score: float  # 0.0 to 1.0
+    
+    # Standard counts
+    direct_dependents: int = 0
+    transitive_dependents: int = 0
+    
+    # Context
+    affected_files: List[str] = field(default_factory=list)
+    explanation: str = ""
+    suggestions: List[str] = field(default_factory=list)
+    
+    # Phase 3: Detailed Breakdown by dependency type
+    instantiation_count: int = 0
+    method_call_count: int = 0
+    static_call_count: int = 0
+    inheritance_count: int = 0
+    import_count: int = 0
+    call_count: int = 0
+    attribute_access_count: int = 0
+    reference_count: int = 0
+    
+    # Phase 3: Inheritance impact
+    subclass_count: int = 0
+    inheritance_depth: int = 0
+    
+    # For backward compatibility - computed property
+    @property
+    def dependency_breakdown(self) -> Dict[str, int]:
+        """Return dependency counts as a dictionary."""
+        return {
+            "instantiation": self.instantiation_count,
+            "method_call": self.method_call_count,
+            "static_call": self.static_call_count,
+            "inheritance": self.inheritance_count,
+            "import": self.import_count,
+            "call": self.call_count,
+            "attribute_access": self.attribute_access_count,
+            "reference": self.reference_count,
+        }
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return {
+            "symbol_id": self.symbol_id,
+            "risk_level": self.risk_level,
+            "risk_score": self.risk_score,
+            "metrics": {
+                "direct_dependents": self.direct_dependents,
+                "transitive_dependents": self.transitive_dependents,
+                "subclass_count": self.subclass_count,
+                "inheritance_depth": self.inheritance_depth,
+            },
+            "dependency_breakdown": self.dependency_breakdown,
+            "affected_files": self.affected_files[:10],  # Truncate for sanity
+            "explanation": self.explanation,
+            "suggestions": self.suggestions,
+            "inheritance_impact": {
+                "subclass_count": self.subclass_count,
+                "inheritance_depth": self.inheritance_depth,
+            }
+        }
+    
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "ImpactAnalysis":
+        """Create from dictionary."""
+        breakdown = data.get("dependency_breakdown", {})
+        metrics = data.get("metrics", {})
+        inheritance = data.get("inheritance_impact", {})
+        
+        return cls(
+            symbol_id=data.get("symbol_id", ""),
+            risk_level=data.get("risk_level", "none"),
+            risk_score=data.get("risk_score", 0.0),
+            direct_dependents=metrics.get("direct_dependents", data.get("direct_dependents", 0)),
+            transitive_dependents=metrics.get("transitive_dependents", data.get("transitive_dependents", 0)),
+            affected_files=data.get("affected_files", []),
+            explanation=data.get("explanation", ""),
+            suggestions=data.get("suggestions", []),
+            instantiation_count=breakdown.get("instantiation", 0),
+            method_call_count=breakdown.get("method_call", 0),
+            static_call_count=breakdown.get("static_call", 0),
+            inheritance_count=breakdown.get("inheritance", 0),
+            import_count=breakdown.get("import", 0),
+            call_count=breakdown.get("call", 0),
+            attribute_access_count=breakdown.get("attribute_access", 0),
+            reference_count=breakdown.get("reference", 0),
+            subclass_count=inheritance.get("subclass_count", metrics.get("subclass_count", 0)),
+            inheritance_depth=inheritance.get("inheritance_depth", metrics.get("inheritance_depth", 0)),
+        )
 
 
 @dataclass

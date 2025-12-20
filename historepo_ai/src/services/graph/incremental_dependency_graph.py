@@ -224,17 +224,12 @@ class IncrementalDependencyGraph:
         """Count edges by dependency type for a symbol."""
         return self._graph.count_edges_by_type(symbol_id)
 
-    def iter_dependencies(self) -> "Iterator[Tuple[str, str, Dict[str, Any]]]":
+    def iter_dependencies(self) -> Iterator[Tuple[str, str, Dict[str, Any]]]:
         """Iterate over all dependencies in the graph."""
         return self._graph.iter_dependencies()
 
-    def iter_symbols(self) -> "Iterator[Tuple[str, Dict[str, Any]]]":
-        """
-        Iterate over all symbols in the graph.
-        
-        Yields:
-            Tuples of (symbol_id, symbol_data_dict)
-        """
+    def iter_symbols(self) -> Iterator[Tuple[str, Dict[str, Any]]]:
+        """Iterate over all symbols in the graph."""
         return self._graph.iter_symbols()
     
     # ==================== Additional Delegated Methods ====================

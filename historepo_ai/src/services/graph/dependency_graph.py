@@ -15,6 +15,7 @@ DUAL GRAPH ARCHITECTURE (NEW):
 - _inheritance_graph: Inheritance-only subgraph for O(1) subclass queries
 """
 import sys
+import math
 from typing import Dict, List, Optional, Set, Tuple, Any, Iterator
 from dataclasses import dataclass, field
 from collections import defaultdict
@@ -41,49 +42,176 @@ HAS_GRAPH_LIBRARY = HAS_RUSTWORKX or HAS_NETWORKX
 # Re-export for backward compatibility (but no longer used for filtering)
 HAS_NETWORKX_GRAPH = HAS_GRAPH_LIBRARY
 
+# Import enhanced ImpactAnalysis from temporal_schemas (Phase 3)
+from models.temporal_schemas import ImpactAnalysis as TemporalImpactAnalysis
+
 
 @dataclass
 class CouplingMetrics:
     """Metrics about code coupling in the dependency graph."""
-    total_symbols: int
-    total_dependencies: int
-    average_in_degree: float
-    average_out_degree: float
-    max_in_degree: int
-    max_out_degree: int
+    total_symbols: int = 0
+    total_dependencies: int = 0
+    avg_dependencies_per_symbol: float = 0.0
+    max_incoming: int = 0
+    max_outgoing: int = 0
     most_depended_on: List[Dict[str, Any]] = field(default_factory=list)
     most_dependent: List[Dict[str, Any]] = field(default_factory=list)
-    hotspots: List[str] = field(default_factory=list)
+    hotspot_count: int = 0
+    circular_dependency_count: int = 0
 
 
+# Keep local ImpactAnalysis for backward compatibility
 @dataclass
 class ImpactAnalysis:
-    """Analysis of the impact of changing a symbol."""
+    """Basic impact analysis result (backward compat)."""
     symbol_id: str
-    display_name: str
+    risk_level: str
+    risk_score: float
     direct_dependents: int
     transitive_dependents: int
-    affected_files: List[str]
-    risk_level: str  # "critical", "high", "medium", "low", "none"
-    risk_score: float  # 0.0 to 1.0
-    dependents_by_type: Dict[str, int] = field(default_factory=dict)
-    recommendations: List[str] = field(default_factory=list)
+    affected_files: List[str] = field(default_factory=list)
+    explanation: str = ""
+    suggestions: List[str] = field(default_factory=list)
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize the graph to a dictionary for persistence."""
+        # Serialize nodes
+        nodes = []
+        for symbol_id, idx in self._symbol_to_idx.items():
+            if HAS_RUSTWORKX:
+                node_data = dict(self._graph[idx])
+            else:
+                node_data = dict(self._graph.nodes[idx])
+            nodes.append({
+                "symbol_id": symbol_id,
+                "idx": idx,
+                "data": node_data
+            })
+        
+        # Serialize edges
+        edges = []
+        if HAS_RUSTWORKX:
+            for source_idx, target_idx, edge_data in self._graph.edge_index_map().values():
+                source_symbol = self._idx_to_symbol.get(source_idx, "")
+                target_symbol = self._idx_to_symbol.get(target_idx, "")
+                edges.append({
+                    "source": source_symbol,
+                    "target": target_symbol,
+                    "data": dict(edge_data) if edge_data else {}
+                })
+        else:
+            for source_idx, target_idx, edge_data in self._graph.edges(data=True):
+                source_symbol = self._idx_to_symbol.get(source_idx, "")
+                target_symbol = self._idx_to_symbol.get(target_idx, "")
+                edges.append({
+                    "source": source_symbol,
+                    "target": target_symbol,
+                    "data": dict(edge_data)
+                })
+        
+        return {
+            "commit_hash": self.commit_hash,
+            "nodes": nodes,
+            "edges": edges
+        }
 
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "RustworkxDependencyGraph":
+        """Deserialize a graph from a dictionary."""
+        graph = cls(commit_hash=data.get("commit_hash", ""))
+        
+        # Restore nodes
+        for node_info in data.get("nodes", []):
+            symbol_id = node_info["symbol_id"]
+            node_data = node_info["data"]
+            
+            # Add symbol with data
+            graph.add_symbol(
+                symbol_id=symbol_id,
+                name=node_data.get("display_name", ""),
+                kind=node_data.get("kind", "unknown"),
+                file_path=node_data.get("file_path", ""),
+                line_number=node_data.get("line_number", 0),
+                category=node_data.get("category", "unknown"),
+                qualified_name=node_data.get("qualified_name", ""),
+                module_path=node_data.get("module_path", ""),
+                visibility=node_data.get("visibility", "public"),
+                documentation=node_data.get("documentation", "")
+            )
+        
+        # Restore edges
+        for edge_info in data.get("edges", []):
+            source = edge_info["source"]
+            target = edge_info["target"]
+            edge_data = edge_info.get("data", {})
+            
+            graph.add_dependency(
+                source_symbol=source,
+                target_symbol=target,
+                dependency_type=edge_data.get("dependency_type", "reference"),
+                source_file=edge_data.get("source_file", ""),
+                source_line=edge_data.get("source_line", 0)
+            )
+        
+        return graph
 
-@dataclass
-class DependencyEdge:
-    """Represents a dependency between two symbols."""
-    source: str
-    target: str
-    dependency_type: str = "reference"
-    source_file: str = ""
-    source_line: int = 0
+    def to_dependency_graph(self) -> "DependencyGraph":
+        """Convert to a DependencyGraph dataclass for compatibility."""
+        from models.temporal_schemas import DependencyGraph, DependencyEdge
+        
+        edges = []
+        if HAS_RUSTWORKX:
+            for source_idx, target_idx, edge_data in self._graph.edge_index_map().values():
+                source_symbol = self._idx_to_symbol.get(source_idx, "")
+                target_symbol = self._idx_to_symbol.get(target_idx, "")
+                edges.append(DependencyEdge(
+                    source_symbol=source_symbol,
+                    target_symbol=target_symbol,
+                    dependency_type=edge_data.get("dependency_type", "reference") if edge_data else "reference",
+                    weight=1.0
+                ))
+        else:
+            for source_idx, target_idx, edge_data in self._graph.edges(data=True):
+                source_symbol = self._idx_to_symbol.get(source_idx, "")
+                target_symbol = self._idx_to_symbol.get(target_idx, "")
+                edges.append(DependencyEdge(
+                    source_symbol=source_symbol,
+                    target_symbol=target_symbol,
+                    dependency_type=edge_data.get("dependency_type", "reference"),
+                    weight=1.0
+                ))
+        
+        return DependencyGraph(
+            nodes=list(self._symbol_to_idx.keys()),
+            edges=edges,
+            commit_hash=self.commit_hash
+        )
 
 
 class RustworkxDependencyGraph:
     """
     High-performance dependency graph using rustworkx or networkx.
+    
+    PHASE 3 ENHANCEMENT:
+    - analyze_impact() now returns detailed dependency type breakdown
+    - Risk scoring uses weighted dependency types
+    - Subclass analysis for inheritance impact
     """
+    
+    # Phase 3: Risk weights by dependency type
+    # Higher weights = higher risk when that dependency exists
+    TYPE_RISK_WEIGHTS = {
+        "instantiation": 2.0,     # Highest - object creation breaks all instances
+        "inheritance": 3.0,       # Very high - all subclasses affected
+        "method_call": 1.0,       # High - callers may break
+        "import": 0.8,            # Medium-high - module dependency
+        "call": 1.0,              # Medium - function callers
+        "static_call": 0.7,       # Medium-low - typically stable
+        "class_call": 0.7,        # Same as static
+        "attribute_access": 0.5,  # Lower - often internal
+        "type_reference": 0.3,    # Type hints
+        "reference": 0.2,         # Lowest - generic
+    }
     
     ARCHITECTURAL_FOCUS = """
     This graph contains only architecturally meaningful symbols
@@ -159,6 +287,10 @@ class RustworkxDependencyGraph:
             Local:    "scip-python python . 1.0.0 `myapp.models`/User#"
             External: "scip-python python pydantic 1.0 `pydantic`/BaseModel#"
         """
+        # Non-SCIP symbols (simple IDs without scip-* prefix) are treated as local
+        # This enables test fixtures and simple graph usage without false-external filtering
+        if not symbol_id.startswith("scip-"):
+            return False
         # Local project symbols have these prefixes
         is_local = (
             symbol_id.startswith("scip-python python local") or
@@ -272,6 +404,9 @@ class RustworkxDependencyGraph:
         
         return True
     
+    
+
+    
     def add_dependency(
         self,
         source_symbol: str,
@@ -312,7 +447,9 @@ class RustworkxDependencyGraph:
             self._graph.add_edge(source_idx, target_idx, **edge_data)
         
         # NEW: If inheritance edge, add to inheritance graph
-        if dependency_type == "inheritance":
+        # Normalize check: handle string, enum, case variations
+        dep_type_str = str(dependency_type).lower().replace("dependencytype.", "")
+        if dep_type_str == "inheritance":
             self._add_to_inheritance_graph(source_symbol, target_symbol)
         
         return True
@@ -745,436 +882,434 @@ class RustworkxDependencyGraph:
         self._circular_deps_cache = cycles
         return cycles[:limit]
     
-    def analyze_impact(self, symbol_id: str) -> ImpactAnalysis:
-        """Analyze the impact of changing a symbol."""
-        if symbol_id not in self._symbol_to_idx:
-            return ImpactAnalysis(
-                symbol_id=symbol_id,
-                display_name=self._extract_display_name(symbol_id),
-                direct_dependents=0,
-                transitive_dependents=0,
-                affected_files=[],
-                risk_level="none",
-                risk_score=0.0
-            )
-        
-        display_name = self.get_display_name(symbol_id)
-        direct = self.get_dependents(symbol_id)
-        transitive = self.get_transitive_dependents(symbol_id)
-        
-        # Get affected files
-        affected_files: Set[str] = set()
-        for dep in transitive | set(direct):
-            data = self.get_symbol(dep)
-            if data and data.get("file_path"):
-                affected_files.add(data["file_path"])
-        
-        # NEW: Check for subclasses - inheritance is more severe
-        subclasses = self.get_subclasses(symbol_id)
-        
-        # Calculate risk with inheritance boost
-        total_dependents = len(transitive)
-        
-        if subclasses:
-            # Inheritance makes it more severe
-            if total_dependents > 10 or len(subclasses) > 5:
-                risk_level = "critical"
-                risk_score = 1.0
-            elif total_dependents > 5 or len(subclasses) > 2:
-                risk_level = "high"
-                risk_score = 0.8
-            else:
-                risk_level = "medium"
-                risk_score = 0.6
-        elif total_dependents > 20:
-            risk_level = "critical"
-            risk_score = 1.0
-        elif total_dependents > 10:
-            risk_level = "high"
-            risk_score = 0.8
-        elif total_dependents > 5:
-            risk_level = "medium"
-            risk_score = 0.5
-        elif total_dependents > 0:
-            risk_level = "low"
-            risk_score = 0.3
-        else:
-            risk_level = "none"
-            risk_score = 0.0
-        
-        return ImpactAnalysis(
-            symbol_id=symbol_id,
-            display_name=display_name,
-            direct_dependents=len(direct),
-            transitive_dependents=len(transitive),
-            affected_files=list(affected_files),
-            risk_level=risk_level,
-            risk_score=risk_score,
-            dependents_by_type={"subclasses": len(subclasses)}  # NEW
-        )
-    
-    def get_coupling_metrics(self) -> CouplingMetrics:
-        """Get coupling metrics for the entire graph."""
-        if self.total_nodes == 0:
-            return CouplingMetrics(
-                total_symbols=0,
-                total_dependencies=0,
-                average_in_degree=0.0,
-                average_out_degree=0.0,
-                max_in_degree=0,
-                max_out_degree=0,
-                most_depended_on=[],
-                most_dependent=[],
-                hotspots=[]
-            )
-        
-        in_degrees: Dict[str, int] = {}
-        out_degrees: Dict[str, int] = {}
-        
-        if HAS_RUSTWORKX:
-            for idx in self._graph.node_indices():
-                symbol_id = self._idx_to_symbol.get(idx)
-                if symbol_id:
-                    in_degrees[symbol_id] = self._graph.in_degree(idx)
-                    out_degrees[symbol_id] = self._graph.out_degree(idx)
-        else:
-            for idx in self._graph.nodes():
-                symbol_id = self._idx_to_symbol.get(idx)
-                if symbol_id:
-                    in_degrees[symbol_id] = self._graph.in_degree(idx)
-                    out_degrees[symbol_id] = self._graph.out_degree(idx)
-        
-        total_in = sum(in_degrees.values())
-        total_out = sum(out_degrees.values())
-        num_nodes = len(in_degrees)
-        
-        # Top 10 most depended on (highest in-degree)
-        sorted_in = sorted(in_degrees.items(), key=lambda x: -x[1])[:10]
-        most_depended_on = [
-            {"symbol": s, "display_name": self.get_display_name(s), "count": c}
-            for s, c in sorted_in
-        ]
-        
-        # Top 10 most dependent (highest out-degree)
-        sorted_out = sorted(out_degrees.items(), key=lambda x: -x[1])[:10]
-        most_dependent = [
-            {"symbol": s, "display_name": self.get_display_name(s), "count": c}
-            for s, c in sorted_out
-        ]
-        
-        return CouplingMetrics(
-            total_symbols=num_nodes,
-            total_dependencies=self.total_edges,
-            average_in_degree=total_in / num_nodes if num_nodes > 0 else 0.0,
-            average_out_degree=total_out / num_nodes if num_nodes > 0 else 0.0,
-            max_in_degree=max(in_degrees.values()) if in_degrees else 0,
-            max_out_degree=max(out_degrees.values()) if out_degrees else 0,
-            most_depended_on=most_depended_on,
-            most_dependent=most_dependent,
-            hotspots=self.find_hotspots()
-        )
-    
-    def get_dependency_insights(self) -> Dict[str, Any]:
-        """Get detailed dependency insights."""
-        if self.total_nodes == 0:
-            return {
-                'total_dependencies': 0,
-                'cross_module_dependencies': 0,
-                'average_deps_per_symbol': 0,
-                'cross_module_ratio': 0,
-                'high_fan_out_symbols': [],
-                'high_fan_in_symbols': [],
-                'inheritance_edges': 0  # NEW
-            }
-        
-        total_edges = self.total_edges
-        cross_module = 0
-        
-        for source, target, data in self.iter_dependencies():
-            source_data = self.get_symbol(source)
-            target_data = self.get_symbol(target)
-            
-            if source_data and target_data:
-                source_file = source_data.get('file_path', '')
-                target_file = target_data.get('file_path', '')
-                
-                if source_file and target_file and source_file != target_file:
-                    cross_module += 1
-        
-        # Find high fan-out
-        fan_out: List[Tuple[str, int]] = []
-        for symbol_id, _ in self.iter_symbols():
-            deps = self.get_dependencies(symbol_id)
-            if len(deps) > 5:
-                fan_out.append((symbol_id, len(deps)))
-        fan_out.sort(key=lambda x: x[1], reverse=True)
-        
-        # Find high fan-in
-        fan_in: List[Tuple[str, int]] = []
-        for symbol_id, _ in self.iter_symbols():
-            dependents = self.get_dependents(symbol_id)
-            if len(dependents) > 5:
-                fan_in.append((symbol_id, len(dependents)))
-        fan_in.sort(key=lambda x: x[1], reverse=True)
-        
-        return {
-            'total_dependencies': total_edges,
-            'cross_module_dependencies': cross_module,
-            'average_deps_per_symbol': total_edges / self.total_nodes if self.total_nodes > 0 else 0,
-            'cross_module_ratio': cross_module / total_edges if total_edges > 0 else 0,
-            'high_fan_out_symbols': [
-                {'symbol': s, 'display_name': self.get_display_name(s), 'count': c}
-                for s, c in fan_out[:10]
-            ],
-            'high_fan_in_symbols': [
-                {'symbol': s, 'display_name': self.get_display_name(s), 'count': c}
-                for s, c in fan_in[:10]
-            ],
-            'inheritance_edges': self.inheritance_edge_count  # NEW
-        }
-    
     def iter_symbols(self) -> Iterator[Tuple[str, Dict[str, Any]]]:
-        """Iterate over all symbols in the graph."""
+        """
+        Iterate over all symbols in the graph.
+        
+        Yields:
+            Tuples of (symbol_id, symbol_data_dict)
+        """
         if HAS_RUSTWORKX:
-            for idx in self._graph.node_indices():
-                symbol_id = self._idx_to_symbol.get(idx)
-                if symbol_id:
-                    yield symbol_id, dict(self._graph[idx])
+            # rustworkx stores node data directly
+            for node_idx in self._graph.node_indices():
+                node_data = self._graph.get_node_data(node_idx)
+                if node_data and isinstance(node_data, dict):
+                    symbol_id = node_data.get("symbol_id", "")
+                    if symbol_id:
+                        yield (symbol_id, node_data)
         else:
-            for idx in self._graph.nodes():
-                symbol_id = self._idx_to_symbol.get(idx)
-                if symbol_id:
-                    yield symbol_id, dict(self._graph.nodes[idx])
+            # networkx: iterate nodes with data
+            for symbol_id, data in self._graph.nodes(data=True):
+                yield (symbol_id, data)
     
     def iter_dependencies(self) -> Iterator[Tuple[str, str, Dict[str, Any]]]:
-        """Iterate over all dependencies in the graph."""
+        """
+        Iterate over all dependencies (edges) in the graph.
+        
+        Yields:
+            Tuples of (source_symbol, target_symbol, edge_data_dict)
+        """
         if HAS_RUSTWORKX:
             for edge_idx in self._graph.edge_indices():
+                edge_data = self._graph.get_edge_data(edge_idx)
+                # Get source and target nodes
                 endpoints = self._graph.get_edge_endpoints_by_index(edge_idx)
                 if endpoints:
                     source_idx, target_idx = endpoints
-                    source = self._idx_to_symbol.get(source_idx)
-                    target = self._idx_to_symbol.get(target_idx)
-                    if source and target:
-                        edge_data = self._graph.get_edge_data_by_index(edge_idx)
-                        yield source, target, dict(edge_data) if edge_data else {}
+                    source_data = self._graph.get_node_data(source_idx)
+                    target_data = self._graph.get_node_data(target_idx)
+                    if source_data and target_data:
+                        source_id = source_data.get("symbol_id", "")
+                        target_id = target_data.get("symbol_id", "")
+                        if source_id and target_id:
+                            yield (source_id, target_id, edge_data or {})
         else:
-            for source_idx, target_idx, data in self._graph.edges(data=True):
-                source = self._idx_to_symbol.get(source_idx)
-                target = self._idx_to_symbol.get(target_idx)
-                if source and target:
-                    yield source, target, dict(data)
+            # networkx: iterate edges with data
+            for source, target, data in self._graph.edges(data=True):
+                yield (source, target, data)
+    
+    def analyze_impact(self, symbol_id: str) -> TemporalImpactAnalysis:
+        """
+        Phase 3: Generate high-fidelity impact analysis with dependency type breakdown.
+        
+        Risk calculation uses weighted dependency types:
+        - instantiation: 2.0x weight (breaking class breaks all instances)
+        - inheritance: 3.0x weight (affects all subclasses)
+        - method_call: 1.0x weight
+        - call: 1.0x weight
+        - reference: 0.2x weight
+        
+        Also considers:
+        - Subclass count (breaking base class is very high risk)
+        - Transitive dependents (logarithmic scaling)
+        
+        Args:
+            symbol_id: The symbol to analyze
+            
+        Returns:
+            TemporalImpactAnalysis with full breakdown and risk assessment
+        """
+        if not self.has_symbol(symbol_id):
+            return TemporalImpactAnalysis(
+                symbol_id=symbol_id,
+                risk_level="none",
+                risk_score=0.0,
+                direct_dependents=0,
+                transitive_dependents=0,
+                explanation=f"Symbol '{symbol_id}' not found in dependency graph",
+                suggestions=["Verify symbol exists before making changes"]
+            )
+        
+        # 1. Topology Metrics
+        direct_deps = self.get_dependents(symbol_id)
+        transitive_deps = self.get_transitive_dependents(symbol_id)
+        
+        # 2. Inheritance Metrics (from dual graph if available)
+        subclasses = self.get_subclasses(symbol_id)
+        inheritance_depth = self.get_inheritance_depth(symbol_id)
+        
+        # 3. Dependency Type Breakdown
+        edge_counts = self.count_edges_by_type(symbol_id)
+        
+        # 4. Affected files
+        affected_files = self._get_affected_files(direct_deps)
+        
+        # 5. Weighted Risk Calculation
+        risk_score = self._calculate_weighted_risk_score(
+            edge_counts=edge_counts,
+            subclass_count=len(subclasses),
+            transitive_count=len(transitive_deps)
+        )
+        
+        # 6. Determine Risk Level
+        risk_level = self._score_to_risk_level(risk_score)
+        
+        # 7. Generate Explanation
+        explanation = self._generate_impact_explanation(
+            symbol_id=symbol_id,
+            risk_level=risk_level,
+            edge_counts=edge_counts,
+            subclass_count=len(subclasses)
+        )
+        
+        # 8. Generate Suggestions
+        suggestions = self._generate_impact_suggestions(
+            edge_counts=edge_counts,
+            subclass_count=len(subclasses),
+            risk_level=risk_level
+        )
+        
+        return TemporalImpactAnalysis(
+            symbol_id=symbol_id,
+            risk_level=risk_level,
+            risk_score=risk_score,
+            direct_dependents=len(direct_deps),
+            transitive_dependents=len(transitive_deps),
+            affected_files=affected_files,
+            explanation=explanation,
+            suggestions=suggestions,
+            # Phase 3: Type breakdown
+            instantiation_count=edge_counts.get("instantiation", 0),
+            method_call_count=edge_counts.get("method_call", 0),
+            static_call_count=edge_counts.get("static_call", 0),
+            inheritance_count=edge_counts.get("inheritance", 0),
+            import_count=edge_counts.get("import", 0),
+            call_count=edge_counts.get("call", 0),
+            attribute_access_count=edge_counts.get("attribute_access", 0),
+            reference_count=edge_counts.get("reference", 0),
+            # Inheritance impact
+            subclass_count=len(subclasses),
+            inheritance_depth=inheritance_depth
+        )
+    
+    def _calculate_weighted_risk_score(
+        self,
+        edge_counts: Dict[str, int],
+        subclass_count: int,
+        transitive_count: int
+    ) -> float:
+        """
+        Phase 3: Calculate weighted risk score based on dependency types.
+        
+        Formula:
+        score = Σ(count[type] * weight[type]) + subclass_penalty + transitive_penalty
+        
+        Then normalized to 0-1 using logarithmic scaling.
+        
+        Args:
+            edge_counts: Count of each edge type
+            subclass_count: Number of subclasses
+            transitive_count: Total transitive dependents
+            
+        Returns:
+            Risk score from 0.0 to 1.0
+        """
+        # Calculate weighted sum from edge types
+        weighted_sum = 0.0
+        
+        for edge_type, count in edge_counts.items():
+            weight = self.TYPE_RISK_WEIGHTS.get(edge_type, 0.2)
+            weighted_sum += count * weight
+        
+        # Subclass penalty (breaking a base class is very bad)
+        # Each subclass adds significant risk
+        weighted_sum += subclass_count * 5.0
+        
+        # Transitive penalty (logarithmic to prevent explosion)
+        if transitive_count > 0:
+            weighted_sum += math.log1p(transitive_count) * 2.0
+        
+        # Normalize to 0-1 range using logarithmic scaling
+        # Scale: 1 weighted point = 0.1, 10 = 0.5, 50 = 0.8, 100+ = 0.95
+        if weighted_sum == 0:
+            return 0.0
+        
+        normalized = math.log1p(weighted_sum) / math.log1p(100)
+        
+        return min(1.0, normalized)
+    
+    def _score_to_risk_level(self, score: float) -> str:
+        """Convert a risk score to a risk level string."""
+        if score >= 0.8:
+            return "critical"
+        elif score >= 0.6:
+            return "high"
+        elif score >= 0.4:
+            return "medium"
+        elif score >= 0.2:
+            return "low"
+        else:
+            return "none"
+    
+    def _generate_impact_explanation(
+        self,
+        symbol_id: str,
+        risk_level: str,
+        edge_counts: Dict[str, int],
+        subclass_count: int
+    ) -> str:
+        """
+        Phase 3: Generate human-readable explanation of impact.
+        
+        Highlights the most significant risk factors.
+        """
+        display_name = self.get_display_name(symbol_id)
+        
+        parts = [f"Modifying `{display_name}` has **{risk_level.upper()}** risk."]
+        
+        reasons = []
+        
+        # Highlight most impactful dependencies
+        if subclass_count > 0:
+            reasons.append(f"base class for {subclass_count} subclasses")
+        
+        if edge_counts.get("instantiation", 0) > 0:
+            reasons.append(f"instantiated in {edge_counts['instantiation']} locations")
+        
+        if edge_counts.get("inheritance", 0) > 0:
+            reasons.append(f"{edge_counts['inheritance']} inheritance dependencies")
+        
+        if edge_counts.get("method_call", 0) > 0:
+            reasons.append(f"{edge_counts['method_call']} method calls")
+        
+        if edge_counts.get("import", 0) > 0:
+            reasons.append(f"imported by {edge_counts['import']} modules")
+        
+        if edge_counts.get("call", 0) > 0:
+            reasons.append(f"{edge_counts['call']} function calls")
+        
+        if reasons:
+            parts.append(f"It is a {', '.join(reasons)}.")
+        else:
+            total = sum(edge_counts.values())
+            if total == 0:
+                parts.append("No detected dependencies - low risk change.")
+            else:
+                parts.append(f"{total} total references found.")
+        
+        return " ".join(parts)
+    
+    def _generate_impact_suggestions(
+        self,
+        edge_counts: Dict[str, int],
+        subclass_count: int,
+        risk_level: str
+    ) -> List[str]:
+        """
+        Phase 3: Generate actionable suggestions based on impact analysis.
+        """
+        suggestions = []
+        
+        if risk_level in ("critical", "high"):
+            suggestions.append(
+                "Consider adding deprecation warnings before removing functionality."
+            )
+            suggestions.append(
+                "Create a migration guide for dependent code."
+            )
+        
+        if edge_counts.get("instantiation", 0) > 5:
+            suggestions.append(
+                "High instantiation count - consider factory pattern for easier migration."
+            )
+        
+        if subclass_count > 0:
+            suggestions.append(
+                f"Review all {subclass_count} subclasses for override compatibility."
+            )
+            suggestions.append(
+                "Consider using abstract methods to enforce interface contracts."
+            )
+        
+        if edge_counts.get("method_call", 0) > 10:
+            suggestions.append(
+                "Many method callers - add type hints and maintain backward compatibility."
+            )
+        
+        if edge_counts.get("import", 0) > 0:
+            suggestions.append(
+                "If renaming, consider keeping old name as alias temporarily."
+            )
+        
+        if not suggestions:
+            suggestions.append("Low impact - standard review process should suffice.")
+        
+        return suggestions
+    
+    def count_edges_by_type(self, symbol_id: str) -> Dict[str, int]:
+        """
+        Count incoming edges by dependency type for a symbol.
+        
+        Args:
+            symbol_id: The target symbol to count incoming edges for
+            
+        Returns:
+            Dictionary mapping dependency_type -> count
+        """
+        counts: Dict[str, int] = defaultdict(int)
+        
+        if not self.has_symbol(symbol_id):
+            return dict(counts)
+        
+        if self._use_rustworkx:
+            node_idx = self._symbol_to_node.get(symbol_id)
+            if node_idx is None:
+                return dict(counts)
+            
+            # Get all incoming edges
+            in_edges = self._graph.in_edges(node_idx)
+            for edge_idx in in_edges:
+                edge_data = self._graph.get_edge_data(edge_idx)
+                if edge_data:
+                    dep_type = edge_data.get("dependency_type", "reference")
+                    counts[dep_type] += 1
+        else:
+            # networkx
+            in_edges = self._graph.in_edges(symbol_id, data=True)
+            for _, _, data in in_edges:
+                dep_type = data.get("dependency_type", "reference")
+                counts[dep_type] += 1
+        
+        return dict(counts)
     
     def _normalize_dependency_type(self, raw: Any) -> str:
-        """Normalize dependency type values (string/enum/etc) to a lowercase string."""
+        """Normalize dependency type to standard string."""
         if raw is None:
             return "reference"
         if isinstance(raw, str):
             return raw.lower()
-        # Handle enum types
-        value = getattr(raw, "value", None)
-        if isinstance(value, str):
-            return value.lower()
+        if hasattr(raw, 'value'):
+            return str(raw.value).lower()
+        if hasattr(raw, 'name'):
+            return str(raw.name).lower()
         return str(raw).lower()
     
-    def count_edges_by_type(self, symbol_id: str) -> Dict[str, int]:
-        """
-        Count incident edges by dependency_type for a symbol.
-
-        Counts BOTH incoming and outgoing edges for diagnostics/interaction weighting.
-        """
-        expected = [
-            "call",
-            "import",
-            "inheritance",
-            "instantiation",
-            "type_reference",
-            "implementation",
-            "parameter",
-            "return_type",
-            "reference",
-        ]
-
-        counts: Dict[str, int] = defaultdict(int)
-
-        if not self.has_symbol(symbol_id):
-            return {k: 0 for k in expected}
-
-        node_idx = self._symbol_to_idx.get(symbol_id)
-        if node_idx is None:
-            return {k: 0 for k in expected}
-
-        def bump(edge_data: Any) -> None:
-            if not isinstance(edge_data, dict):
-                edge_data = {}
-            dep_type = self._normalize_dependency_type(edge_data.get("dependency_type"))
-            counts[dep_type] += 1
-
-        if HAS_RUSTWORKX and self._graph is not None:
-            # Incoming edges (dependents -> this symbol)
-            for pred_idx in self._graph.predecessor_indices(node_idx):
-                edge_data = self._graph.get_edge_data(pred_idx, node_idx)
-                if edge_data is not None:
-                    bump(edge_data)
-
-            # Outgoing edges (this symbol -> dependencies)
-            for succ_idx in self._graph.successor_indices(node_idx):
-                edge_data = self._graph.get_edge_data(node_idx, succ_idx)
-                if edge_data is not None:
-                    bump(edge_data)
-
-        elif HAS_NETWORKX and self._graph is not None:
-            # Incoming edges
-            for _, _, data in self._graph.in_edges(symbol_id, data=True):
-                bump(data)
-            # Outgoing edges
-            for _, _, data in self._graph.out_edges(symbol_id, data=True):
-                bump(data)
-
-        # Return stable keys
-        return {k: int(counts.get(k, 0)) for k in expected}
-    
     def to_dict(self) -> Dict[str, Any]:
-        """Serialize graph to dictionary."""
+        """Serialize the graph to a dictionary for persistence."""
         nodes = []
-        for symbol_id, data in self.iter_symbols():
-            node_dict = {
-                "id": symbol_id,
+        for symbol_id, idx in self._symbol_to_idx.items():
+            if HAS_RUSTWORKX:
+                node_data = dict(self._graph[idx])
+            else:
+                node_data = dict(self._graph.nodes[idx])
+            nodes.append({
                 "symbol_id": symbol_id,
-                "display_name": data.get("display_name", ""),
-                "category": data.get("category", "unknown"),
-                "kind": data.get("kind", "unknown"),
-                "file_path": data.get("file_path", ""),
-                "line_number": data.get("line_number", 0),
-                "qualified_name": data.get("qualified_name", ""),
-                "module_path": data.get("module_path", ""),
-                "visibility": data.get("visibility", "public"),
-                "documentation": data.get("documentation", ""),
-                "is_external": data.get("is_external", False)  # NEW
-            }
-            nodes.append(node_dict)
+                "idx": idx,
+                "data": node_data
+            })
         
         edges = []
-        for source, target, data in self.iter_dependencies():
-            edge_dict = {
-                "source": source,
-                "target": target,
-                "dependency_type": data.get("dependency_type", "reference"),
-                "source_file": data.get("source_file", ""),
-                "source_line": data.get("source_line", 0)
-            }
-            edges.append(edge_dict)
-        
-        # NEW: Serialize inheritance graph
-        inheritance_edges = []
         if HAS_RUSTWORKX:
-            for edge_idx in self._inheritance_graph.edge_indices():
-                endpoints = self._inheritance_graph.get_edge_endpoints_by_index(edge_idx)
-                if endpoints:
-                    child_idx, parent_idx = endpoints
-                    child = self._inheritance_idx_to_symbol.get(child_idx)
-                    parent = self._inheritance_idx_to_symbol.get(parent_idx)
-                    if child and parent:
-                        inheritance_edges.append({"child": child, "parent": parent})
+            for source_idx, target_idx, edge_data in self._graph.edge_index_map().values():
+                source_symbol = self._idx_to_symbol.get(source_idx, "")
+                target_symbol = self._idx_to_symbol.get(target_idx, "")
+                edges.append({
+                    "source": source_symbol,
+                    "target": target_symbol,
+                    "data": dict(edge_data) if edge_data else {}
+                })
         else:
-            for child_idx, parent_idx in self._inheritance_graph.edges():
-                child = self._inheritance_idx_to_symbol.get(child_idx)
-                parent = self._inheritance_idx_to_symbol.get(parent_idx)
-                if child and parent:
-                    inheritance_edges.append({"child": child, "parent": parent})
+            for source_idx, target_idx, edge_data in self._graph.edges(data=True):
+                source_symbol = self._idx_to_symbol.get(source_idx, "")
+                target_symbol = self._idx_to_symbol.get(target_idx, "")
+                edges.append({
+                    "source": source_symbol,
+                    "target": target_symbol,
+                    "data": dict(edge_data)
+                })
         
         return {
             "commit_hash": self.commit_hash,
             "nodes": nodes,
-            "edges": edges,
-            "inheritance_edges": inheritance_edges  # NEW
+            "edges": edges
         }
-    
+
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "RustworkxDependencyGraph":
-        """Deserialize graph from dictionary."""
+        """Deserialize a graph from a dictionary."""
         graph = cls(commit_hash=data.get("commit_hash", ""))
         
-        for node in data.get("nodes", []):
+        for node_info in data.get("nodes", []):
+            symbol_id = node_info["symbol_id"]
+            node_data = node_info["data"]
             graph.add_symbol(
-                symbol_id=node.get("symbol_id", node.get("id", "")),
-                name=node.get("display_name", ""),
-                kind=node.get("kind", "unknown"),
-                category=node.get("category", "unknown"),
-                file_path=node.get("file_path", ""),
-                line_number=node.get("line_number", 0),
-                qualified_name=node.get("qualified_name", ""),
-                module_path=node.get("module_path", ""),
-                visibility=node.get("visibility", "public"),
-                documentation=node.get("documentation", "")
+                symbol_id=symbol_id,
+                name=node_data.get("display_name", ""),
+                kind=node_data.get("kind", "unknown"),
+                file_path=node_data.get("file_path", ""),
+                line_number=node_data.get("line_number", 0),
+                category=node_data.get("category", "unknown"),
+                qualified_name=node_data.get("qualified_name", ""),
+                module_path=node_data.get("module_path", ""),
+                visibility=node_data.get("visibility", "public"),
+                documentation=node_data.get("documentation", "")
             )
         
-        for edge in data.get("edges", []):
+        for edge_info in data.get("edges", []):
+            source = edge_info["source"]
+            target = edge_info["target"]
+            edge_data = edge_info.get("data", {})
             graph.add_dependency(
-                source_symbol=edge.get("source", ""),
-                target_symbol=edge.get("target", ""),
-                dependency_type=edge.get("dependency_type", "reference"),
-                source_file=edge.get("source_file", ""),
-                source_line=edge.get("source_line", 0)
+                source_symbol=source,
+                target_symbol=target,
+                dependency_type=edge_data.get("dependency_type", "reference"),
+                source_file=edge_data.get("source_file", ""),
+                source_line=edge_data.get("source_line", 0)
             )
-        
-        # NEW: Restore inheritance graph
-        for ie in data.get("inheritance_edges", []):
-            graph._add_to_inheritance_graph(ie["child"], ie["parent"])
         
         return graph
     
-    def to_dependency_graph(self) -> "DependencyGraph":
-        """Convert to legacy DependencyGraph type for backward compatibility."""
-        from models.temporal_schemas import DependencyGraph as LegacyGraph, DependencyEdge as LegacyEdge, SymbolSnapshot
+def create_dependency_graph(commit_hash: str = "") -> RustworkxDependencyGraph:
+        """
+        Factory function to create a dependency graph.
         
-        nodes: Dict[str, SymbolSnapshot] = {}
-        edges: List[LegacyEdge] = []
-        
-        for symbol_id, data in self.iter_symbols():
-            nodes[symbol_id] = SymbolSnapshot(
-                symbol_id=symbol_id,
-                name=data.get("display_name", ""),
-                qualified_name=data.get("qualified_name", ""),
-                kind=data.get("kind", "unknown"),
-                file_path=data.get("file_path", ""),
-                line_number=data.get("line_number", 0),
-                signature="",
-                documentation=data.get("documentation", ""),
-                visibility=data.get("visibility", "public"),
-                commit_hash=self.commit_hash,
-                timestamp=None
-            )
-        
-        for source, target, data in self.iter_dependencies():
-            edges.append(LegacyEdge(
-                source_symbol=source,
-                target_symbol=target,
-                dependency_type=data.get("dependency_type", "reference"),
-                file_path=data.get("source_file", ""),
-                line_number=data.get("source_line", 0)
-            ))
-        
-        return LegacyGraph(
-            commit_hash=self.commit_hash,
-            edges=edges,
-            nodes=nodes,
-            hotspots=[self.get_display_name(h) for h in self.find_hotspots()],
-            circular_deps=self.find_circular_dependencies()
-        )
-
-
-# ==================== Backward Compatibility Alias ====================
+        Args:
+            commit_hash: Optional commit hash to associate with the graph
+            
+        Returns:
+            A new RustworkxDependencyGraph instance
+        """
+        return RustworkxDependencyGraph(commit_hash=commit_hash)
+    
+# Backward compatibility alias
 NetworkXDependencyGraph = RustworkxDependencyGraph
-
-
-# ==================== Factory Function ====================
-
-def create_dependency_graph(
-    commit_hash: str = "",
-    from_dict: Optional[Dict[str, Any]] = None
-) -> RustworkxDependencyGraph:
-    """Factory function to create a dependency graph."""
-    if from_dict:
-        return RustworkxDependencyGraph.from_dict(from_dict)
-    return RustworkxDependencyGraph(commit_hash)

@@ -107,6 +107,10 @@ class DependencyTracker:
     """
     Tracks and analyzes code dependencies over time using NetworkX.
     
+    PHASE 1 ENHANCEMENT:
+    Now detects instantiation vs method_call vs static_call for better
+    impact analysis and breaking change risk assessment.
+    
     ARCHITECTURAL FOCUS:
     This class only tracks dependencies between architectural components:
     - Classes, Functions, Methods, Modules
@@ -516,103 +520,209 @@ class DependencyTracker:
         return 'public'
     
     def _determine_dependency_type(self, occ: Dict[str, Any], target_symbol: str) -> str:
-        """Determine the type of dependency from occurrence data."""
-        roles = occ.get("symbol_roles", 0)
-        ROLE_IMPORT = 1 << 1
+        """
+        Determine the type of dependency from an occurrence.
         
-        if roles & ROLE_IMPORT:
+        PHASE 1 ENHANCEMENT: Now distinguishes between:
+        - instantiation: Class reference for object creation
+        - method_call: Instance method invocation
+        - static_call: Static/class method invocation
+        - call: Function call
+        - inheritance: Class inheritance
+        - import: Module import
+        - reference: Generic reference (fallback)
+        
+        Args:
+            occ: Occurrence dictionary from SCIP
+            target_symbol: The target symbol being referenced
+            
+        Returns:
+            Dependency type string
+        """
+        symbol = occ.get("symbol", target_symbol)
+        roles = occ.get("symbol_roles", 0)
+        
+        # Check for import (role bit 0x10 = 16)
+        if roles & 0x10:
             return "import"
         
-        # Infer from target symbol structure
-        if "#" in target_symbol and "()" in target_symbol:
-            return "call"
-        elif target_symbol.endswith("#"):
+        # PHASE 1: Instantiation detection
+        # Class symbols end with # and role 8 = reference (not definition)
+        if self._is_class_instantiation(symbol, roles):
             return "instantiation"
         
+        # PHASE 1: Method call detection
+        if self._is_method_call(symbol):
+            # Distinguish static/class methods from instance methods
+            if self._is_static_or_class_method(symbol, occ):
+                return "static_call"
+            return "method_call"
+        
+        # Check for inheritance (role contains inheritance bit)
+        if self._is_inheritance_reference(occ):
+            return "inheritance"
+        
+        # Check for function call
+        if self._is_function_call(symbol):
+            return "call"
+        
+        # Check for attribute access
+        if self._is_attribute_access(symbol):
+            return "attribute_access"
+        
+        # Default to reference
         return "reference"
     
-    def _determine_dependency_type_enhanced(
-    self,
-    source_symbol: str,
-    target_symbol: str,
-    occ: Dict[str, Any],
-    doc_symbols: Dict[str, Any]
-    ) -> str:
+    def _is_class_instantiation(self, symbol: str, roles: int) -> bool:
         """
-        Determine dependency type from SCIP occurrence data with enhanced detection.
+        PHASE 1: Detect if this occurrence is a class instantiation.
         
-        Detection priority (most specific first):
-        1. INHERITANCE: source is class, target is class, in class definition context
-        2. IMPORT: occurrence has IMPORT role flag (0x02)
-        3. INSTANTIATION: target is class (ends with #), occurrence is call-like
-        4. CALL: target is function/method (has ()), not definition
-        5. TYPE_REFERENCE: everything else
+        SCIP represents class references with symbols ending in #
+        When the role is 8 (reference, not definition), and the symbol
+        ends with #, it's likely an instantiation.
         
+        Examples:
+            scip-python python . 1.0.0 `engine.semantic`/SemanticAwareCompressionEngine#
+            
+        Args:
+            symbol: SCIP symbol ID
+            roles: Symbol roles bitmask
+            
         Returns:
-            One of: "inheritance", "import", "call", "instantiation", "type_reference"
+            True if this is likely a class instantiation
+        """
+        # Must be a reference (role 8), not a definition (role 1)
+        is_reference = roles == 8 or bool(roles & 0x08 and not (roles & 0x01))
+        
+        # Class symbols end with # but don't have method markers
+        # Pattern: ends with # and doesn't have ().
+        is_class_ref = (
+            symbol.endswith("#") and
+            "()." not in symbol and
+            "()" not in symbol.rstrip("#")
+        )
+        
+        return bool(is_reference and is_class_ref)
+    
+    def _is_method_call(self, symbol: str) -> bool:
+        """
+        PHASE 1: Detect if this symbol represents a method call.
+        
+        Method calls have # (class marker) followed by method name and ().
+        
+        Examples:
+            scip-python python . 1.0.0 `module`/ClassName#method_name().
+            scip-python python python-stdlib 3.10 builtins/dict#get().
+            
+        Args:
+            symbol: SCIP symbol ID
+            
+        Returns:
+            True if this is a method call
+        """
+        # Must have # (class context) and (). (method marker)
+        return "#" in symbol and "()." in symbol
+    
+    def _is_static_or_class_method(self, symbol: str, occ: Dict[str, Any]) -> bool:
+        """
+        PHASE 1: Detect if a method call is to a static or class method.
+        
+        Uses naming heuristics to detect common patterns:
+        - from_* (factory methods)
+        - create_* (factory methods)
+        - parse_* (parsers)
+        - get_instance (singleton)
+        
+        Args:
+            symbol: SCIP symbol ID
+            occ: Occurrence dictionary
+            
+        Returns:
+            True if likely a static or class method call
+        """
+        if "#" not in symbol:
+            return False
+        
+        # Extract method name from symbol
+        method_part = symbol.split("#")[-1]
+        method_name = method_part.replace("().", "").replace("()", "")
+        
+        # Common static/class method naming patterns
+        static_patterns = [
+            "from_",       # Factory methods like from_dict, from_string
+            "create_",     # Factory methods
+            "parse_",      # Parser class methods
+            "get_instance", # Singleton pattern
+            "register",    # Registry patterns
+            "make_",       # Factory pattern
+            "build_",      # Builder pattern
+        ]
+        
+        for pattern in static_patterns:
+            if method_name.startswith(pattern):
+                return True
+        
+        return False
+    
+    def _is_function_call(self, symbol: str) -> bool:
+        """
+        PHASE 1: Detect if this symbol represents a function call (not method).
+        
+        Functions have (). but no # (not in a class context).
+        
+        Examples:
+            scip-python python . 1.0.0 `utils.helper`/process_data().
+            
+        Args:
+            symbol: SCIP symbol ID
+            
+        Returns:
+            True if this is a function call
+        """
+        # Has (). marker but no # (not a method)
+        has_call_marker = "()." in symbol or symbol.endswith("()")
+        is_not_method = "#" not in symbol
+        is_not_param = "().(" not in symbol  # Exclude parameters
+        
+        return has_call_marker and is_not_method and is_not_param
+    
+    def _is_attribute_access(self, symbol: str) -> bool:
+        """
+        PHASE 1: Detect if this symbol represents attribute/property access.
+        
+        Attributes have # (class context) but no () (not callable).
+        
+        Examples:
+            scip-python python . 1.0.0 `module`/ClassName#attribute.
+            
+        Args:
+            symbol: SCIP symbol ID
+            
+        Returns:
+            True if this is an attribute access
+        """
+        has_class_context = "#" in symbol
+        is_not_callable = "()" not in symbol
+        is_not_class_ref = not symbol.endswith("#")
+        
+        return has_class_context and is_not_callable and is_not_class_ref
+    
+    def _is_inheritance_reference(self, occ: Dict[str, Any]) -> bool:
+        """
+        PHASE 1: Detect if this occurrence represents an inheritance relationship.
+        
+        Args:
+            occ: Occurrence dictionary
+            
+        Returns:
+            True if this is an inheritance reference
         """
         roles = occ.get("symbol_roles", 0)
-        ROLE_IMPORT = 0x02
-        ROLE_DEFINITION = 0x01
         
-        # === Priority 1: Import (explicit in SCIP) ===
-        if roles & ROLE_IMPORT:
-            return DependencyType.IMPORT.value
+        # SCIP role bit for inheritance/implementation
+        INHERITANCE_ROLE = 0x20
         
-        # === Priority 2: Inheritance ===
-        # Pattern: source ends with # (class), target ends with # (class)
-        # Both must be classes for inheritance
-        source_is_class = source_symbol.endswith("#") and "()" not in source_symbol
-        target_is_class = target_symbol.endswith("#") and "()" not in target_symbol
-        
-        if source_is_class and target_is_class:
-            # This is inheritance: one class references another class
-            # In class definition, this means inheritance
-            return DependencyType.INHERITANCE.value
-        
-        # === Priority 3: Instantiation ===
-        # Target is a class, but we're using it (not defining it)
-        if target_is_class and not (roles & ROLE_DEFINITION):
-            return DependencyType.INSTANTIATION.value
-        
-        # === Priority 4: Call ===
-        # Target is function/method (has () in signature)
-        if "()" in target_symbol or "()." in target_symbol:
-            return DependencyType.CALL.value
-        
-        # === Default: Type reference ===
-        return DependencyType.TYPE_REFERENCE.value
-    
-    def _extract_module_path(self, symbol_id: str, file_path: str) -> str:
-        """Extract module path from symbol ID or file path."""
-        import re
-        
-        # Try to extract from backticks in symbol ID
-        module_match = re.search(r'`([^`]+)`', symbol_id)
-        if module_match:
-            return module_match.group(1)
-        
-        # Fall back to file path
-        if file_path:
-            module = file_path.replace('/', '.').replace('\\', '.')
-            if module.endswith('.py'):
-                module = module[:-3]
-            return module
-        
-        return ""
-    
-    def _build_qualified_name(self, symbol_id: str, file_path: str) -> str:
-        """Build fully qualified name for a symbol."""
-        parts = []
-        
-        module_path = self._extract_module_path(symbol_id, file_path)
-        if module_path:
-            parts.append(module_path)
-        
-        display_name = self._extract_display_name(symbol_id)
-        parts.append(display_name)
-        
-        return ".".join(parts)
+        return bool(roles & INHERITANCE_ROLE)
     
     # ==================== Analysis Methods ====================
     

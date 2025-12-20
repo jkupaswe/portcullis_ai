@@ -103,7 +103,6 @@ class DependencyEdge:
     source_display_name: str = ""     # Resolved source name
     
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to dictionary for serialization."""
         return {
             "source_symbol": self.source_symbol,
             "target_symbol": self.target_symbol,
@@ -117,26 +116,21 @@ class DependencyEdge:
             "target_display_name": self.target_display_name,
             "target_qualified_name": self.target_qualified_name,
             "target_category": self.target_category,
-            "source_display_name": self.source_display_name
+            "source_display_name": self.source_display_name,
         }
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "DependencyEdge":
-        """Create from dictionary."""
-        source_range = data.get("source_range", [0, 0])
-        if isinstance(source_range, list):
-            source_range = tuple(source_range)
-        
         return cls(
             source_symbol=data.get("source_symbol", ""),
             target_symbol=data.get("target_symbol", ""),
-            dependency_type=data.get("dependency_type", ""),
+            dependency_type=data.get("dependency_type", "reference"),
             first_seen=data.get("first_seen", ""),
             last_seen=data.get("last_seen", ""),
             is_active=data.get("is_active", True),
             strength=data.get("strength", 1.0),
             source_file=data.get("source_file", ""),
-            source_range=source_range,
+            source_range=tuple(data.get("source_range", [0, 0])),
             target_display_name=data.get("target_display_name", ""),
             target_qualified_name=data.get("target_qualified_name", ""),
             target_category=data.get("target_category", ""),
@@ -200,71 +194,65 @@ class DependencyEdge:
 
 @dataclass
 class DependencyGraph:
-    """Dependency graph at a specific commit."""
+    """Graph of dependencies at a point in time."""
     commit_hash: str
     edges: List[DependencyEdge]
-    nodes: Dict[str, SymbolSnapshot]
-    
-    # Computed metrics
-    hotspots: List[str] = field(default_factory=list)  # High-coupling nodes (display names)
+    hotspots: List[str] = field(default_factory=list)
     circular_deps: List[Tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass
 class BreakingChangeAlert:
-    """Alert for a potential breaking change."""
+    """Alert for a potentially breaking change."""
+    alert_id: str
     symbol_id: str
+    symbol_name: str
     change_type: ChangeType
     risk_level: BreakingChangeRisk
-    affected_files: List[str]
-    affected_symbols: List[str]
+    commit_hash: str
+    timestamp: datetime
+    affected_dependents: List[str]
     explanation: str
-    suggested_actions: List[str]
-    historical_context: str           # Why this is risky based on history
+    suggestions: List[str]
+    historical_context: str = ""
 
 
 @dataclass
 class TemporalInsight:
-    """An accumulated insight about the codebase."""
-    insight_id: str
-    category: str                     # architecture, patterns, risks, etc.
+    """An insight about code evolution."""
+    insight_type: str
     title: str
     description: str
-    evidence: List[str]               # Commits/symbols supporting this
-    confidence: float                 # 0.0 to 1.0
-    created_at: datetime
-    updated_at: datetime
-    related_symbols: List[str]
+    affected_symbols: List[str]
+    severity: str
+    recommendations: List[str]
+    evidence: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class TemporalContext:
-    """
-    Complete temporal context for the LLM.
-    This is what gets passed to understand "why" things are the way they are.
-    """
-    # Current state
-    current_commit: str
+    """Complete temporal context for LLM conversations."""
     repository_age_days: int
     total_commits_analyzed: int
-    
-    # Symbol-level insights
     symbol_timelines: Dict[str, SymbolTimeline]
-    
-    # Dependency insights
     current_dependency_graph: DependencyGraph
-    dependency_evolution: List[Dict]  # How deps changed over time
-    
-    # Risk analysis
-    recent_breaking_changes: List[BreakingChangeAlert]
-    high_risk_symbols: List[str]      # Frequently changed, many dependents
-    
-    # Accumulated understanding
-    architectural_insights: List[TemporalInsight]
-    pattern_insights: List[TemporalInsight]
-    
-    # Predictive
-    predicted_impacts: Dict[str, List[str]]  # file -> likely affected files
+    breaking_changes: List[BreakingChangeAlert]
+    insights: List[TemporalInsight]
+    hotspots: List[str]
+    unstable_symbols: List[str]
+
+
+# Import temporal schemas with Phase 1 & 3 enhancements
+try:
+    from .temporal_schemas import (
+        DependencyType,
+        ImpactAnalysis,
+    )
+    HAS_TEMPORAL_SCHEMAS = True
+except ImportError:
+    HAS_TEMPORAL_SCHEMAS = False
+    DependencyType = None
+    ImpactAnalysis = None
 
 # Sentinel schemas (NEW - AI Suggestion Guardrail)
 try:
@@ -302,7 +290,7 @@ try:
         SymbolKind,
         ResolutionStrategy,
         DependencyNode,
-        DependencyEdge,
+        DependencyEdge as SemanticDependencyEdge,
         InteractionType,
         SemanticDependencyGraph,
     )
@@ -315,7 +303,7 @@ except ImportError:
     SymbolKind = None
     ResolutionStrategy = None
     DependencyNode = None
-    DependencyEdge = None
+    SemanticDependencyEdge = None
     InteractionType = None
     SemanticDependencyGraph = None
 
@@ -325,7 +313,20 @@ __all__ = [
     "ChangeType",
     "BreakingChangeRisk",
     
-    # ...existing exports...
+    # Core models
+    "SymbolSnapshot",
+    "SymbolChange",
+    "SymbolTimeline",
+    "DependencyEdge",
+    "DependencyGraph",
+    "BreakingChangeAlert",
+    "TemporalInsight",
+    "TemporalContext",
+    
+    # Phase 1 & 3: Temporal schemas
+    "DependencyType",
+    "ImpactAnalysis",
+    "HAS_TEMPORAL_SCHEMAS",
     
     # Semantic Anchor
     "SemanticAnchor",
@@ -334,7 +335,7 @@ __all__ = [
     "SymbolKind",
     "ResolutionStrategy",
     "DependencyNode",
-    "DependencyEdge",
+    "SemanticDependencyEdge",
     "InteractionType",
     "SemanticDependencyGraph",
     "HAS_SEMANTIC_ANCHOR",

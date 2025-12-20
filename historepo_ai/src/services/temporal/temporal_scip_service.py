@@ -33,6 +33,7 @@ from services.llm_service import LLMService
 from storage.scip_store import SCIPStore, SCIPIndexMetadata
 from services.graph import (
     NetworkXDependencyGraph, 
+    RustworkxDependencyGraph,
     create_dependency_graph,
     IncrementalDependencyGraph,
     GraphDelta,
@@ -504,16 +505,21 @@ class TemporalSCIPService:
             dep_graph, dep_evolution = await self._track_dependency_evolution(commits, indexed_commits)
             
             # Handle both IncrementalDependencyGraph and RustworkxDependencyGraph
-            if hasattr(dep_graph, '_graph'):
-                # It's an IncrementalDependencyGraph - get the underlying graph
-                self._nx_dependency_graph = dep_graph._graph
+            if dep_graph is not None:
+                if hasattr(dep_graph, '_graph'):
+                    # It's an IncrementalDependencyGraph - get the underlying graph
+                    self._nx_dependency_graph = dep_graph._graph
+                else:
+                    # It's already a RustworkxDependencyGraph
+                    self._nx_dependency_graph = dep_graph
+                
+                # Log graph state for debugging
+                print(f"[TemporalSCIP] Stored graph: {self._nx_dependency_graph.total_nodes} nodes, "
+                      f"{self._nx_dependency_graph.total_edges} edges", file=sys.stderr)
             else:
-                # It's already a RustworkxDependencyGraph
-                self._nx_dependency_graph = dep_graph
-            
-            # Log graph state for debugging
-            print(f"[TemporalSCIP] Stored graph: {self._nx_dependency_graph.total_nodes} nodes, "
-                  f"{self._nx_dependency_graph.total_edges} edges", file=sys.stderr)
+                print(f"[TemporalSCIP] WARNING: No dependency graph created (empty or no commits)", file=sys.stderr)
+                # Create an empty graph as fallback
+                self._nx_dependency_graph = RustworkxDependencyGraph(commit_hash="")
             
             dep_duration = time.time() - dep_start
             edge_count = dep_graph.total_edges if dep_graph else 0
