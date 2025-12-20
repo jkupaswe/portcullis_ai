@@ -312,7 +312,11 @@ _router: Optional[AgenticRouter] = None
 
 def get_agentic_router() -> AgenticRouter:
     """Get or create the global agentic router."""
+    print(f"[AgenticTools]   Getting Router!", file=sys.stderr)
+
     global _router
     if _router is None:
         _router = AgenticRouter()
+    print(f"[AgenticTools]   Successfully  Router!", file=sys.stderr)
+
     return _router

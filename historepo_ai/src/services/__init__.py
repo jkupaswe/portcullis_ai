@@ -88,6 +88,26 @@ except ImportError:
     StructuralHasher = None
     HAS_SENTINEL = False
 
+# Breaking Change Detection (NEW)
+try:
+    from .breaking_change import (
+        BreakingChangeRiskEngine,
+        ZombieDetector,
+        ZombieMatch,
+        DependencyType,
+        RiskLevel,
+        BreakingChangeAssessment,
+    )
+    HAS_BREAKING_CHANGE = True
+except ImportError:
+    BreakingChangeRiskEngine = None
+    ZombieDetector = None
+    ZombieMatch = None
+    DependencyType = None
+    RiskLevel = None
+    BreakingChangeAssessment = None
+    HAS_BREAKING_CHANGE = False
+
 __all__ = [
     # Core services
     "GitService",
@@ -129,4 +149,13 @@ __all__ = [
     "RiskLevel",
     "StructuralHasher",
     "HAS_SENTINEL",
+    
+    # Breaking Change (NEW)
+    "BreakingChangeRiskEngine",
+    "ZombieDetector",
+    "ZombieMatch",
+    "DependencyType",
+    "RiskLevel",
+    "BreakingChangeAssessment",
+    "HAS_BREAKING_CHANGE",
 ]

@@ -1139,7 +1139,7 @@ class HistoricalSentinelService:
         related = []
         
         # Check if this commit was later reverted
-        for revert in self._revert_cache.values():
+        for revert in self.revert_detector._revert_cache.values():
             if revert.target_commit.startswith(commit_hash[:8]):
                 related.append({
                     'revert_commit': revert.revert_commit,

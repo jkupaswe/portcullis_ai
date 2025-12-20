@@ -26,6 +26,8 @@ from models.temporal_schemas import (
     BreakingChangeRisk
 )
 from services.git_service import GitService
+from services.breaking_change.schemas import DependencyType
+
 
 # Import the NetworkX graph from the graph module
 from services.graph import (
@@ -322,7 +324,9 @@ class DependencyTracker:
                         edge_key = (source_symbol, symbol_id, file_path, line_number)
                         if edge_key not in seen_edges:
                             seen_edges.add(edge_key)
-                            dep_type = self._determine_dependency_type(occ, symbol_id)
+                            dep_type = self._determine_dependency_type_enhanced(
+                                            source_symbol, symbol_id, occ, symbols_info
+                                        )
                             pending_edges.append((source_symbol, symbol_id, dep_type, file_path, line_number))
         
         # Second pass: Add edges only if BOTH endpoints exist in graph
@@ -465,13 +469,51 @@ class DependencyTracker:
         
         return "variable"
     
-    def _determine_visibility(self, symbol_id: str, display_name: str) -> str:
-        """Determine symbol visibility (public, private, protected)."""
-        if display_name.startswith('__') and not display_name.endswith('__'):
-            return "private"
-        elif display_name.startswith('_'):
-            return "protected"
-        return "public"
+    def _determine_visibility(self, sym: Dict) -> str:
+        """
+        Determine symbol visibility from Python naming conventions.
+        
+        Python visibility rules:
+        - Names starting with __ (but not ending with __) are private (name-mangled)
+        - Names starting with _ are protected/private
+        - Names starting with __ and ending with __ are special/magic (public)
+        - Everything else is public
+        
+        Args:
+            sym: Symbol dict from SCIP (may have 'symbol' or occurrence data)
+            
+        Returns:
+            'public' or 'private'
+        """
+        # Try to get the symbol name from various sources
+        symbol_id = ""
+        if isinstance(sym, dict):
+            symbol_id = sym.get('symbol', '') or sym.get('symbol_id', '')
+        elif isinstance(sym, str):
+            symbol_id = sym
+        
+        # Extract the display name from the symbol ID
+        display_name = self._extract_display_name(symbol_id)
+        
+        if not display_name:
+            # Default to public if we can't determine
+            return 'public'
+        
+        # Check Python naming conventions
+        # __name__ (dunder methods) are public
+        if display_name.startswith('__') and display_name.endswith('__'):
+            return 'public'
+        
+        # __name (name-mangled) are private
+        if display_name.startswith('__'):
+            return 'private'
+        
+        # _name (single underscore) are conventionally private
+        if display_name.startswith('_'):
+            return 'private'
+        
+        # Everything else is public
+        return 'public'
     
     def _determine_dependency_type(self, occ: Dict[str, Any], target_symbol: str) -> str:
         """Determine the type of dependency from occurrence data."""
@@ -488,6 +530,58 @@ class DependencyTracker:
             return "instantiation"
         
         return "reference"
+    
+    def _determine_dependency_type_enhanced(
+    self,
+    source_symbol: str,
+    target_symbol: str,
+    occ: Dict[str, Any],
+    doc_symbols: Dict[str, Any]
+    ) -> str:
+        """
+        Determine dependency type from SCIP occurrence data with enhanced detection.
+        
+        Detection priority (most specific first):
+        1. INHERITANCE: source is class, target is class, in class definition context
+        2. IMPORT: occurrence has IMPORT role flag (0x02)
+        3. INSTANTIATION: target is class (ends with #), occurrence is call-like
+        4. CALL: target is function/method (has ()), not definition
+        5. TYPE_REFERENCE: everything else
+        
+        Returns:
+            One of: "inheritance", "import", "call", "instantiation", "type_reference"
+        """
+        roles = occ.get("symbol_roles", 0)
+        ROLE_IMPORT = 0x02
+        ROLE_DEFINITION = 0x01
+        
+        # === Priority 1: Import (explicit in SCIP) ===
+        if roles & ROLE_IMPORT:
+            return DependencyType.IMPORT.value
+        
+        # === Priority 2: Inheritance ===
+        # Pattern: source ends with # (class), target ends with # (class)
+        # Both must be classes for inheritance
+        source_is_class = source_symbol.endswith("#") and "()" not in source_symbol
+        target_is_class = target_symbol.endswith("#") and "()" not in target_symbol
+        
+        if source_is_class and target_is_class:
+            # This is inheritance: one class references another class
+            # In class definition, this means inheritance
+            return DependencyType.INHERITANCE.value
+        
+        # === Priority 3: Instantiation ===
+        # Target is a class, but we're using it (not defining it)
+        if target_is_class and not (roles & ROLE_DEFINITION):
+            return DependencyType.INSTANTIATION.value
+        
+        # === Priority 4: Call ===
+        # Target is function/method (has () in signature)
+        if "()" in target_symbol or "()." in target_symbol:
+            return DependencyType.CALL.value
+        
+        # === Default: Type reference ===
+        return DependencyType.TYPE_REFERENCE.value
     
     def _extract_module_path(self, symbol_id: str, file_path: str) -> str:
         """Extract module path from symbol ID or file path."""

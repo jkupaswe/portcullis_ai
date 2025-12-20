@@ -484,7 +484,7 @@ class TemporalSCIPService:
             snapshot_duration = time.time() - snapshot_start
             print(f"[TemporalSCIP] Extracted symbols from {len(indexed_commits)} commits in {snapshot_duration:.1f}s", file=sys.stderr)
             
-            # Phase 4: Compute semantic deltas between consecutive commits
+            # Phase 4: Compute semantic deltas
             print("[TemporalSCIP] Phase 4: Computing semantic deltas...", file=sys.stderr)
             delta_start = time.time()
             deltas = await self._compute_all_semantic_deltas(commits, indexed_commits)
@@ -502,6 +502,7 @@ class TemporalSCIPService:
             print("[TemporalSCIP] Phase 6: Tracking dependency evolution...", file=sys.stderr)
             dep_start = time.time()
             dep_graph, dep_evolution = await self._track_dependency_evolution(commits, indexed_commits)
+            
             # Handle both IncrementalDependencyGraph and RustworkxDependencyGraph
             if hasattr(dep_graph, '_graph'):
                 # It's an IncrementalDependencyGraph - get the underlying graph
@@ -509,14 +510,17 @@ class TemporalSCIPService:
             else:
                 # It's already a RustworkxDependencyGraph
                 self._nx_dependency_graph = dep_graph
-            print(f"[TemporalSCIP] Stored graph: {self._nx_dependency_graph.total_nodes} nodes, "
-                f"{self._nx_dependency_graph.total_edges} edges", file=sys.stderr)
-            dep_duration = time.time() - dep_start
-            # Use total_edges property for NetworkXDependencyGraph
-            edge_count = dep_graph.total_edges if hasattr(dep_graph, 'total_edges') else len(dep_graph.edges)
-            print(f"[TemporalSCIP] Tracked {edge_count} dependencies across {len(dep_evolution)} transitions in {dep_duration:.1f}s", file=sys.stderr)
             
-            # Phase 7: Detect ALL breaking changes with full context
+            # Log graph state for debugging
+            print(f"[TemporalSCIP] Stored graph: {self._nx_dependency_graph.total_nodes} nodes, "
+                  f"{self._nx_dependency_graph.total_edges} edges", file=sys.stderr)
+            
+            dep_duration = time.time() - dep_start
+            edge_count = dep_graph.total_edges if dep_graph else 0
+            print(f"[TemporalSCIP] Tracked dependency evolution in {dep_duration:.1f}s "
+                  f"({edge_count} edges)", file=sys.stderr)
+            
+            # Phase 7: Detect breaking changes
             print("[TemporalSCIP] Phase 7: Detecting breaking changes...", file=sys.stderr)
             break_start = time.time()
             breaking_alerts = await self._detect_all_breaking_changes(timelines, deltas, dep_graph)
@@ -539,8 +543,11 @@ class TemporalSCIPService:
                 timelines, dep_graph, dep_evolution, breaking_alerts, commits, indexed_commits
             )
             
-            # Calculate statistics
+            # Calculate statistics - use architectural counts only
             stats = self._calculate_analysis_stats(deltas)
+            
+            # Count ONLY architectural symbols for reporting
+            arch_symbol_count = self._count_architectural_symbols(timelines)
             
             # Save state
             self._last_analysis_commit = commits[-1] if commits else None
@@ -548,18 +555,8 @@ class TemporalSCIPService:
         
             # -------------------------------------------------------------------------
             # FIX: Ensure in-memory state is set so get_temporal_context works immediately
-            # NOTE: Do NOT overwrite self._nx_dependency_graph here - it was already
-            # correctly set above (lines 567-572). The dep_graph variable may be an
-            # IncrementalDependencyGraph wrapper, but self._nx_dependency_graph already
-            # has the correctly extracted RustworkxDependencyGraph.
             # -------------------------------------------------------------------------
             try:
-                # Log the graph state for debugging
-                print(f"[TemporalSCIP] Graph state before context setup: "
-                    f"{self._nx_dependency_graph.total_nodes if self._nx_dependency_graph else 0} nodes, "
-                    f"{self._nx_dependency_graph.total_edges if self._nx_dependency_graph else 0} edges", 
-                    file=sys.stderr)
-                
                 # Get insights from accumulator if available
                 accumulated_insights = []
                 if self.insight_accumulator:
@@ -592,14 +589,31 @@ class TemporalSCIPService:
                         predicted_impacts={}
                     )
                 
+                # Log the graph state for debugging
+                print(f"[TemporalSCIP] Graph state before context setup: "
+                      f"{self._nx_dependency_graph.total_nodes if self._nx_dependency_graph else 0} nodes, "
+                      f"{self._nx_dependency_graph.total_edges if self._nx_dependency_graph else 0} edges", 
+                      file=sys.stderr)
+                
                 print(f"[TemporalSCIP] Context set: graph={self._nx_dependency_graph is not None}, "
-                    f"context={self._current_context is not None}", file=sys.stderr)
+                      f"context={self._current_context is not None}", file=sys.stderr)
             except Exception as e:
                 # Don't fail the analysis if context setup fails
                 print(f"[TemporalSCIP] Warning: Failed to set context: {e}", file=sys.stderr)
             # -------------------------------------------------------------------------
             
             elapsed = time.time() - start_time
+            
+            # Log final summary with architectural focus
+            print(f"[TemporalSCIP] ========== Analysis Complete ==========", file=sys.stderr)
+            print(f"[TemporalSCIP]   Commits analyzed: {len(commits)}", file=sys.stderr)
+            print(f"[TemporalSCIP]   Architectural symbols tracked: {arch_symbol_count}", file=sys.stderr)
+            print(f"[TemporalSCIP]   Dependencies found: {edge_count}", file=sys.stderr)
+            print(f"[TemporalSCIP]   Breaking changes: {len(breaking_alerts)}", file=sys.stderr)
+            print(f"[TemporalSCIP]   Insights generated: {insights_count}", file=sys.stderr)
+            print(f"[TemporalSCIP]   Total time: {elapsed:.1f}s", file=sys.stderr)
+            print(f"[TemporalSCIP] ========================================", file=sys.stderr)
+            
             print(f"[TemporalSCIP] ✅ FULL analysis complete in {elapsed:.1f}s", file=sys.stderr)
             print(f"[TemporalSCIP]    - Indexing: {index_duration:.1f}s ({len(indexed_commits)} commits)", file=sys.stderr)
             print(f"[TemporalSCIP]    - Snapshots: {snapshot_duration:.1f}s", file=sys.stderr)
@@ -611,7 +625,7 @@ class TemporalSCIPService:
                 success=len(errors) < len(commits) // 2,
                 commits_analyzed=len(commits),
                 commits_indexed=len(indexed_commits),
-                symbols_tracked=len(timelines),
+                symbols_tracked=arch_symbol_count,  # Report architectural only
                 dependencies_found=edge_count,
                 breaking_changes=len(breaking_alerts),
                 insights_generated=insights_count,
@@ -624,12 +638,61 @@ class TemporalSCIPService:
             )
             
         finally:
-            # NEW: Phase 9 - Cleanup worktrees
+            # Phase 9: Cleanup worktrees
             if cleanup_worktrees:
                 cleanup_stats = await self._cleanup_worktrees()
                 if cleanup_stats.get("total_removed", 0) > 0:
                     print(f"[TemporalSCIP] Cleanup: removed {cleanup_stats['total_removed']} worktrees", 
                           file=sys.stderr)
+
+    def _count_architectural_symbols(self, timelines: Dict[str, SymbolTimeline]) -> int:
+        """
+        Count only architectural symbols in the timelines.
+        
+        Architectural symbols are: class, function, method, module
+        Excludes: parameter, variable, local, constant, property
+        """
+        count = 0
+        for timeline in timelines.values():
+            kind = self._determine_kind_from_scip_id(timeline.symbol_id)
+            if kind in ('class', 'function', 'method', 'module'):
+                count += 1
+        return count
+
+    def _calculate_analysis_stats(self, deltas: List[SemanticDelta]) -> Dict[str, int]:
+        """
+        Calculate statistics from deltas.
+        
+        Only counts architectural symbols (class, function, method, module).
+        """
+        stats = {
+            'created': 0,
+            'deleted': 0,
+            'modified': 0,
+            'dep_changes': 0
+        }
+        
+        for delta in deltas:
+            # Count only architectural symbols
+            arch_added = [
+                s for s in delta.symbols_added
+                if s.kind in ('class', 'function', 'method', 'module')
+            ]
+            arch_removed = [
+                s for s in delta.symbols_removed
+                if s.kind in ('class', 'function', 'method', 'module')
+            ]
+            arch_modified = [
+                (old, new) for old, new in delta.symbols_modified
+                if old.kind in ('class', 'function', 'method', 'module')
+            ]
+            
+            stats['created'] += len(arch_added)
+            stats['deleted'] += len(arch_removed)
+            stats['modified'] += len(arch_modified)
+            stats['dep_changes'] += len(delta.dependencies_added) + len(delta.dependencies_removed)
+        
+        return stats
                     
                     
     async def _cleanup_worktrees(self) -> Dict[str, Any]:
@@ -968,16 +1031,16 @@ class TemporalSCIPService:
         commit_hash: str
     ) -> Dict[str, SymbolSnapshot]:
         """
-        Extract symbol snapshots from a SCIP index.
+        Extract symbols with correct kind classification.
         
-        This method:
-        1. Uses SymbolNameResolver for human-friendly names
-        2. Persists resolved names within the index for caching
-        3. Loads cached resolved names on subsequent runs
-        4. Does NOT extract dependencies here - those are queried from the graph
-        5. SKIPS unresolved local symbols (those still named "local X")
+        ARCHITECTURAL FOCUS: Only extracts architectural symbols
+        (class, function, method, module) - filters out parameters/variables.
         """
-        symbols = {}
+        import sys
+        from collections import Counter
+        from datetime import datetime, timezone
+        
+        symbols: Dict[str, SymbolSnapshot] = {}
         
         # Check for cached resolved names in the index
         cached_resolved_names = index.get("_resolved_names", {})
@@ -998,9 +1061,6 @@ class TemporalSCIPService:
             '__init__', '__str__', '__repr__', 'self', 'cls',
         }
         
-        import sys
-        from collections import Counter
-
         # DIAGNOSTIC counters (per-commit)
         diag = Counter()
         
@@ -1015,43 +1075,38 @@ class TemporalSCIPService:
                 )
             diag["docs_seen"] += 1
             
-            # First, build a map of symbol IDs to display names from the symbols list
-            # IMPORTANT: Skip unresolved local symbols here
+            # First, build a map of symbol IDs to resolved info from the symbols list
             symbol_info_map: Dict[str, Dict[str, Any]] = {}
             for sym in doc.get("symbols", []):
                 symbol_id = sym.get("symbol", "")
-                if not symbol_id:
+                if not symbol_id or symbol_id.startswith("local "):
                     continue
                 
-                # SKIP unresolved local symbols - they shouldn't be cached
-                if symbol_id.startswith("local "):
-                    # Check if there's a resolved_name from source resolver
-                    resolved_name = sym.get("resolved_name")
-                    if not resolved_name or resolved_name == symbol_id or resolved_name.startswith("local "):
-                        # Still unresolved - skip entirely
-                        continue
+                # Determine kind from SCIP ID pattern FIRST
+                kind = self._determine_kind_from_scip_id(symbol_id)
                 
-                # Check cache first
+                # Skip non-architectural symbols at extraction time
+                if kind not in ('class', 'function', 'method', 'module'):
+                    diag["skip_non_architectural"] += 1
+                    continue
+                
                 if symbol_id in cached_resolved_names:
                     cached_info = cached_resolved_names[symbol_id]
-                    # Validate cached info doesn't contain unresolved local names
-                    display_name = cached_info.get("display_name", "")
-                    if display_name.startswith("local "):
-                        # Cached value is stale/invalid - skip
-                        continue
+                    # Override kind with our determination
+                    cached_info["kind"] = kind
                     symbol_info_map[symbol_id] = cached_info
                 else:
                     # Resolve using name resolver
                     resolved_info = self._resolve_symbol_info(
                         symbol_id, sym, file_path, name_resolver
                     )
-                    # Only cache if resolution succeeded (not None and not "local X")
                     if resolved_info is None:
                         continue
                     display_name = resolved_info.get("display_name", "")
                     if display_name.startswith("local "):
-                        # Resolution failed - still shows "local X"
                         continue
+                    # Override kind with our determination
+                    resolved_info["kind"] = kind
                     symbol_info_map[symbol_id] = resolved_info
                     new_resolved_names[symbol_id] = resolved_info
             
@@ -1060,11 +1115,12 @@ class TemporalSCIPService:
                 symbol_id = occ.get("symbol", "")
                 
                 if not symbol_id:
+                    diag["skip_empty_symbol_id"] += 1
                     continue
                 
-                # Skip local variables entirely (resolved or not in dependency tracking)
+                # Skip local variables entirely
                 if symbol_id.startswith("local "):
-                    diag["skip_empty_symbol_id"] += 1
+                    diag["skip_local_symbol_id"] += 1
                     continue
                 
                 diag["occ_seen"] += 1
@@ -1072,17 +1128,16 @@ class TemporalSCIPService:
                 # Skip if it's a builtin/stdlib symbol
                 display_name = self._extract_display_name(symbol_id)
                 if display_name in SKIP_SYMBOLS:
-                    diag["skip_local_symbol_id"] += 1
+                    diag["skip_builtin"] += 1
                     continue
                 
-                # 3) local-project filter (THIS is the usual culprit)
+                # Local-project filter
                 is_local_project = (
                     symbol_id.startswith("scip-python python local") or
                     symbol_id.startswith("scip-python python . ")
                 )
                 if not is_local_project:
                     diag["skip_not_local_project"] += 1
-                    # sample a few rejected prefixes
                     if diag["sample_not_local_project"] < 5:
                         print(
                             f"[TemporalSCIP][diag] not-local-project: {symbol_id[:120]}",
@@ -1091,7 +1146,7 @@ class TemporalSCIPService:
                         diag["sample_not_local_project"] += 1
                     continue
 
-                # 4) definition-role filter
+                # Definition-role filter
                 roles = occ.get("symbol_roles", 0)
                 if not (roles & ROLE_DEFINITION):
                     diag["skip_not_definition_role"] += 1
@@ -1099,29 +1154,42 @@ class TemporalSCIPService:
 
                 diag["definitions_seen"] += 1
                 
+                # Determine kind from SCIP ID pattern
+                kind = self._determine_kind_from_scip_id(symbol_id)
+                
+                # Skip non-architectural symbols
+                if kind not in ('class', 'function', 'method', 'module'):
+                    diag["skip_non_architectural_occ"] += 1
+                    continue
+                
+                diag["architectural_symbols"] += 1
+                
                 # Get resolved info from cache or resolve now
                 if symbol_id in symbol_info_map:
                     resolved_info = symbol_info_map[symbol_id]
                 elif symbol_id in cached_resolved_names:
                     cached_info = cached_resolved_names[symbol_id]
                     # Validate cached info
-                    display_name = cached_info.get("display_name", "")
-                    if display_name.startswith("local "):
-                        continue  # Skip stale cache entries
+                    cached_display = cached_info.get("display_name", "")
+                    if cached_display.startswith("local "):
+                        continue
+                    # Override kind
+                    cached_info["kind"] = kind
                     resolved_info = cached_info
                 else:
                     resolved_info = self._resolve_symbol_info(
                         symbol_id, occ, file_path, name_resolver
                     )
-                    # Skip if resolution failed
                     if resolved_info is None:
                         continue
-                    display_name = resolved_info.get("display_name", "")
-                    if display_name.startswith("local "):
+                    resolved_display = resolved_info.get("display_name", "")
+                    if resolved_display.startswith("local "):
                         continue
+                    # Override kind
+                    resolved_info["kind"] = kind
                     new_resolved_names[symbol_id] = resolved_info
                 
-                # Final validation: ensure display_name is not "local X"
+                # Final validation
                 final_display_name = resolved_info.get("display_name", "")
                 if final_display_name.startswith("local "):
                     continue
@@ -1130,27 +1198,37 @@ class TemporalSCIPService:
                 range_data = occ.get("range", [0, 0, 0])
                 line_number = range_data[0] + 1 if range_data else 1
                 
-                # Create snapshot with resolved names
+                # Create snapshot with correct kind
                 snapshot = SymbolSnapshot(
                     symbol_id=symbol_id,
                     name=resolved_info.get("display_name", self._extract_display_name(symbol_id)),
                     qualified_name=resolved_info.get("qualified_name", symbol_id),
-                    kind=resolved_info.get("kind", self._determine_kind(occ)),
+                    kind=kind,  # Use our determined kind
                     file_path=file_path,
                     line_number=line_number,
                     signature=resolved_info.get("signature", ""),
                     documentation=resolved_info.get("documentation", ""),
-                    visibility=resolved_info.get("visibility", self._determine_visibility(occ)),
-                    dependencies=[],  # Populated from graph when needed
-                    dependents=[],    # Populated from graph when needed
+                    visibility=self._determine_visibility_from_name(
+                        resolved_info.get("display_name", self._extract_display_name(symbol_id))
+                    ),
+                    dependencies=[],
+                    dependents=[],
                     commit_hash=commit_hash,
                     timestamp=datetime.now(timezone.utc)
                 )
                 
                 symbols[symbol_id] = snapshot
         
+        # Log diagnostics
+        print(f"[TemporalSCIP] Symbol extraction for {commit_hash[:8]}:", file=sys.stderr)
+        print(f"[TemporalSCIP]   Documents: {diag['docs_seen']}", file=sys.stderr)
+        print(f"[TemporalSCIP]   Occurrences seen: {diag['occ_seen']}", file=sys.stderr)
+        print(f"[TemporalSCIP]   Definitions: {diag['definitions_seen']}", file=sys.stderr)
+        print(f"[TemporalSCIP]   Architectural symbols: {diag['architectural_symbols']}", file=sys.stderr)
+        print(f"[TemporalSCIP]   Skipped non-architectural: {diag['skip_non_architectural'] + diag['skip_non_architectural_occ']}", file=sys.stderr)
+        print(f"[TemporalSCIP]   Final symbols extracted: {len(symbols)}", file=sys.stderr)
+        
         # Persist newly resolved names back to the index
-        # IMPORTANT: Filter out any that still have "local X" display names
         filtered_resolved_names = {
             k: v for k, v in new_resolved_names.items()
             if not v.get("display_name", "").startswith("local ")
@@ -1169,6 +1247,76 @@ class TemporalSCIPService:
                 pass
         
         return symbols
+
+    def _determine_kind_from_scip_id(self, symbol_id: str) -> str:
+        """
+        Determine symbol kind from SCIP ID pattern.
+        
+        SCIP Symbol Patterns (check in order - most specific first):
+        - Parameter: ends with ().(name)  e.g., #method().(self)
+        - Method: has # followed by name()  e.g., #method().
+        - Class: ends with #  e.g., /ClassName#
+        - Function: has () but no #  e.g., /func_name().
+        - Module: ends with /  e.g., `module.path`/
+        - Property: has # but no ()  e.g., #property_name.
+        - Variable: everything else
+        """
+        import re
+        
+        # 1. Parameter: ().(name) at end - CHECK FIRST
+        if re.search(r'\.\([^)]+\)$', symbol_id):
+            return 'parameter'
+        
+        # 2. Method: #name(). pattern
+        if re.search(r'#[^#(]+\(\)\.?$', symbol_id):
+            return 'method'
+        
+        # 3. Class: ends with # (after stripping trailing .)
+        stripped = symbol_id.rstrip('.')
+        if stripped.endswith('#'):
+            return 'class'
+        
+        # 4. Function: has () but no # (standalone function)
+        if '()' in symbol_id and '#' not in symbol_id:
+            return 'function'
+        
+        # 5. Module: ends with /
+        if symbol_id.endswith('/'):
+            return 'module'
+        
+        # 6. Property: has # but no ()
+        if '#' in symbol_id and '()' not in symbol_id:
+            return 'property'
+        
+        # 7. Default to variable
+        return 'variable'
+    
+    def _determine_visibility_from_name(self, display_name: str) -> str:
+        """
+        Determine visibility from a display name using Python conventions.
+        
+        Args:
+            display_name: The human-readable symbol name
+            
+        Returns:
+            'public' or 'private'
+        """
+        if not display_name:
+            return 'public'
+        
+        # __name__ (dunder methods) are public
+        if display_name.startswith('__') and display_name.endswith('__'):
+            return 'public'
+        
+        # __name (name-mangled) are private
+        if display_name.startswith('__'):
+            return 'private'
+        
+        # _name (single underscore) are conventionally private
+        if display_name.startswith('_'):
+            return 'private'
+        
+        return 'public'
     
     def _resolve_symbol_info(
         self,
@@ -2041,7 +2189,7 @@ class TemporalSCIPService:
                 "message": change.commit_message,
                 "author": change.author,
                 "timestamp": change.timestamp.isoformat() if change.timestamp else None,
-                "breaking_risk": change.breaking_change_risk.value if hasattr(change.breaking_change_risk, 'value') else str(change.breaking_change_risk)
+                "breaking_risk": change.risk_level.value if hasattr(change.risk_level, 'value') else str(change.risk_level)
             }
             
             if change.signature_diff:
@@ -2213,28 +2361,93 @@ class TemporalSCIPService:
         prev_commit: IndexedCommit,
         curr_commit: IndexedCommit
     ) -> SemanticDelta:
-        """Compute the semantic delta between two consecutive commits."""
-        prev_symbols = set(prev_commit.symbols.keys())
-        curr_symbols = set(curr_commit.symbols.keys())
+        """
+        Compute the semantic delta between two consecutive commits.
         
-        # Symbols added
-        added_ids = curr_symbols - prev_symbols
-        symbols_added = [curr_commit.symbols[sid] for sid in added_ids]
+        ARCHITECTURAL FOCUS: Only considers architectural symbols
+        (class, function, method, module) - not parameters/variables.
+        """
+        import sys
         
-        # Symbols removed
-        removed_ids = prev_symbols - curr_symbols
-        symbols_removed = [prev_commit.symbols[sid] for sid in removed_ids]
+        def is_architectural(sym: SymbolSnapshot) -> bool:
+            """Check if symbol is architectural (not parameter/variable/local)."""
+            kind = getattr(sym, 'kind', '').lower()
+            return kind in ARCHITECTURAL_CATEGORIES
         
-        # Symbols potentially modified
-        common_ids = prev_symbols & curr_symbols
-        symbols_modified = []
+        # Filter to architectural symbols only BEFORE comparison
+        prev_arch_symbols = {
+            sid: sym for sid, sym in prev_commit.symbols.items()
+            if is_architectural(sym)
+        }
+        curr_arch_symbols = {
+            sid: sym for sid, sym in curr_commit.symbols.items()
+            if is_architectural(sym)
+        }
+        
+        prev_ids = set(prev_arch_symbols.keys())
+        curr_ids = set(curr_arch_symbols.keys())
+        
+        # DIAGNOSTIC: Log symbol set comparison
+        print(f"[SemanticDelta] {prev_commit.commit_hash[:8]} -> {curr_commit.commit_hash[:8]}", file=sys.stderr)
+        print(f"[SemanticDelta]   Prev symbols: {len(prev_commit.symbols)} total, {len(prev_ids)} architectural", file=sys.stderr)
+        print(f"[SemanticDelta]   Curr symbols: {len(curr_commit.symbols)} total, {len(curr_ids)} architectural", file=sys.stderr)
+        
+        # Symbols added (new in current, not in previous)
+        added_ids = curr_ids - prev_ids
+        symbols_added = [curr_arch_symbols[sid] for sid in added_ids]
+        print(f"[SemanticDelta]   Added: {len(added_ids)}", file=sys.stderr)
+        
+        # Symbols removed (in previous, not in current)
+        removed_ids = prev_ids - curr_ids
+        symbols_removed = [prev_arch_symbols[sid] for sid in removed_ids]
+        print(f"[SemanticDelta]   Removed: {len(removed_ids)}", file=sys.stderr)
+        
+        # Symbols potentially modified (exist in both)
+        common_ids = prev_ids & curr_ids
+        symbols_modified: List[Tuple[SymbolSnapshot, SymbolSnapshot]] = []
+        
+        # DIAGNOSTIC: Count actual changes by type
+        signature_changes = 0
+        visibility_changes = 0
+        file_changes = 0
+        name_changes = 0
+        doc_changes = 0
         
         for sid in common_ids:
-            prev_snap = prev_commit.symbols[sid]
-            curr_snap = curr_commit.symbols[sid]
+            prev_snap = prev_arch_symbols[sid]
+            curr_snap = curr_arch_symbols[sid]
             
             if self._symbol_changed(prev_snap, curr_snap):
                 symbols_modified.append((prev_snap, curr_snap))
+                
+                # Track what changed for diagnostics
+                if prev_snap.signature != curr_snap.signature:
+                    signature_changes += 1
+                if prev_snap.visibility != curr_snap.visibility:
+                    visibility_changes += 1
+                if prev_snap.file_path != curr_snap.file_path:
+                    file_changes += 1
+                if prev_snap.name != curr_snap.name:
+                    name_changes += 1
+                if prev_snap.documentation != curr_snap.documentation:
+                    doc_changes += 1
+        
+        print(f"[SemanticDelta]   Common symbols: {len(common_ids)}", file=sys.stderr)
+        print(f"[SemanticDelta]   Modified: {len(symbols_modified)}", file=sys.stderr)
+        if symbols_modified:
+            print(f"[SemanticDelta]     Signature: {signature_changes}, Visibility: {visibility_changes}", file=sys.stderr)
+            print(f"[SemanticDelta]     File: {file_changes}, Name: {name_changes}, Doc: {doc_changes}", file=sys.stderr)
+        
+        # Sample a few symbols for debugging (but don't add to modified again!)
+        if len(common_ids) > 0 and len(symbols_modified) == 0:
+            sample_ids = list(common_ids)[:3]
+            for sid in sample_ids:
+                prev_snap = prev_arch_symbols[sid]
+                curr_snap = curr_arch_symbols[sid]
+                changed = self._symbol_changed(prev_snap, curr_snap)
+                print(f"[SemanticDelta]   Sample '{prev_snap.name}': changed={changed}", file=sys.stderr)
+                if prev_snap.signature != curr_snap.signature:
+                    print(f"[SemanticDelta]     Sig: '{prev_snap.signature[:50]}' vs '{curr_snap.signature[:50]}'", file=sys.stderr)
         
         # Dependency changes
         prev_deps = {(e.source_symbol, e.target_symbol) for e in prev_commit.dependencies}
@@ -2261,10 +2474,12 @@ class TemporalSCIPService:
                 is_active=False
             ))
         
-        # Detect breaking changes in this delta
+        # Detect breaking changes in this delta - only for architectural symbols
         breaking_changes = self._detect_breaking_in_delta(
             symbols_removed, symbols_modified, prev_commit, curr_commit
         )
+        
+        print(f"[SemanticDelta]   Breaking changes detected: {len(breaking_changes)}", file=sys.stderr)
         
         return SemanticDelta(
             from_commit=prev_commit.commit_hash,
@@ -2284,177 +2499,401 @@ class TemporalSCIPService:
         prev_commit: IndexedCommit,
         curr_commit: IndexedCommit
     ) -> List[SymbolChange]:
-        """Detect breaking changes within a single delta."""
-        breaking = []
+        """
+        Detect breaking changes within a single delta.
         
-        # Deleted symbols
-        for symbol in removed:
-            if symbol.visibility == 'public':
-                # Count dependents
-                dependents = [
-                    e.source_symbol for e in prev_commit.dependencies
-                    if e.target_symbol == symbol.symbol_id
-                ]
-                
-                breaking.append(SymbolChange(
-                    symbol_id=symbol.symbol_id,
-                    change_type=ChangeType.DELETED,
-                    before=symbol,
-                    after=None,
-                    commit_hash=curr_commit.commit_hash,
-                    commit_message=curr_commit.message,
-                    author=curr_commit.author,
-                    timestamp=curr_commit.timestamp,
-                    breaking_change_risk=self._calculate_deletion_risk(len(dependents)),
-                    affected_dependents=dependents
-                ))
+        Delegates to BreakingChangeDetector for consistent detection logic.
+        """
+        # Delegate to the breaking change detector
+        return self.breaking_detector._detect_breaking_in_delta(
+            removed=removed,
+            modified=modified,
+            prev_commit=prev_commit,
+            curr_commit=curr_commit
+        )
         
-        # Modified symbols with signature changes
-        for prev_snap, curr_snap in modified:
-            if prev_snap.signature != curr_snap.signature and prev_snap.visibility == 'public':
-                dependents = [
-                    e.source_symbol for e in prev_commit.dependencies
-                    if e.target_symbol == prev_snap.symbol_id
-                ]
-                
-                breaking.append(SymbolChange(
-                    symbol_id=prev_snap.symbol_id,
-                    change_type=ChangeType.SIGNATURE_CHANGED,
-                    before=prev_snap,
-                    after=curr_snap,
-                    commit_hash=curr_commit.commit_hash,
-                    commit_message=curr_commit.message,
-                    author=curr_commit.author,
-                    timestamp=curr_commit.timestamp,
-                    signature_diff=self._compute_signature_diff(prev_snap.signature, curr_snap.signature),
-                    breaking_change_risk=self._calculate_signature_change_risk(len(dependents)),
-                    affected_dependents=dependents
-                ))
-        
-        return breaking
-    
     # ============== Complete Timeline Building ==============
     
     async def _build_complete_timelines(
         self,
         commits: List[str],
-        indexed_commits: Dict[str, IndexedCommit],
-        deltas: List[SemanticDelta]
+        indexed_commits: Dict[str, "IndexedCommit"],
+        deltas: List["SemanticDelta"]
     ) -> Dict[str, SymbolTimeline]:
-        """Build complete symbol timelines from all indexed commits."""
-        timelines: Dict[str, SymbolTimeline] = {}
+        """
+        Build complete symbol timelines from indexed commits.
         
-        # Process commits in order
+        Args:
+            commits: Ordered list of commits (oldest first)
+            indexed_commits: Map of commit_hash -> IndexedCommit
+            deltas: Semantic deltas between consecutive commits
+            
+        Returns:
+            Map of symbol_id -> SymbolTimeline
+        """
+        timelines: Dict[str, SymbolTimeline] = {}
+        previous_symbols: Dict[str, SymbolSnapshot] = {}
+        
         for i, commit_hash in enumerate(commits):
-            if commit_hash not in indexed_commits:
+            indexed = indexed_commits.get(commit_hash)
+            if not indexed:
                 continue
             
-            indexed = indexed_commits[commit_hash]
+            current_symbols = indexed.symbols
             
-            if i == 0:
-                # First commit - all symbols are created
-                for symbol_id, snapshot in indexed.symbols.items():
-                    timelines[symbol_id] = SymbolTimeline(
-                        symbol_id=symbol_id,
+            # For first commit (or when no previous symbols), initialize timelines
+            if not previous_symbols:
+                for sym_id, snapshot in current_symbols.items():
+                    # Create initial CREATED change
+                    initial_change = SymbolChange(
+                        symbol_id=sym_id,
+                        name=snapshot.name,
+                        kind=snapshot.kind,
+                        change_type=ChangeType.CREATED,
+                        file_path=snapshot.file_path,
+                        new_line=snapshot.line_number,
+                        new_signature=snapshot.signature,
+                        new_visibility=snapshot.visibility,
+                        commit_hash=commit_hash,
+                        before=None,
+                        after=snapshot
+                    )
+                    
+                    timelines[sym_id] = SymbolTimeline(
+                        symbol_id=sym_id,
                         current_name=snapshot.name,
+                        kind=snapshot.kind,
                         first_seen_commit=commit_hash,
                         last_modified_commit=commit_hash,
-                        changes=[SymbolChange(
-                            symbol_id=symbol_id,
-                            change_type=ChangeType.CREATED,
-                            before=None,
-                            after=snapshot,
-                            commit_hash=commit_hash,
-                            commit_message=indexed.message,
-                            author=indexed.author,
-                            timestamp=indexed.timestamp
-                        )],
-                        total_modifications=1,
+                        snapshots=[snapshot],
+                        changes=[initial_change],
                         stability_score=1.0
                     )
+                previous_symbols = current_symbols.copy()
+                continue
+            
+            # For subsequent commits, use delta if available
+            delta_index = i - 1
+            delta = deltas[delta_index] if delta_index >= 0 and delta_index < len(deltas) else None
+            
+            if delta and delta.breaking_changes:
+                # Apply delta-based changes
+                self._apply_delta_to_timelines(timelines, delta, commit_hash)
+                
+                # Also update last_seen and add snapshots for symbols that still exist
+                for sym_id, snapshot in current_symbols.items():
+                    if sym_id in timelines:
+                        timelines[sym_id].last_seen = commit_hash
+                        # Only add snapshot if it's not already the last one
+                        if not timelines[sym_id].snapshots or timelines[sym_id].snapshots[-1].commit_hash != commit_hash:
+                            timelines[sym_id].snapshots.append(snapshot)
             else:
-                # Subsequent commits - apply delta
-                if i - 1 < len(deltas):
-                    delta = deltas[i - 1]
-                    self._apply_delta_to_timelines(timelines, delta, indexed)
+                # No delta available - compute changes manually
+                self._compute_and_apply_changes(
+                    timelines, 
+                    previous_symbols, 
+                    current_symbols, 
+                    commit_hash
+                )
+            
+            previous_symbols = current_symbols.copy()
         
-        # Calculate final stability scores
+        # Calculate stability scores
         for timeline in timelines.values():
             timeline.stability_score = self._calculate_stability_score(timeline)
         
-        self._symbol_timelines = timelines
         return timelines
-    
-    def _apply_delta_to_timelines(
+
+    def _compute_and_apply_changes(
         self,
         timelines: Dict[str, SymbolTimeline],
-        delta: SemanticDelta,
-        indexed: IndexedCommit
-    ):
-        """Apply a semantic delta to update timelines."""
-        # Handle added symbols
-        for snapshot in delta.symbols_added:
-            symbol_id = snapshot.symbol_id
-            timelines[symbol_id] = SymbolTimeline(
-                symbol_id=symbol_id,
-                current_name=snapshot.name,
-                first_seen_commit=delta.to_commit,
-                last_modified_commit=delta.to_commit,
-                changes=[SymbolChange(
-                    symbol_id=symbol_id,
-                    change_type=ChangeType.CREATED,
-                    before=None,
-                    after=snapshot,
-                    commit_hash=delta.to_commit,
-                    commit_message=indexed.message,
-                    author=indexed.author,
-                    timestamp=indexed.timestamp
-                )],
-                total_modifications=1,
+        previous_symbols: Dict[str, SymbolSnapshot],
+        current_symbols: Dict[str, SymbolSnapshot],
+        commit_hash: str
+    ) -> None:
+        """
+        Compute changes between previous and current symbols and apply to timelines.
+        
+        Used when no delta is available.
+        """
+        prev_ids = set(previous_symbols.keys())
+        curr_ids = set(current_symbols.keys())
+        
+        # Deleted symbols
+        for sym_id in prev_ids - curr_ids:
+            prev_snap = previous_symbols[sym_id]
+            if sym_id in timelines:
+                change = SymbolChange(
+                    symbol_id=sym_id,
+                    name=prev_snap.name,
+                    kind=prev_snap.kind,
+                    change_type=ChangeType.DELETED,
+                    file_path=prev_snap.file_path,
+                    old_line=prev_snap.line_number,
+                    old_signature=prev_snap.signature,
+                    old_visibility=prev_snap.visibility,
+                    commit_hash=commit_hash,
+                    before=prev_snap,
+                    after=None
+                )
+                timelines[sym_id].changes.append(change)
+        
+        # New symbols
+        for sym_id in curr_ids - prev_ids:
+            curr_snap = current_symbols[sym_id]
+            change = SymbolChange(
+                symbol_id=sym_id,
+                name=curr_snap.name,
+                kind=curr_snap.kind,
+                change_type=ChangeType.CREATED,
+                file_path=curr_snap.file_path,
+                new_line=curr_snap.line_number,
+                new_signature=curr_snap.signature,
+                new_visibility=curr_snap.visibility,
+                commit_hash=commit_hash,
+                before=None,
+                after=curr_snap
+            )
+            
+            timelines[sym_id] = SymbolTimeline(
+                symbol_id=sym_id,
+                current_name=curr_snap.name,
+                kind=curr_snap.kind,
+                first_seen_commit=commit_hash,
+                last_modified_commit=commit_hash,
+                snapshots=[curr_snap],
+                changes=[change],
                 stability_score=1.0
             )
         
-        # Handle removed symbols
+        # Modified symbols
+        for sym_id in prev_ids & curr_ids:
+            prev_snap = previous_symbols[sym_id]
+            curr_snap = current_symbols[sym_id]
+            
+            if sym_id not in timelines:
+                timelines[sym_id] = SymbolTimeline(
+                    symbol_id=sym_id,
+                    current_name=curr_snap.name,
+                    kind=curr_snap.kind,
+                    first_seen_commit=commit_hash,
+                    last_modified_commit=commit_hash,
+                    snapshots=[],
+                    changes=[],
+                    stability_score=1.0
+                )
+            
+            timelines[sym_id].last_modified_commit = commit_hash
+            timelines[sym_id].snapshots.append(curr_snap)
+            
+            # Detect changes
+            change = self._detect_symbol_change(prev_snap, curr_snap, commit_hash)
+            if change:
+                timelines[sym_id].changes.append(change)
+
+    def _detect_symbol_change(
+        self,
+        prev_snap: SymbolSnapshot,
+        curr_snap: SymbolSnapshot,
+        commit_hash: str
+    ) -> Optional[SymbolChange]:
+        """Detect what type of change occurred between two snapshots."""
+        if prev_snap.signature != curr_snap.signature:
+            return SymbolChange(
+                symbol_id=curr_snap.symbol_id,
+                name=curr_snap.name,
+                kind=curr_snap.kind,
+                change_type=ChangeType.SIGNATURE_CHANGED,
+                file_path=curr_snap.file_path,
+                old_line=prev_snap.line_number,
+                new_line=curr_snap.line_number,
+                old_signature=prev_snap.signature,
+                new_signature=curr_snap.signature,
+                commit_hash=commit_hash,
+                before=prev_snap,
+                after=curr_snap
+            )
+        elif prev_snap.visibility != curr_snap.visibility:
+            return SymbolChange(
+                symbol_id=curr_snap.symbol_id,
+                name=curr_snap.name,
+                kind=curr_snap.kind,
+                change_type=ChangeType.VISIBILITY_CHANGED,
+                file_path=curr_snap.file_path,
+                old_line=prev_snap.line_number,
+                new_line=curr_snap.line_number,
+                old_visibility=prev_snap.visibility,
+                new_visibility=curr_snap.visibility,
+                commit_hash=commit_hash,
+                before=prev_snap,
+                after=curr_snap
+            )
+        elif prev_snap.file_path != curr_snap.file_path:
+            return SymbolChange(
+                symbol_id=curr_snap.symbol_id,
+                name=curr_snap.name,
+                kind=curr_snap.kind,
+                change_type=ChangeType.MOVED,
+                file_path=curr_snap.file_path,
+                old_line=prev_snap.line_number,
+                new_line=curr_snap.line_number,
+                commit_hash=commit_hash,
+                before=prev_snap,
+                after=curr_snap
+            )
+        return None
+
+    def _apply_delta_to_timelines(
+        self,
+        timelines: Dict[str, SymbolTimeline],
+        delta: "SemanticDelta",
+        commit_hash: str
+    ) -> None:
+        """
+        Apply a semantic delta to existing timelines.
+        
+        Args:
+            timelines: Existing timelines to update (modified in place)
+            delta: Changes from previous commit
+            commit_hash: Current commit hash
+        """
+        # Handle deleted symbols
         for snapshot in delta.symbols_removed:
-            symbol_id = snapshot.symbol_id
-            if symbol_id in timelines:
-                timeline = timelines[symbol_id]
-                timeline.changes.append(SymbolChange(
-                    symbol_id=symbol_id,
+            sym_id = snapshot.symbol_id
+            if sym_id in timelines:
+                change = SymbolChange(
+                    symbol_id=sym_id,
+                    name=snapshot.name,
+                    kind=snapshot.kind,
                     change_type=ChangeType.DELETED,
+                    file_path=snapshot.file_path,
+                    old_line=snapshot.line_number,
+                    old_signature=snapshot.signature,
+                    old_visibility=snapshot.visibility,
+                    commit_hash=commit_hash,
                     before=snapshot,
-                    after=None,
-                    commit_hash=delta.to_commit,
-                    commit_message=indexed.message,
-                    author=indexed.author,
-                    timestamp=indexed.timestamp
-                ))
-                timeline.total_modifications += 1
-                timeline.last_modified_commit = delta.to_commit
+                    after=None
+                )
+                timelines[sym_id].changes.append(change)
+        
+        # Handle new symbols
+        for snapshot in delta.symbols_added:
+            sym_id = snapshot.symbol_id
+            change = SymbolChange(
+                symbol_id=sym_id,
+                name=snapshot.name,
+                kind=snapshot.kind,
+                change_type=ChangeType.CREATED,
+                file_path=snapshot.file_path,
+                new_line=snapshot.line_number,
+                new_signature=snapshot.signature,
+                new_visibility=snapshot.visibility,
+                commit_hash=commit_hash,
+                before=None,
+                after=snapshot
+            )
+            
+            if sym_id not in timelines:
+                timelines[sym_id] = SymbolTimeline(
+                    symbol_id=sym_id,
+                    current_name=snapshot.name,
+                    kind=snapshot.kind,
+                    first_seen_commit=commit_hash,
+                    last_modified_commit=commit_hash,
+                    snapshots=[snapshot],
+                    changes=[change],
+                    stability_score=1.0
+                )
+            else:
+                timelines[sym_id].changes.append(change)
+                timelines[sym_id].snapshots.append(snapshot)
+                timelines[sym_id].last_modified_commit = commit_hash
         
         # Handle modified symbols
-        for prev_snap, curr_snap in delta.symbols_modified:
-            symbol_id = prev_snap.symbol_id
-            if symbol_id in timelines:
-                timeline = timelines[symbol_id]
-                change_type = self._determine_change_type(prev_snap, curr_snap)
-                
-                timeline.changes.append(SymbolChange(
-                    symbol_id=symbol_id,
-                    change_type=change_type,
-                    before=prev_snap,
-                    after=curr_snap,
-                    commit_hash=delta.to_commit,
-                    commit_message=indexed.message,
-                    author=indexed.author,
-                    timestamp=indexed.timestamp,
-                    signature_diff=self._compute_signature_diff(
-                        prev_snap.signature, curr_snap.signature
-                    ) if prev_snap.signature != curr_snap.signature else None
-                ))
-                timeline.total_modifications += 1
-                timeline.last_modified_commit = delta.to_commit
-                timeline.current_name = curr_snap.name
+        for before, after in delta.symbols_modified:
+            sym_id = before.symbol_id
+            
+            # Determine change type
+            if before.signature != after.signature:
+                change_type = ChangeType.SIGNATURE_CHANGED
+            elif before.visibility != after.visibility:
+                change_type = ChangeType.VISIBILITY_CHANGED
+            elif before.file_path != after.file_path:
+                change_type = ChangeType.MOVED
+            else:
+                change_type = ChangeType.MODIFIED
+            
+            change = SymbolChange(
+                symbol_id=sym_id,
+                name=after.name,
+                kind=after.kind,
+                change_type=change_type,
+                file_path=after.file_path,
+                old_line=before.line_number,
+                new_line=after.line_number,
+                old_signature=before.signature,
+                new_signature=after.signature,
+                old_visibility=before.visibility,
+                new_visibility=after.visibility,
+                commit_hash=commit_hash,
+                before=before,
+                after=after
+            )
+            
+            if sym_id not in timelines:
+                timelines[sym_id] = SymbolTimeline(
+                    symbol_id=sym_id,
+                    current_name=after.name,
+                    kind=after.kind,
+                    first_seen_commit=commit_hash,
+                    last_modified_commit=commit_hash,
+                    snapshots=[after],
+                    changes=[change],
+                    stability_score=1.0
+                )
+            else:
+                timelines[sym_id].changes.append(change)
+                timelines[sym_id].snapshots.append(after)
+                timelines[sym_id].last_modified_commit = commit_hash
+
+    def _calculate_stability_score(self, timeline: SymbolTimeline) -> float:
+        """Calculate stability score for a timeline."""
+        if not timeline.changes:
+            return 1.0
+        
+        # Filter out CREATED changes - they don't indicate instability
+        significant_changes = [
+            c for c in timeline.changes 
+            if c.change_type != ChangeType.CREATED
+        ]
+        
+        if not significant_changes:
+            return 1.0
+        
+        # More changes = less stable
+        change_count = len(significant_changes)
+        snapshot_count = max(len(timeline.snapshots), 1)
+        
+        # Weighted by change type severity
+        severity_weights = {
+            ChangeType.DELETED: 1.0,
+            ChangeType.SIGNATURE_CHANGED: 0.8,
+            ChangeType.RENAMED: 0.6,
+            ChangeType.MOVED: 0.5,
+            ChangeType.VISIBILITY_CHANGED: 0.4,
+            ChangeType.MODIFIED: 0.2,
+            ChangeType.CREATED: 0.0,  # Creation doesn't count as instability
+            ChangeType.DEPRECATED: 0.3,
+        }
+        
+        total_severity = sum(
+            severity_weights.get(c.change_type, 0.1) 
+            for c in significant_changes
+        )
+        
+        # Normalize: fewer changes and lower severity = higher stability
+        raw_score = 1.0 - (total_severity / (snapshot_count + change_count))
+        return max(0.0, min(1.0, raw_score))
     
     # ============== Dependency Evolution Tracking ==============
     
@@ -2729,53 +3168,6 @@ class TemporalSCIPService:
         sample_symbol_ids = list(symbol_ids)[:3]
         print(f"[DiagDeps]   Sample symbol IDs: {sample_symbol_ids}", file=sys.stderr)
         
-    # def _compute_graph_delta(
-    #     self,
-    #     prev_indexed: IndexedCommit,
-    #     curr_indexed: IndexedCommit
-    # ) -> GraphDelta:
-    #     """
-    #     Compute the graph delta between two indexed commits.
-        
-    #     Returns a GraphDelta that can be applied to transform
-    #     the previous commit's graph into the current commit's graph.
-    #     """
-    #     prev_symbols = set(prev_indexed.symbols.keys())
-    #     curr_symbols = set(curr_indexed.symbols.keys())
-        
-    #     # Symbols
-    #     added_ids = curr_symbols - prev_symbols
-    #     removed_ids = prev_symbols - curr_symbols
-    #     common_ids = prev_symbols & curr_symbols
-        
-    #     symbols_added = [curr_indexed.symbols[sid] for sid in added_ids]
-    #     symbols_removed = [prev_indexed.symbols[sid] for sid in removed_ids]
-        
-    #     # Check for modifications in common symbols
-    #     symbols_modified = []
-    #     for sid in common_ids:
-    #         prev_snap = prev_indexed.symbols[sid]
-    #         curr_snap = curr_indexed.symbols[sid]
-    #         if self._symbol_changed(prev_snap, curr_snap):
-    #             symbols_modified.append((prev_snap, curr_snap))
-        
-    #     # Dependencies
-    #     prev_deps = {(e.source_symbol, e.target_symbol): e for e in prev_indexed.dependencies}
-    #     curr_deps = {(e.source_symbol, e.target_symbol): e for e in curr_indexed.dependencies}
-        
-    #     prev_dep_keys = set(prev_deps.keys())
-    #     curr_dep_keys = set(curr_deps.keys())
-        
-    #     dependencies_added = [curr_deps[k] for k in curr_dep_keys - prev_dep_keys]
-    #     dependencies_removed = [prev_deps[k] for k in prev_dep_keys - curr_dep_keys]
-        
-    #     return GraphDelta(
-    #         symbols_added=symbols_added,
-    #         symbols_removed=symbols_removed,
-    #         symbols_modified=symbols_modified,
-    #         dependencies_added=dependencies_added,
-    #         dependencies_removed=dependencies_removed
-    #     )
         
     # ============== New Per-Commit Query Methods ==============
     
@@ -2873,15 +3265,32 @@ class TemporalSCIPService:
         self,
         timelines: Dict[str, SymbolTimeline],
         deltas: List[SemanticDelta],
-        dep_graph: NetworkXDependencyGraph  # Changed type
+        dep_graph: NetworkXDependencyGraph
     ) -> List[BreakingChangeAlert]:
-        """Detect all breaking changes with complete context."""
+        """
+        Detect all breaking changes with complete context.
+        
+        Also stores the alerts in self._breaking_change_alerts for later retrieval
+        by get_breaking_changes_since() and get_temporal_context().
+        """
         alerts = []
         
         # Collect all breaking changes from deltas
         all_breaking = []
         for delta in deltas:
             all_breaking.extend(delta.breaking_changes)
+        
+        print(f"[TemporalSCIP] Processing {len(all_breaking)} breaking changes from deltas", 
+              file=sys.stderr)
+        
+        # Track risk level distribution
+        risk_distribution = {
+            BreakingChangeRisk.CRITICAL: 0,
+            BreakingChangeRisk.HIGH: 0,
+            BreakingChangeRisk.MEDIUM: 0,
+            BreakingChangeRisk.LOW: 0,
+            BreakingChangeRisk.NONE: 0
+        }
         
         # Create alerts with full context
         for change in all_breaking:
@@ -2897,16 +3306,41 @@ class TemporalSCIPService:
                     affected_files.append(sym_data.get('file_path', ''))
             affected_files = list(set(affected_files))
             
+            # Convert risk_level to BreakingChangeRisk enum if it's a string
+            risk_level = change.risk_level
+            original_risk = risk_level  # Keep original for logging
+            if isinstance(risk_level, str):
+                try:
+                    risk_level = BreakingChangeRisk(risk_level)
+                except ValueError:
+                    print(f"[RiskLevel] WARNING: Invalid risk_level '{risk_level}' for {change.symbol_id[:40]}, defaulting to MEDIUM", 
+                          file=sys.stderr)
+                    risk_level = BreakingChangeRisk.MEDIUM
+            elif risk_level is None:
+                print(f"[RiskLevel] WARNING: None risk_level for {change.symbol_id[:40]} ({change.change_type.value}), defaulting to MEDIUM", 
+                      file=sys.stderr)
+                risk_level = BreakingChangeRisk.MEDIUM
+            
+            # Track distribution
+            risk_distribution[risk_level] = risk_distribution.get(risk_level, 0) + 1
+            
+            # Log each breaking change with its risk categorization
+            if risk_level in (BreakingChangeRisk.CRITICAL, BreakingChangeRisk.HIGH):
+                display_name = dep_graph.get_display_name(change.symbol_id) if dep_graph else change.symbol_id[:40]
+                print(f"[BreakingChange] {risk_level.value.upper()}: {display_name} | "
+                      f"type={change.change_type.value} | dependents={len(dependents)} | "
+                      f"file={change.file_path}", file=sys.stderr)
+            
             alert = BreakingChangeAlert(
-                alert_id=f"break-{change.symbol_id[:16]}-{change.commit_hash[:8]}",
+                alert_id=f"break-{change.symbol_id[:16]}-{change.commit_hash[:8] if change.commit_hash else 'unknown'}",
                 symbol_id=change.symbol_id,
                 change_type=change.change_type,
-                risk_level=change.breaking_change_risk,
+                risk_level=risk_level,
                 affected_files=affected_files[:20],
                 affected_symbols=dependents[:20],
                 explanation=self._generate_breaking_explanation(change, timeline, dependents),
                 suggested_actions=self._generate_breaking_suggestions(
-                    change.change_type, len(dependents), change.breaking_change_risk
+                    change.change_type, len(dependents), risk_level
                 ),
                 historical_context=self._generate_historical_context(timeline) if timeline else "",
                 commit_hash=change.commit_hash,
@@ -2923,6 +3357,20 @@ class TemporalSCIPService:
             BreakingChangeRisk.NONE: 4
         }
         alerts.sort(key=lambda a: risk_order.get(a.risk_level, 4))
+        
+        # Store for later retrieval by get_breaking_changes_since() and context building
+        self._breaking_change_alerts = alerts
+        
+        # Log risk level distribution summary
+        print(f"[TemporalSCIP] ========== Breaking Change Risk Distribution ==========", file=sys.stderr)
+        print(f"[TemporalSCIP]   CRITICAL: {risk_distribution.get(BreakingChangeRisk.CRITICAL, 0)}", file=sys.stderr)
+        print(f"[TemporalSCIP]   HIGH:     {risk_distribution.get(BreakingChangeRisk.HIGH, 0)}", file=sys.stderr)
+        print(f"[TemporalSCIP]   MEDIUM:   {risk_distribution.get(BreakingChangeRisk.MEDIUM, 0)}", file=sys.stderr)
+        print(f"[TemporalSCIP]   LOW:      {risk_distribution.get(BreakingChangeRisk.LOW, 0)}", file=sys.stderr)
+        print(f"[TemporalSCIP]   NONE:     {risk_distribution.get(BreakingChangeRisk.NONE, 0)}", file=sys.stderr)
+        print(f"[TemporalSCIP] ======================================================", file=sys.stderr)
+        print(f"[TemporalSCIP] Created and stored {len(alerts)} breaking change alerts", 
+              file=sys.stderr)
         
         return alerts
     
@@ -3376,52 +3824,56 @@ class TemporalSCIPService:
         
         return renames
     
-    async def get_unstable_symbols(self, threshold: float = 0.5) -> List[Dict[str, Any]]:
+    async def get_unstable_symbols(self, threshold: float = 0.5) -> List[SymbolTimeline]:
         """
-        Find symbols with low stability scores.
+        Get symbols with stability score below threshold.
         
-        Args:
-            threshold: Stability threshold (0.0-1.0)
-            
-        Returns:
-            List of unstable symbol info
+        Only returns architecturally meaningful symbols (classes, functions, 
+        methods, modules) - excludes parameters, variables, locals, constants.
         """
+        from services.temporal.dependency_tracker import ARCHITECTURAL_CATEGORIES, is_architectural_symbol
+        
+        # Try multiple sources for timelines
+        timelines = self._symbol_timelines
+        
+        # Fallback to current context if direct attribute is empty
+        if not timelines and self._current_context and hasattr(self._current_context, 'symbol_timelines'):
+            timelines = self._current_context.symbol_timelines or {}
+        
+        if not timelines:
+            return []
+        
         unstable = []
+        for timeline in timelines.values():
+            # Check stability threshold
+            if timeline.stability_score >= threshold:
+                continue
+                
+            # Filter to architectural symbols only
+            kind = getattr(timeline, 'kind', None) or self._determine_kind_from_id(timeline.symbol_id)
+            if kind not in ARCHITECTURAL_CATEGORIES:
+                continue
+                
+            # Also verify it's a local project symbol
+            if not is_architectural_symbol(kind, timeline.symbol_id):
+                continue
+                
+            unstable.append(timeline)
         
-        for sym_id, timeline in self._symbol_timelines.items():
-            if timeline.stability_score < threshold:
-                unstable.append({
-                    'symbol': timeline.current_name,
-                    'symbol_id': sym_id,
-                    'stability_score': timeline.stability_score,
-                    'total_changes': timeline.total_modifications,
-                    'first_seen': timeline.first_seen_commit[:8] if timeline.first_seen_commit else '',
-                    'last_modified': timeline.last_modified_commit[:8] if timeline.last_modified_commit else ''
-                })
-        
-        # Sort by stability score (lowest first)
-        unstable.sort(key=lambda x: x['stability_score'])
-        
-        return unstable
+        return sorted(unstable, key=lambda t: t.stability_score)
+
+    def _determine_kind_from_id(self, symbol_id: str) -> str:
+        """Determine symbol kind from SCIP ID if not stored in timeline."""
+        if '#' in symbol_id and '()' in symbol_id:
+            return 'method'
+        elif '#' in symbol_id:
+            return 'class'
+        elif '()' in symbol_id:
+            return 'function'
+        elif symbol_id.endswith('/'):
+            return 'module'
+        return 'unknown'
     
-    async def predict_change_impact(
-        self,
-        file_path: str,
-        symbol_name: Optional[str] = None
-    ) -> Dict[str, Any]:
-        """Predict impact of changing a file or symbol."""
-        # Get current commit
-        current_commit = self._get_head_commit()
-        
-        # Use cached NetworkX graph directly - no conversion!
-        if self._nx_dependency_graph:
-            return self.dependency_tracker.predict_impact(
-                symbol_name, 
-                self._nx_dependency_graph  # Direct use
-            )
-        # Fallback: build fresh graph
-        dep_graph = await self.dependency_tracker.build_graph_at_commit(current_commit)
-        return self.dependency_tracker.predict_impact(symbol_name, dep_graph)
     
     async def get_breaking_changes_since(self, since_commit: str) -> List[Dict[str, Any]]:
         """
@@ -3558,6 +4010,15 @@ class TemporalSCIPService:
         
         ctx = self._current_context
         
+        # Get breaking changes - check stored alerts first, then context
+        breaking_change_alerts = getattr(self, '_breaking_change_alerts', None) or []
+        if not breaking_change_alerts and hasattr(ctx, 'recent_breaking_changes'):
+            breaking_change_alerts = ctx.recent_breaking_changes or []
+        
+        breaking_change_count = len(breaking_change_alerts)
+        
+        print(f"[TemporalContext] Breaking changes available: {breaking_change_count}", file=sys.stderr)
+        
         # Get graph metrics - prioritize in-memory graph from analysis
         edge_count = 0
         hotspots = []
@@ -3603,14 +4064,33 @@ class TemporalSCIPService:
                   file=sys.stderr)
             try:
                 edge_count = len(ctx.current_dependency_graph.edges)
-                # Note: hotspots from legacy graph are NOT filtered - skip them
-                # hotspot_names = ctx.current_dependency_graph.hotspots[:10]  # REMOVED - contains builtins
                 hotspot_names = []  # Return empty to avoid showing builtins
                 circular_count = len(ctx.current_dependency_graph.circular_deps)
             except Exception as e:
                 print(f"[TemporalContext] Legacy graph access failed: {e}", file=sys.stderr)
         else:
             print(f"[TemporalContext] No graph available!", file=sys.stderr)
+        
+        # Build high-risk symbols from breaking changes
+        high_risk_symbols = []
+        if breaking_change_alerts:
+            # Extract unique symbols from breaking change alerts
+            seen_symbols = set()
+            for alert in breaking_change_alerts:
+                symbol_id = alert.symbol_id if hasattr(alert, 'symbol_id') else alert.get('symbol_id', '')
+                if symbol_id and symbol_id not in seen_symbols:
+                    seen_symbols.add(symbol_id)
+                    # Get display name if possible
+                    display_name = symbol_id
+                    if nx_graph:
+                        display_name = nx_graph.get_display_name(symbol_id)
+                    high_risk_symbols.append(display_name)
+                if len(high_risk_symbols) >= 10:
+                    break
+        
+        # Fall back to context high_risk_symbols if no breaking changes
+        if not high_risk_symbols and hasattr(ctx, 'high_risk_symbols') and ctx.high_risk_symbols:
+            high_risk_symbols = ctx.high_risk_symbols[:10]
         
         return {
             'current_commit': ctx.current_commit,
@@ -3639,8 +4119,8 @@ class TemporalSCIPService:
             
             # Risk info
             'circular_dependencies': circular_count,
-            'breaking_changes': len(ctx.recent_breaking_changes),
-            'high_risk_symbols': ctx.high_risk_symbols[:10] if ctx.high_risk_symbols else [],
+            'breaking_changes': breaking_change_count,  # Use the count from stored alerts
+            'high_risk_symbols': high_risk_symbols,
             
             # Insights
             'insights': [
@@ -3652,7 +4132,6 @@ class TemporalSCIPService:
                 for i in (ctx.architectural_insights or [])[:10]
             ]
         }
-
     
     def get_context_summary(self) -> str:
         """
@@ -3847,6 +4326,9 @@ class TemporalSCIPService:
             print(f"[TemporalSCIP] Restored context: {len(timelines)} timelines, "
                   f"graph: {self._nx_dependency_graph.total_nodes if self._nx_dependency_graph else 0} nodes",
                   file=sys.stderr)
+            
+            self._symbol_timelines = timelines
+            print(f"[TemporalSCIP] Loaded analysis state for {repo_id}", file=sys.stderr)
                   
         except Exception as e:
             print(f"[TemporalSCIP] Failed to load analysis state: {e}", file=sys.stderr)
@@ -3854,32 +4336,6 @@ class TemporalSCIPService:
             traceback.print_exc()
 
     # ============== Helper Methods ==============
-    
-    def _create_indexed_commit(
-        self,
-        commit_hash: str,
-        index: Dict[str, Any]
-    ) -> IndexedCommit:
-        """Create an IndexedCommit from a SCIP index."""
-        try:
-            commit = self.git_service.repo.commit(commit_hash)
-            timestamp = commit.committed_datetime
-            message = commit.message.strip()
-            author = commit.author.name
-        except Exception:
-            timestamp = datetime.now(timezone.utc)
-            message = ""
-            author = "unknown"
-        
-        return IndexedCommit(
-            commit_hash=commit_hash,
-            timestamp=timestamp,
-            message=message,
-            author=author,
-            index=index,
-            symbols={},
-            dependencies=[]
-        )
     
     def _symbol_changed(self, old: SymbolSnapshot, new: SymbolSnapshot) -> bool:
         """Check if a symbol has meaningfully changed."""
@@ -3902,42 +4358,6 @@ class TemporalSCIPService:
         if old.visibility != new.visibility:
             return ChangeType.VISIBILITY_CHANGED
         return ChangeType.MODIFIED
-    
-    def _calculate_stability_score(self, timeline: SymbolTimeline) -> float:
-        """Calculate stability score based on change history."""
-        if timeline.total_modifications <= 1:
-            return 1.0
-        
-        score = 1.0
-        
-        # Penalize for frequent changes
-        if timeline.total_modifications > 10:
-            score -= 0.3
-        elif timeline.total_modifications > 5:
-            score -= 0.2
-        elif timeline.total_modifications > 2:
-            score -= 0.1
-        
-        # Penalize for breaking changes
-        breaking_count = sum(
-            1 for c in timeline.changes
-            if c.change_type in (ChangeType.SIGNATURE_CHANGED, ChangeType.DELETED)
-        )
-        score -= breaking_count * 0.15
-        
-        # Penalize for recent changes
-        if timeline.changes:
-            last_change = timeline.changes[-1]
-            try:
-                days_since = (datetime.now(timezone.utc) - last_change.timestamp.replace(tzinfo=timezone.utc)).days
-                if days_since < 7:
-                    score -= 0.1
-                elif days_since < 30:
-                    score -= 0.05
-            except Exception:
-                pass
-        
-        return max(0.1, min(1.0, score))
     
     def _calculate_deletion_risk(self, dependent_count: int) -> BreakingChangeRisk:
         """Calculate risk level for a deleted symbol."""
@@ -4125,23 +4545,6 @@ class TemporalSCIPService:
             f"Modified {timeline.total_modifications} times. "
             f"Stability score: {timeline.stability_score:.2f}"
         )
-    
-    def _calculate_analysis_stats(self, deltas: List[SemanticDelta]) -> Dict[str, int]:
-        """Calculate statistics from deltas."""
-        stats = {
-            'created': 0,
-            'deleted': 0,
-            'modified': 0,
-            'dep_changes': 0
-        }
-        
-        for delta in deltas:
-            stats['created'] += len(delta.symbols_added)
-            stats['deleted'] += len(delta.symbols_removed)
-            stats['modified'] += len(delta.symbols_modified)
-            stats['dep_changes'] += len(delta.dependencies_added) + len(delta.dependencies_removed)
-        
-        return stats
     
     def _get_commits_to_analyze(self, max_commits: int, incremental: bool) -> List[str]:
         """Get list of commits to analyze."""

@@ -9,6 +9,10 @@ This graph is designed to contain ONLY architecturally meaningful symbols:
 
 Filtering happens at INGESTION time in DependencyTracker, so all query
 methods return clean, meaningful results without additional filtering.
+
+DUAL GRAPH ARCHITECTURE (NEW):
+- _graph: Main dependency graph (all edge types)
+- _inheritance_graph: Inheritance-only subgraph for O(1) subclass queries
 """
 import sys
 from typing import Dict, List, Optional, Set, Tuple, Any, Iterator
@@ -79,38 +83,49 @@ class DependencyEdge:
 class RustworkxDependencyGraph:
     """
     High-performance dependency graph using rustworkx or networkx.
+    """
     
-    ARCHITECTURAL FOCUS:
+    ARCHITECTURAL_FOCUS = """
     This graph contains only architecturally meaningful symbols
     (classes, functions, methods, modules). Filtering is done at
     ingestion time by DependencyTracker, so all methods return
     clean results without additional filtering.
+    """
     
-    Key capabilities:
-    - Fast graph algorithms (cycles, shortest path, centrality)
-    - Impact analysis for symbol changes
-    - Coupling metrics and hotspot detection
-    - Serialization for persistence
+    DUAL_GRAPH_ARCHITECTURE = """
+    - _graph: Primary graph containing ALL dependencies
+    - _inheritance_graph: Subset containing only inheritance edges
+    
+    The inheritance graph enables O(V+E) subclass queries which is
+    critical for breaking change detection (modifying a base class
+    with 12 subclasses is far more dangerous than one with 12 callers).
     """
     
     def __init__(self, commit_hash: str = ""):
         self.commit_hash = commit_hash
         
-        # Create the graph
+        # Create the primary graph
         if HAS_RUSTWORKX:
             self._graph = rx.PyDiGraph()
+            self._inheritance_graph = rx.PyDiGraph()  # NEW: Inheritance-only graph
         elif HAS_NETWORKX:
             self._graph = nx.DiGraph()
+            self._inheritance_graph = nx.DiGraph()  # NEW
         else:
             raise ImportError("No graph library available (rustworkx or networkx)")
         
-        # Symbol ID to graph index mapping
+        # Symbol ID to graph index mapping (main graph)
         self._symbol_to_idx: Dict[str, int] = {}
         self._idx_to_symbol: Dict[int, str] = {}
+        
+        # NEW: Inheritance graph mappings (may have different indices)
+        self._inheritance_symbol_to_idx: Dict[str, int] = {}
+        self._inheritance_idx_to_symbol: Dict[int, str] = {}
         
         # Caches (invalidated on modification)
         self._hotspots_cache: Optional[List[str]] = None
         self._circular_deps_cache: Optional[List[Tuple[str, str]]] = None
+        self._subclasses_cache: Dict[str, List[str]] = {}  # NEW: Subclass cache
     
     @property
     def total_nodes(self) -> int:
@@ -125,6 +140,31 @@ class RustworkxDependencyGraph:
         if HAS_RUSTWORKX:
             return self._graph.num_edges()
         return self._graph.number_of_edges()
+    
+    @property
+    def inheritance_edge_count(self) -> int:
+        """Total number of inheritance relationships."""
+        if HAS_RUSTWORKX:
+            return self._inheritance_graph.num_edges()
+        return self._inheritance_graph.number_of_edges()
+    
+    def _is_external_symbol(self, symbol_id: str) -> bool:
+        """
+        Check if a symbol is external (from stdlib or third-party).
+        
+        External symbols are "Boundary Nodes" - we track inheritance TO them
+        but don't traverse INTO their hierarchy.
+        
+        Examples:
+            Local:    "scip-python python . 1.0.0 `myapp.models`/User#"
+            External: "scip-python python pydantic 1.0 `pydantic`/BaseModel#"
+        """
+        # Local project symbols have these prefixes
+        is_local = (
+            symbol_id.startswith("scip-python python local") or
+            symbol_id.startswith("scip-python python . ")
+        )
+        return not is_local
     
     def add_symbol(
         self,
@@ -152,17 +192,21 @@ class RustworkxDependencyGraph:
         self._hotspots_cache = None
         self._circular_deps_cache = None
         
+        # Check if external (for boundary node flagging)
+        is_external = self._is_external_symbol(symbol_id)
+        
         node_data = {
             "symbol_id": symbol_id,
             "display_name": name or self._extract_display_name(symbol_id),
             "kind": kind,
-            "category": category,
+            "category": category if category != "unknown" else ("external" if is_external else category),
             "file_path": file_path,
             "line_number": line_number,
             "qualified_name": qualified_name,
             "module_path": module_path,
             "visibility": visibility,
-            "documentation": documentation
+            "documentation": documentation,
+            "is_external": is_external  # NEW: Flag for boundary nodes
         }
         
         if HAS_RUSTWORKX:
@@ -189,74 +233,42 @@ class RustworkxDependencyGraph:
         visibility: str = None,
         documentation: str = None
     ) -> bool:
-        """
-        Update an existing symbol's attributes.
-        
-        Only updates fields that are explicitly provided (not None).
-        
-        Args:
-            symbol_id: The symbol to update
-            name, kind, etc.: Fields to update (None = don't change)
-            
-        Returns:
-            True if symbol was updated, False if symbol doesn't exist
-        """
+        """Update an existing symbol's attributes."""
         if symbol_id not in self._symbol_to_idx:
             return False
-        
-        # Invalidate caches
-        self._hotspots_cache = None
-        self._circular_deps_cache = None
         
         idx = self._symbol_to_idx[symbol_id]
         
         if HAS_RUSTWORKX:
-            current_data = self._graph.get_node_data(idx)
-            if current_data is None:
-                return False
-            
-            # Update only provided fields
-            if name is not None:
-                current_data["display_name"] = name
-            if kind is not None:
-                current_data["kind"] = kind
-            if file_path is not None:
-                current_data["file_path"] = file_path
-            if line_number is not None:
-                current_data["line_number"] = line_number
-            if category is not None:
-                current_data["category"] = category
-            if qualified_name is not None:
-                current_data["qualified_name"] = qualified_name
-            if module_path is not None:
-                current_data["module_path"] = module_path
-            if visibility is not None:
-                current_data["visibility"] = visibility
-            if documentation is not None:
-                current_data["documentation"] = documentation
-            
-            # rustworkx node data is mutable, so changes are applied in place
+            current_data = self._graph[idx]
         else:
-            # NetworkX
-            node_data = self._graph.nodes[symbol_id]
-            if name is not None:
-                node_data["display_name"] = name
-            if kind is not None:
-                node_data["kind"] = kind
-            if file_path is not None:
-                node_data["file_path"] = file_path
-            if line_number is not None:
-                node_data["line_number"] = line_number
-            if category is not None:
-                node_data["category"] = category
-            if qualified_name is not None:
-                node_data["qualified_name"] = qualified_name
-            if module_path is not None:
-                node_data["module_path"] = module_path
-            if visibility is not None:
-                node_data["visibility"] = visibility
-            if documentation is not None:
-                node_data["documentation"] = documentation
+            current_data = dict(self._graph.nodes[idx])
+        
+        # Update only provided fields
+        if name is not None:
+            current_data["display_name"] = name
+        if kind is not None:
+            current_data["kind"] = kind
+        if file_path is not None:
+            current_data["file_path"] = file_path
+        if line_number is not None:
+            current_data["line_number"] = line_number
+        if category is not None:
+            current_data["category"] = category
+        if qualified_name is not None:
+            current_data["qualified_name"] = qualified_name
+        if module_path is not None:
+            current_data["module_path"] = module_path
+        if visibility is not None:
+            current_data["visibility"] = visibility
+        if documentation is not None:
+            current_data["documentation"] = documentation
+        
+        if HAS_RUSTWORKX:
+            self._graph[idx] = current_data
+        else:
+            for key, value in current_data.items():
+                self._graph.nodes[idx][key] = value
         
         return True
     
@@ -271,6 +283,8 @@ class RustworkxDependencyGraph:
         """
         Add a dependency (edge) between two symbols.
         
+        Also adds to inheritance graph if dependency_type is "inheritance".
+        
         Note: Both symbols must already exist in the graph.
         """
         if source_symbol not in self._symbol_to_idx:
@@ -281,6 +295,7 @@ class RustworkxDependencyGraph:
         # Invalidate caches
         self._hotspots_cache = None
         self._circular_deps_cache = None
+        self._subclasses_cache.clear()  # NEW: Invalidate subclass cache
         
         source_idx = self._symbol_to_idx[source_symbol]
         target_idx = self._symbol_to_idx[target_symbol]
@@ -296,7 +311,143 @@ class RustworkxDependencyGraph:
         else:
             self._graph.add_edge(source_idx, target_idx, **edge_data)
         
+        # NEW: If inheritance edge, add to inheritance graph
+        if dependency_type == "inheritance":
+            self._add_to_inheritance_graph(source_symbol, target_symbol)
+        
         return True
+    
+    def _add_to_inheritance_graph(self, child: str, parent: str):
+        """
+        Add inheritance relationship: child extends parent.
+        
+        Edge direction: child -> parent (child depends on parent)
+        This allows us to find all subclasses by finding predecessors.
+        """
+        # Ensure nodes exist in inheritance graph
+        for symbol in [child, parent]:
+            if symbol not in self._inheritance_symbol_to_idx:
+                idx = len(self._inheritance_symbol_to_idx)
+                is_external = self._is_external_symbol(symbol)
+                
+                node_data = {
+                    "symbol_id": symbol,
+                    "display_name": self._extract_display_name(symbol),
+                    "is_external": is_external  # Boundary node flag
+                }
+                
+                if HAS_RUSTWORKX:
+                    actual_idx = self._inheritance_graph.add_node(node_data)
+                else:
+                    actual_idx = idx
+                    self._inheritance_graph.add_node(actual_idx, **node_data)
+                
+                self._inheritance_symbol_to_idx[symbol] = actual_idx
+                self._inheritance_idx_to_symbol[actual_idx] = symbol
+        
+        # Add edge: child -> parent
+        child_idx = self._inheritance_symbol_to_idx[child]
+        parent_idx = self._inheritance_symbol_to_idx[parent]
+        
+        if HAS_RUSTWORKX:
+            self._inheritance_graph.add_edge(child_idx, parent_idx, {})
+        else:
+            self._inheritance_graph.add_edge(child_idx, parent_idx)
+        
+        # Invalidate subclasses cache
+        self._subclasses_cache.clear()
+    
+    def get_subclasses(self, symbol_id: str, include_external: bool = False) -> List[str]:
+        """
+        Get all classes that inherit from this symbol (direct + transitive).
+        
+        Uses inheritance graph for O(V+E) traversal.
+        Stops at external boundary nodes unless include_external=True.
+        
+        Args:
+            symbol_id: The parent class to find subclasses of
+            include_external: If True, include external classes in results
+            
+        Returns:
+            List of symbol IDs that are subclasses
+        """
+        cache_key = f"{symbol_id}:{include_external}"
+        if cache_key in self._subclasses_cache:
+            return self._subclasses_cache[cache_key]
+        
+        if symbol_id not in self._inheritance_symbol_to_idx:
+            return []
+        
+        parent_idx = self._inheritance_symbol_to_idx[symbol_id]
+        subclasses = []
+        
+        # BFS to find all nodes that point TO this parent (its children/subclasses)
+        visited = set()
+        queue = [parent_idx]
+        
+        while queue:
+            current = queue.pop(0)
+            
+            # Get nodes that point to current (its children/subclasses)
+            if HAS_RUSTWORKX:
+                predecessors = list(self._inheritance_graph.predecessor_indices(current))
+            else:
+                predecessors = list(self._inheritance_graph.predecessors(current))
+            
+            for pred_idx in predecessors:
+                if pred_idx in visited:
+                    continue
+                visited.add(pred_idx)
+                
+                child_symbol = self._inheritance_idx_to_symbol.get(pred_idx)
+                if not child_symbol:
+                    continue
+                
+                # Check boundary node
+                if HAS_RUSTWORKX:
+                    node_data = self._inheritance_graph[pred_idx]
+                else:
+                    node_data = dict(self._inheritance_graph.nodes[pred_idx])
+                
+                if node_data.get("is_external", False) and not include_external:
+                    continue
+                
+                subclasses.append(child_symbol)
+                queue.append(pred_idx)
+        
+        self._subclasses_cache[cache_key] = subclasses
+        return subclasses
+    
+    def get_inheritance_depth(self, symbol_id: str) -> int:
+        """Get depth in inheritance hierarchy (0 = no parents tracked)."""
+        if symbol_id not in self._inheritance_symbol_to_idx:
+            return 0
+        
+        idx = self._inheritance_symbol_to_idx[symbol_id]
+        
+        # Count successors (parents) - traverse up the hierarchy
+        depth = 0
+        visited = set()
+        current = [idx]
+        
+        while current:
+            next_level = []
+            for node in current:
+                if node in visited:
+                    continue
+                visited.add(node)
+                
+                if HAS_RUSTWORKX:
+                    parents = list(self._inheritance_graph.successor_indices(node))
+                else:
+                    parents = list(self._inheritance_graph.successors(node))
+                
+                if parents:
+                    depth += 1
+                    next_level.extend(parents)
+            current = next_level
+        
+        return depth
     
     def has_symbol(self, symbol_id: str) -> bool:
         """Check if a symbol exists in the graph."""
@@ -310,7 +461,7 @@ class RustworkxDependencyGraph:
         idx = self._symbol_to_idx[symbol_id]
         
         if HAS_RUSTWORKX:
-            return self._graph.get_node_data(idx)
+            return dict(self._graph[idx])
         else:
             return dict(self._graph.nodes[idx])
     
@@ -319,12 +470,6 @@ class RustworkxDependencyGraph:
         Remove a symbol (node) from the graph.
         
         Also removes all edges connected to this symbol.
-        
-        Args:
-            symbol_id: The symbol ID to remove
-            
-        Returns:
-            True if symbol was removed, False if it didn't exist
         """
         if symbol_id not in self._symbol_to_idx:
             return False
@@ -332,33 +477,39 @@ class RustworkxDependencyGraph:
         # Invalidate caches
         self._hotspots_cache = None
         self._circular_deps_cache = None
+        self._subclasses_cache.clear()
         
         idx = self._symbol_to_idx[symbol_id]
         
         if HAS_RUSTWORKX:
-            # rustworkx: remove_node removes the node and all its edges
             self._graph.remove_node(idx)
         else:
-            # networkx: remove_node removes the node and all its edges
             self._graph.remove_node(idx)
         
         # Update mappings
         del self._symbol_to_idx[symbol_id]
         del self._idx_to_symbol[idx]
         
+        # Also remove from inheritance graph if present
+        if symbol_id in self._inheritance_symbol_to_idx:
+            inh_idx = self._inheritance_symbol_to_idx[symbol_id]
+            if HAS_RUSTWORKX:
+                try:
+                    self._inheritance_graph.remove_node(inh_idx)
+                except Exception:
+                    pass
+            else:
+                try:
+                    self._inheritance_graph.remove_node(inh_idx)
+                except Exception:
+                    pass
+            del self._inheritance_symbol_to_idx[symbol_id]
+            del self._inheritance_idx_to_symbol[inh_idx]
+        
         return True
     
     def remove_dependency(self, source_symbol: str, target_symbol: str) -> bool:
-        """
-        Remove a dependency (edge) from the graph.
-        
-        Args:
-            source_symbol: Source symbol ID
-            target_symbol: Target symbol ID
-            
-        Returns:
-            True if edge was removed, False if it didn't exist
-        """
+        """Remove a dependency (edge) from the graph."""
         if source_symbol not in self._symbol_to_idx:
             return False
         if target_symbol not in self._symbol_to_idx:
@@ -367,41 +518,43 @@ class RustworkxDependencyGraph:
         # Invalidate caches
         self._hotspots_cache = None
         self._circular_deps_cache = None
+        self._subclasses_cache.clear()
         
         source_idx = self._symbol_to_idx[source_symbol]
         target_idx = self._symbol_to_idx[target_symbol]
         
         if HAS_RUSTWORKX:
-            # rustworkx: find and remove the edge
             try:
-                # Get edge index between source and target
                 edge_indices = self._graph.edge_indices_from_endpoints(source_idx, target_idx)
                 if edge_indices:
                     self._graph.remove_edge(edge_indices[0])
-                    return True
             except Exception:
                 return False
         else:
-            # networkx: remove_edge
             try:
                 self._graph.remove_edge(source_idx, target_idx)
-                return True
-            except nx.NetworkXError:
+            except Exception:
                 return False
         
-        return False
+        # Also remove from inheritance graph if present
+        if (source_symbol in self._inheritance_symbol_to_idx and 
+            target_symbol in self._inheritance_symbol_to_idx):
+            inh_source = self._inheritance_symbol_to_idx[source_symbol]
+            inh_target = self._inheritance_symbol_to_idx[target_symbol]
+            try:
+                if HAS_RUSTWORKX:
+                    edge_indices = self._inheritance_graph.edge_indices_from_endpoints(inh_source, inh_target)
+                    if edge_indices:
+                        self._inheritance_graph.remove_edge(edge_indices[0])
+                else:
+                    self._inheritance_graph.remove_edge(inh_source, inh_target)
+            except Exception:
+                pass
+        
+        return True
     
     def has_dependency(self, source_symbol: str, target_symbol: str) -> bool:
-        """
-        Check if a dependency exists between two symbols.
-        
-        Args:
-            source_symbol: Source symbol ID
-            target_symbol: Target symbol ID
-            
-        Returns:
-            True if the dependency exists
-        """
+        """Check if a dependency exists between two symbols."""
         if source_symbol not in self._symbol_to_idx:
             return False
         if target_symbol not in self._symbol_to_idx:
@@ -414,51 +567,23 @@ class RustworkxDependencyGraph:
             return self._graph.has_edge(source_idx, target_idx)
         else:
             return self._graph.has_edge(source_idx, target_idx)
-
     
     def get_display_name(self, symbol_id: str) -> str:
-        """Get human-friendly display name for a symbol."""
+        """Get the display name for a symbol."""
         data = self.get_symbol(symbol_id)
         if data:
             return data.get("display_name", symbol_id)
         return self._extract_display_name(symbol_id)
     
     def _extract_display_name(self, symbol_id: str) -> str:
-        """Extract display name from SCIP symbol ID."""
-        import re
-        
-        # Parameter
-        param_match = re.search(r'\.\(([^)]+)\)$', symbol_id)
-        if param_match:
-            return param_match.group(1)
-        
-        # Method
-        method_match = re.search(r'#([^#(]+)\(\)', symbol_id)
-        if method_match:
-            return method_match.group(1)
-        
-        # Class
-        class_match = re.search(r'/`?([^`#/]+)`?#', symbol_id)
-        if class_match:
-            return class_match.group(1)
-        
-        # Function
-        func_match = re.search(r'/`?([^`#/]+)`?\(\)\.?$', symbol_id)
-        if func_match:
-            return func_match.group(1)
-        
-        # Module
-        module_match = re.search(r'`([^`]+)`/', symbol_id)
-        if module_match:
-            parts = module_match.group(1).split('.')
-            return parts[-1] if parts else module_match.group(1)
-        
-        # Fallback
-        parts = symbol_id.rstrip('().#/').split('/')
-        if parts:
-            return parts[-1].strip('`').split('.')[-1]
-        
-        return symbol_id
+        """Extract a human-readable name from a SCIP symbol ID."""
+        if '/' in symbol_id:
+            last_part = symbol_id.split('/')[-1]
+            name = last_part.strip('`').rstrip('#').rstrip('().')
+            if '(' in name:
+                name = name.split('(')[0]
+            return name
+        return symbol_id.split('.')[-1] if '.' in symbol_id else symbol_id
     
     def get_dependents(self, symbol_id: str) -> List[str]:
         """Get symbols that depend on this symbol (predecessors)."""
@@ -468,11 +593,37 @@ class RustworkxDependencyGraph:
         idx = self._symbol_to_idx[symbol_id]
         
         if HAS_RUSTWORKX:
-            pred_indices = self._graph.predecessor_indices(idx)
+            predecessor_indices = self._graph.predecessor_indices(idx)
+            return [self._idx_to_symbol[i] for i in predecessor_indices if i in self._idx_to_symbol]
         else:
-            pred_indices = list(self._graph.predecessors(idx))
+            predecessors = self._graph.predecessors(idx)
+            return [self._idx_to_symbol[i] for i in predecessors if i in self._idx_to_symbol]
+    
+    def get_transitive_dependents(self, symbol_id: str, max_depth: int = 10) -> Set[str]:
+        """Get all transitive dependents via BFS, stopping at external nodes."""
+        if symbol_id not in self._symbol_to_idx:
+            return set()
         
-        return [self._idx_to_symbol[i] for i in pred_indices if i in self._idx_to_symbol]
+        visited = set()
+        queue = [(symbol_id, 0)]
+        
+        while queue:
+            current, depth = queue.pop(0)
+            if current in visited or depth > max_depth:
+                continue
+            visited.add(current)
+            
+            # Stop traversal at external nodes
+            symbol_data = self.get_symbol(current)
+            if symbol_data and symbol_data.get("is_external", False):
+                continue
+            
+            for dep in self.get_dependents(current):
+                if dep not in visited:
+                    queue.append((dep, depth + 1))
+        
+        visited.discard(symbol_id)
+        return visited
     
     def get_dependencies(self, symbol_id: str) -> List[str]:
         """Get symbols this symbol depends on (successors)."""
@@ -482,111 +633,45 @@ class RustworkxDependencyGraph:
         idx = self._symbol_to_idx[symbol_id]
         
         if HAS_RUSTWORKX:
-            succ_indices = list(self._graph.successor_indices(idx))
+            successor_indices = self._graph.successor_indices(idx)
+            return [self._idx_to_symbol[i] for i in successor_indices if i in self._idx_to_symbol]
         else:
-            succ_indices = list(self._graph.successors(idx))
-        
-        return [self._idx_to_symbol[i] for i in succ_indices if i in self._idx_to_symbol]
+            successors = self._graph.successors(idx)
+            return [self._idx_to_symbol[i] for i in successors if i in self._idx_to_symbol]
     
     def get_centrality(self, centrality_type: str = "in_degree") -> Dict[str, float]:
-        """
-        Compute centrality metrics for all nodes in the graph.
+        """Get centrality metrics for all symbols."""
+        result = {}
         
-        Args:
-            centrality_type: Type of centrality to compute:
-                - "in_degree": Number of incoming edges (default)
-                - "out_degree": Number of outgoing edges
-                - "betweenness": Betweenness centrality
-                - "pagerank": PageRank centrality
-                
-        Returns:
-            Dictionary mapping symbol_id to centrality score
-        """
-        if self.total_nodes == 0:
-            return {}
+        if HAS_RUSTWORKX:
+            if centrality_type == "in_degree":
+                for idx in self._graph.node_indices():
+                    symbol_id = self._idx_to_symbol.get(idx)
+                    if symbol_id:
+                        result[symbol_id] = float(self._graph.in_degree(idx))
+            elif centrality_type == "out_degree":
+                for idx in self._graph.node_indices():
+                    symbol_id = self._idx_to_symbol.get(idx)
+                    if symbol_id:
+                        result[symbol_id] = float(self._graph.out_degree(idx))
+        else:
+            if centrality_type == "in_degree":
+                centrality = nx.in_degree_centrality(self._graph)
+            elif centrality_type == "out_degree":
+                centrality = nx.out_degree_centrality(self._graph)
+            else:
+                centrality = nx.in_degree_centrality(self._graph)
+            
+            for idx, value in centrality.items():
+                symbol_id = self._idx_to_symbol.get(idx)
+                if symbol_id:
+                    result[symbol_id] = value
         
-        centrality: Dict[str, float] = {}
-        
-        try:
-            if HAS_RUSTWORKX:
-                if centrality_type == "in_degree":
-                    # In-degree: count of predecessors
-                    for idx, symbol_id in self._idx_to_symbol.items():
-                        try:
-                            predecessors = self._graph.predecessor_indices(idx)
-                            centrality[symbol_id] = float(len(list(predecessors)))
-                        except Exception:
-                            centrality[symbol_id] = 0.0
-                            
-                elif centrality_type == "out_degree":
-                    # Out-degree: count of successors
-                    for idx, symbol_id in self._idx_to_symbol.items():
-                        try:
-                            successors = self._graph.successor_indices(idx)
-                            centrality[symbol_id] = float(len(list(successors)))
-                        except Exception:
-                            centrality[symbol_id] = 0.0
-                            
-                elif centrality_type == "betweenness":
-                    try:
-                        bc = rx.betweenness_centrality(self._graph)
-                        for idx, score in bc.items():
-                            if idx in self._idx_to_symbol:
-                                centrality[self._idx_to_symbol[idx]] = score
-                    except Exception:
-                        return self.get_centrality("in_degree")
-                        
-                elif centrality_type == "pagerank":
-                    try:
-                        pr = rx.pagerank(self._graph)
-                        for idx, score in pr.items():
-                            if idx in self._idx_to_symbol:
-                                centrality[self._idx_to_symbol[idx]] = score
-                    except Exception:
-                        return self.get_centrality("in_degree")
-                else:
-                    return self.get_centrality("in_degree")
-                    
-            elif HAS_NETWORKX:
-                if centrality_type == "in_degree":
-                    deg = dict(self._graph.in_degree())
-                    for symbol_id in self._symbol_to_idx.keys():
-                        centrality[symbol_id] = float(deg.get(symbol_id, 0))
-                        
-                elif centrality_type == "out_degree":
-                    deg = dict(self._graph.out_degree())
-                    for symbol_id in self._symbol_to_idx.keys():
-                        centrality[symbol_id] = float(deg.get(symbol_id, 0))
-                        
-                elif centrality_type == "betweenness":
-                    try:
-                        bc = nx.betweenness_centrality(self._graph)
-                        centrality = {k: float(v) for k, v in bc.items()}
-                    except Exception:
-                        return self.get_centrality("in_degree")
-                        
-                elif centrality_type == "pagerank":
-                    try:
-                        pr = nx.pagerank(self._graph)
-                        centrality = {k: float(v) for k, v in pr.items()}
-                    except Exception:
-                        return self.get_centrality("in_degree")
-                else:
-                    return self.get_centrality("in_degree")
-                    
-        except Exception as e:
-            print(f"[DependencyGraph] Error computing {centrality_type} centrality: {e}", 
-                  file=sys.stderr)
-            return {}
-        
-        return centrality
+        return result
     
     def find_hotspots(self, threshold_std: float = 1.5) -> List[str]:
         """
-        Find hotspots (symbols with high in-degree).
-        
-        Since the graph only contains architectural symbols,
-        this returns meaningful hotspots like central classes/services.
+        Find symbols with unusually high in-degree (many dependents).
         """
         if self._hotspots_cache is not None:
             return self._hotspots_cache
@@ -596,8 +681,17 @@ class RustworkxDependencyGraph:
         
         # Calculate in-degrees
         in_degrees: Dict[str, int] = {}
-        for symbol_id in self._symbol_to_idx:
-            in_degrees[symbol_id] = len(self.get_dependents(symbol_id))
+        
+        if HAS_RUSTWORKX:
+            for idx in self._graph.node_indices():
+                symbol_id = self._idx_to_symbol.get(idx)
+                if symbol_id:
+                    in_degrees[symbol_id] = self._graph.in_degree(idx)
+        else:
+            for idx in self._graph.nodes():
+                symbol_id = self._idx_to_symbol.get(idx)
+                if symbol_id:
+                    in_degrees[symbol_id] = self._graph.in_degree(idx)
         
         if not in_degrees:
             return []
@@ -605,9 +699,9 @@ class RustworkxDependencyGraph:
         # Calculate threshold
         values = list(in_degrees.values())
         mean = sum(values) / len(values)
-        variance = sum((v - mean) ** 2 for v in values) / len(values)
-        std = variance ** 0.5
-        threshold = mean + (threshold_std * std)
+        variance = sum((x - mean) ** 2 for x in values) / len(values)
+        std_dev = variance ** 0.5
+        threshold = mean + (threshold_std * std_dev)
         
         # Find hotspots
         hotspots = [
@@ -621,11 +715,7 @@ class RustworkxDependencyGraph:
         return hotspots
     
     def find_circular_dependencies(self, limit: int = 50) -> List[Tuple[str, str]]:
-        """
-        Find circular dependencies in the graph.
-        
-        Returns pairs of (source, target) that form cycles.
-        """
+        """Find circular dependencies in the graph."""
         if self._circular_deps_cache is not None:
             return self._circular_deps_cache[:limit]
         
@@ -656,12 +746,7 @@ class RustworkxDependencyGraph:
         return cycles[:limit]
     
     def analyze_impact(self, symbol_id: str) -> ImpactAnalysis:
-        """
-        Analyze the impact of modifying a symbol.
-        
-        Since the graph only contains architectural symbols,
-        this gives accurate impact for classes, functions, methods.
-        """
+        """Analyze the impact of changing a symbol."""
         if symbol_id not in self._symbol_to_idx:
             return ImpactAnalysis(
                 symbol_id=symbol_id,
@@ -675,19 +760,7 @@ class RustworkxDependencyGraph:
         
         display_name = self.get_display_name(symbol_id)
         direct = self.get_dependents(symbol_id)
-        
-        # Get transitive dependents using BFS
-        visited: Set[str] = set()
-        queue = list(direct)
-        
-        while queue:
-            current = queue.pop(0)
-            if current in visited:
-                continue
-            visited.add(current)
-            queue.extend(self.get_dependents(current))
-        
-        transitive = visited
+        transitive = self.get_transitive_dependents(symbol_id)
         
         # Get affected files
         affected_files: Set[str] = set()
@@ -696,9 +769,24 @@ class RustworkxDependencyGraph:
             if data and data.get("file_path"):
                 affected_files.add(data["file_path"])
         
-        # Calculate risk
+        # NEW: Check for subclasses - inheritance is more severe
+        subclasses = self.get_subclasses(symbol_id)
+        
+        # Calculate risk with inheritance boost
         total_dependents = len(transitive)
-        if total_dependents > 20:
+        
+        if subclasses:
+            # Inheritance makes it more severe
+            if total_dependents > 10 or len(subclasses) > 5:
+                risk_level = "critical"
+                risk_score = 1.0
+            elif total_dependents > 5 or len(subclasses) > 2:
+                risk_level = "high"
+                risk_score = 0.8
+            else:
+                risk_level = "medium"
+                risk_score = 0.6
+        elif total_dependents > 20:
             risk_level = "critical"
             risk_score = 1.0
         elif total_dependents > 10:
@@ -721,16 +809,12 @@ class RustworkxDependencyGraph:
             transitive_dependents=len(transitive),
             affected_files=list(affected_files),
             risk_level=risk_level,
-            risk_score=risk_score
+            risk_score=risk_score,
+            dependents_by_type={"subclasses": len(subclasses)}  # NEW
         )
     
     def get_coupling_metrics(self) -> CouplingMetrics:
-        """
-        Calculate coupling metrics for the graph.
-        
-        Since the graph only contains architectural symbols,
-        these metrics reflect actual system architecture.
-        """
+        """Get coupling metrics for the entire graph."""
         if self.total_nodes == 0:
             return CouplingMetrics(
                 total_symbols=0,
@@ -744,92 +828,69 @@ class RustworkxDependencyGraph:
                 hotspots=[]
             )
         
-        # Calculate degrees
         in_degrees: Dict[str, int] = {}
         out_degrees: Dict[str, int] = {}
         
-        for symbol_id in self._symbol_to_idx:
-            in_degrees[symbol_id] = len(self.get_dependents(symbol_id))
-            out_degrees[symbol_id] = len(self.get_dependencies(symbol_id))
+        if HAS_RUSTWORKX:
+            for idx in self._graph.node_indices():
+                symbol_id = self._idx_to_symbol.get(idx)
+                if symbol_id:
+                    in_degrees[symbol_id] = self._graph.in_degree(idx)
+                    out_degrees[symbol_id] = self._graph.out_degree(idx)
+        else:
+            for idx in self._graph.nodes():
+                symbol_id = self._idx_to_symbol.get(idx)
+                if symbol_id:
+                    in_degrees[symbol_id] = self._graph.in_degree(idx)
+                    out_degrees[symbol_id] = self._graph.out_degree(idx)
         
-        in_values = list(in_degrees.values())
-        out_values = list(out_degrees.values())
+        total_in = sum(in_degrees.values())
+        total_out = sum(out_degrees.values())
+        num_nodes = len(in_degrees)
         
-        avg_in = sum(in_values) / len(in_values) if in_values else 0
-        avg_out = sum(out_values) / len(out_values) if out_values else 0
-        max_in = max(in_values) if in_values else 0
-        max_out = max(out_values) if out_values else 0
+        # Top 10 most depended on (highest in-degree)
+        sorted_in = sorted(in_degrees.items(), key=lambda x: -x[1])[:10]
+        most_depended_on = [
+            {"symbol": s, "display_name": self.get_display_name(s), "count": c}
+            for s, c in sorted_in
+        ]
         
-        # Most depended on (highest in-degree)
-        sorted_by_in = sorted(in_degrees.items(), key=lambda x: -x[1])
-        most_depended_on = []
-        for symbol_id, count in sorted_by_in[:10]:
-            if count > 0:
-                data = self.get_symbol(symbol_id) or {}
-                most_depended_on.append({
-                    "symbol": symbol_id,
-                    "display_name": data.get("display_name", self._extract_display_name(symbol_id)),
-                    "dependents": count,
-                    "category": data.get("category", "unknown"),
-                    "file_path": data.get("file_path", "")
-                })
-        
-        # Most dependent (highest out-degree)
-        sorted_by_out = sorted(out_degrees.items(), key=lambda x: -x[1])
-        most_dependent = []
-        for symbol_id, count in sorted_by_out[:10]:
-            if count > 0:
-                data = self.get_symbol(symbol_id) or {}
-                most_dependent.append({
-                    "symbol": symbol_id,
-                    "display_name": data.get("display_name", self._extract_display_name(symbol_id)),
-                    "dependencies": count,
-                    "category": data.get("category", "unknown"),
-                    "file_path": data.get("file_path", "")
-                })
-        
-        # Hotspots
-        hotspots = self.find_hotspots(threshold_std=1.5)
+        # Top 10 most dependent (highest out-degree)
+        sorted_out = sorted(out_degrees.items(), key=lambda x: -x[1])[:10]
+        most_dependent = [
+            {"symbol": s, "display_name": self.get_display_name(s), "count": c}
+            for s, c in sorted_out
+        ]
         
         return CouplingMetrics(
-            total_symbols=self.total_nodes,
+            total_symbols=num_nodes,
             total_dependencies=self.total_edges,
-            average_in_degree=avg_in,
-            average_out_degree=avg_out,
-            max_in_degree=max_in,
-            max_out_degree=max_out,
+            average_in_degree=total_in / num_nodes if num_nodes > 0 else 0.0,
+            average_out_degree=total_out / num_nodes if num_nodes > 0 else 0.0,
+            max_in_degree=max(in_degrees.values()) if in_degrees else 0,
+            max_out_degree=max(out_degrees.values()) if out_degrees else 0,
             most_depended_on=most_depended_on,
             most_dependent=most_dependent,
-            hotspots=hotspots
+            hotspots=self.find_hotspots()
         )
-        
+    
     def get_dependency_insights(self) -> Dict[str, Any]:
-        """
-        Get high-level insights about the dependency structure.
-        
-        Since the graph only contains architectural symbols
-        (classes, functions, methods, modules), all insights
-        are meaningful without additional filtering.
-        
-        Returns:
-            Dict with dependency insights for LLM context
-        """
-        total_edges = self.total_edges
-        total_nodes = self.total_nodes
-        
-        if total_nodes == 0:
+        """Get detailed dependency insights."""
+        if self.total_nodes == 0:
             return {
                 'total_dependencies': 0,
                 'cross_module_dependencies': 0,
-                'average_deps_per_symbol': 0.0,
+                'average_deps_per_symbol': 0,
+                'cross_module_ratio': 0,
                 'high_fan_out_symbols': [],
-                'high_fan_in_symbols': []
+                'high_fan_in_symbols': [],
+                'inheritance_edges': 0  # NEW
             }
         
-        # Count cross-module dependencies
+        total_edges = self.total_edges
         cross_module = 0
         
-        for source, target, attrs in self.iter_dependencies():
+        for source, target, data in self.iter_dependencies():
             source_data = self.get_symbol(source)
             target_data = self.get_symbol(target)
             
@@ -840,7 +901,7 @@ class RustworkxDependencyGraph:
                 if source_file and target_file and source_file != target_file:
                     cross_module += 1
         
-        # Find high fan-out (symbols that depend on many others)
+        # Find high fan-out
         fan_out: List[Tuple[str, int]] = []
         for symbol_id, _ in self.iter_symbols():
             deps = self.get_dependencies(symbol_id)
@@ -848,7 +909,7 @@ class RustworkxDependencyGraph:
                 fan_out.append((symbol_id, len(deps)))
         fan_out.sort(key=lambda x: x[1], reverse=True)
         
-        # Find high fan-in (symbols that many others depend on)
+        # Find high fan-in
         fan_in: List[Tuple[str, int]] = []
         for symbol_id, _ in self.iter_symbols():
             dependents = self.get_dependents(symbol_id)
@@ -859,7 +920,7 @@ class RustworkxDependencyGraph:
         return {
             'total_dependencies': total_edges,
             'cross_module_dependencies': cross_module,
-            'average_deps_per_symbol': total_edges / total_nodes if total_nodes > 0 else 0,
+            'average_deps_per_symbol': total_edges / self.total_nodes if self.total_nodes > 0 else 0,
             'cross_module_ratio': cross_module / total_edges if total_edges > 0 else 0,
             'high_fan_out_symbols': [
                 {'symbol': s, 'display_name': self.get_display_name(s), 'count': c}
@@ -868,38 +929,110 @@ class RustworkxDependencyGraph:
             'high_fan_in_symbols': [
                 {'symbol': s, 'display_name': self.get_display_name(s), 'count': c}
                 for s, c in fan_in[:10]
-            ]
+            ],
+            'inheritance_edges': self.inheritance_edge_count  # NEW
         }
     
     def iter_symbols(self) -> Iterator[Tuple[str, Dict[str, Any]]]:
         """Iterate over all symbols in the graph."""
-        for symbol_id, idx in self._symbol_to_idx.items():
-            if HAS_RUSTWORKX:
-                data = self._graph.get_node_data(idx)
-            else:
-                data = dict(self._graph.nodes[idx])
-            yield symbol_id, data or {}
+        if HAS_RUSTWORKX:
+            for idx in self._graph.node_indices():
+                symbol_id = self._idx_to_symbol.get(idx)
+                if symbol_id:
+                    yield symbol_id, dict(self._graph[idx])
+        else:
+            for idx in self._graph.nodes():
+                symbol_id = self._idx_to_symbol.get(idx)
+                if symbol_id:
+                    yield symbol_id, dict(self._graph.nodes[idx])
     
     def iter_dependencies(self) -> Iterator[Tuple[str, str, Dict[str, Any]]]:
         """Iterate over all dependencies in the graph."""
         if HAS_RUSTWORKX:
-            for edge in self._graph.edge_list():
-                src_idx, tgt_idx = edge
-                if src_idx in self._idx_to_symbol and tgt_idx in self._idx_to_symbol:
-                    edge_data = self._graph.get_edge_data(src_idx, tgt_idx)
-                    yield (
-                        self._idx_to_symbol[src_idx],
-                        self._idx_to_symbol[tgt_idx],
-                        edge_data or {}
-                    )
+            for edge_idx in self._graph.edge_indices():
+                endpoints = self._graph.get_edge_endpoints_by_index(edge_idx)
+                if endpoints:
+                    source_idx, target_idx = endpoints
+                    source = self._idx_to_symbol.get(source_idx)
+                    target = self._idx_to_symbol.get(target_idx)
+                    if source and target:
+                        edge_data = self._graph.get_edge_data_by_index(edge_idx)
+                        yield source, target, dict(edge_data) if edge_data else {}
         else:
-            for src_idx, tgt_idx, data in self._graph.edges(data=True):
-                if src_idx in self._idx_to_symbol and tgt_idx in self._idx_to_symbol:
-                    yield (
-                        self._idx_to_symbol[src_idx],
-                        self._idx_to_symbol[tgt_idx],
-                        dict(data)
-                    )
+            for source_idx, target_idx, data in self._graph.edges(data=True):
+                source = self._idx_to_symbol.get(source_idx)
+                target = self._idx_to_symbol.get(target_idx)
+                if source and target:
+                    yield source, target, dict(data)
+    
+    def _normalize_dependency_type(self, raw: Any) -> str:
+        """Normalize dependency type values (string/enum/etc) to a lowercase string."""
+        if raw is None:
+            return "reference"
+        if isinstance(raw, str):
+            return raw.lower()
+        # Handle enum types
+        value = getattr(raw, "value", None)
+        if isinstance(value, str):
+            return value.lower()
+        return str(raw).lower()
+    
+    def count_edges_by_type(self, symbol_id: str) -> Dict[str, int]:
+        """
+        Count incident edges by dependency_type for a symbol.
+
+        Counts BOTH incoming and outgoing edges for diagnostics/interaction weighting.
+        """
+        expected = [
+            "call",
+            "import",
+            "inheritance",
+            "instantiation",
+            "type_reference",
+            "implementation",
+            "parameter",
+            "return_type",
+            "reference",
+        ]
+
+        counts: Dict[str, int] = defaultdict(int)
+
+        if not self.has_symbol(symbol_id):
+            return {k: 0 for k in expected}
+
+        node_idx = self._symbol_to_idx.get(symbol_id)
+        if node_idx is None:
+            return {k: 0 for k in expected}
+
+        def bump(edge_data: Any) -> None:
+            if not isinstance(edge_data, dict):
+                edge_data = {}
+            dep_type = self._normalize_dependency_type(edge_data.get("dependency_type"))
+            counts[dep_type] += 1
+
+        if HAS_RUSTWORKX and self._graph is not None:
+            # Incoming edges (dependents -> this symbol)
+            for pred_idx in self._graph.predecessor_indices(node_idx):
+                edge_data = self._graph.get_edge_data(pred_idx, node_idx)
+                if edge_data is not None:
+                    bump(edge_data)
+
+            # Outgoing edges (this symbol -> dependencies)
+            for succ_idx in self._graph.successor_indices(node_idx):
+                edge_data = self._graph.get_edge_data(node_idx, succ_idx)
+                if edge_data is not None:
+                    bump(edge_data)
+
+        elif HAS_NETWORKX and self._graph is not None:
+            # Incoming edges
+            for _, _, data in self._graph.in_edges(symbol_id, data=True):
+                bump(data)
+            # Outgoing edges
+            for _, _, data in self._graph.out_edges(symbol_id, data=True):
+                bump(data)
+
+        # Return stable keys
+        return {k: int(counts.get(k, 0)) for k in expected}
     
     def to_dict(self) -> Dict[str, Any]:
         """Serialize graph to dictionary."""
@@ -916,7 +1049,8 @@ class RustworkxDependencyGraph:
                 "qualified_name": data.get("qualified_name", ""),
                 "module_path": data.get("module_path", ""),
                 "visibility": data.get("visibility", "public"),
-                "documentation": data.get("documentation", "")
+                "documentation": data.get("documentation", ""),
+                "is_external": data.get("is_external", False)  # NEW
             }
             nodes.append(node_dict)
         
@@ -931,12 +1065,29 @@ class RustworkxDependencyGraph:
             }
             edges.append(edge_dict)
         
+        # NEW: Serialize inheritance graph
+        inheritance_edges = []
+        if HAS_RUSTWORKX:
+            for edge_idx in self._inheritance_graph.edge_indices():
+                endpoints = self._inheritance_graph.get_edge_endpoints_by_index(edge_idx)
+                if endpoints:
+                    child_idx, parent_idx = endpoints
+                    child = self._inheritance_idx_to_symbol.get(child_idx)
+                    parent = self._inheritance_idx_to_symbol.get(parent_idx)
+                    if child and parent:
+                        inheritance_edges.append({"child": child, "parent": parent})
+        else:
+            for child_idx, parent_idx in self._inheritance_graph.edges():
+                child = self._inheritance_idx_to_symbol.get(child_idx)
+                parent = self._inheritance_idx_to_symbol.get(parent_idx)
+                if child and parent:
+                    inheritance_edges.append({"child": child, "parent": parent})
+        
         return {
             "commit_hash": self.commit_hash,
             "nodes": nodes,
             "edges": edges,
-            "total_nodes": len(nodes),
-            "total_edges": len(edges)
+            "inheritance_edges": inheritance_edges  # NEW
         }
     
     @classmethod
@@ -966,6 +1117,10 @@ class RustworkxDependencyGraph:
                 source_file=edge.get("source_file", ""),
                 source_line=edge.get("source_line", 0)
             )
+        
+        # NEW: Restore inheritance graph
+        for ie in data.get("inheritance_edges", []):
+            graph._add_to_inheritance_graph(ie["child"], ie["parent"])
         
         return graph
     

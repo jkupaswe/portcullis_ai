@@ -33,7 +33,17 @@ try:
 except ImportError:
     ARCHITECTURAL_CATEGORIES = {'module', 'class', 'function', 'method'}
     def is_architectural_symbol(category: str, symbol_id: str = "") -> bool:
-        return category in ARCHITECTURAL_CATEGORIES
+        if category not in ARCHITECTURAL_CATEGORIES:
+            return False
+        if symbol_id:
+            is_local = (
+                symbol_id.startswith("scip-python python local") or
+                symbol_id.startswith("scip-python python . ")
+            )
+            if not is_local:
+                return False
+        return True
+
 
 __all__ = [
     # Main graph class

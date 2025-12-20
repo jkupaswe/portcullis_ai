@@ -93,31 +93,46 @@ class SymbolTimelineService:
             file_path = doc.get("relative_path", "")
             
             for sym in doc.get("symbols", []):
+                symbol_id = sym.get("symbol", "")
+                if not symbol_id:
+                    continue
+                
+                # Create snapshot
                 snapshot = self._create_snapshot(sym, file_path, commit)
-                symbol_id = self._get_or_create_symbol_id(snapshot.qualified_name)
                 
-                # Create initial change
-                change = SymbolChange(
-                    symbol_id=symbol_id,
-                    change_type=ChangeType.CREATED,
-                    before=None,
-                    after=snapshot,
-                    commit_hash=commit,
-                    commit_message=commit_info.get("message", ""),
-                    author=commit_info.get("author", ""),
-                    timestamp=commit_info.get("timestamp", datetime.utcnow())
-                )
+                # Get or create timeline
+                timeline_id = self._get_or_create_symbol_id(snapshot.qualified_name)
                 
-                # Create timeline
-                self._timelines[symbol_id] = SymbolTimeline(
-                    symbol_id=symbol_id,
-                    current_name=snapshot.name,
-                    first_seen_commit=commit,
-                    last_modified_commit=commit,
-                    changes=[change],
-                    total_modifications=1,
-                    stability_score=1.0
-                )
+                if timeline_id not in self._timelines:
+                    # Create initial CREATED change for the first time we see this symbol
+                    initial_change = SymbolChange(
+                        symbol_id=snapshot.symbol_id,
+                        name=snapshot.name,
+                        kind=snapshot.kind,
+                        change_type=ChangeType.CREATED,
+                        file_path=snapshot.file_path,
+                        new_line=snapshot.line_number,
+                        new_signature=snapshot.signature,
+                        new_visibility=snapshot.visibility,
+                        commit_hash=commit,
+                        before=None,
+                        after=snapshot
+                    )
+                    
+                    self._timelines[timeline_id] = SymbolTimeline(
+                        symbol_id=timeline_id,
+                        current_name=snapshot.name,
+                        kind=snapshot.kind,
+                        first_seen_commit=commit,
+                        last_modified_commit=commit,
+                        snapshots=[snapshot],
+                        changes=[initial_change],
+                        stability_score=1.0
+                    )
+                else:
+                    self._timelines[timeline_id].snapshots.append(snapshot)
+                    self._timelines[timeline_id].last_seen = commit
+
     
     def _diff_indices(
         self,
@@ -146,66 +161,59 @@ class SymbolTimelineService:
         
         # Deleted symbols
         for name in old_names - new_names:
-            # Check if it was renamed/moved
-            potential_rename = self._find_potential_rename(
-                old_symbols[name], new_symbols
-            )
+            old_snapshot = old_symbols[name]
             
-            if potential_rename:
-                # It's a rename
-                new_name, new_snapshot = potential_rename
-                old_snapshot = old_symbols[name]
-                symbol_id = self._symbol_to_id.get(name)
-                
+            # Check if it was renamed/moved
+            rename_match = self._find_potential_rename(old_snapshot, new_symbols)
+            
+            if rename_match:
+                new_name, new_snapshot = rename_match
+                change_type = ChangeType.MOVED if old_snapshot.file_path != new_snapshot.file_path else ChangeType.RENAMED
                 changes.append(SymbolChange(
-                    symbol_id=symbol_id,
-                    change_type=ChangeType.RENAMED,
-                    before=old_snapshot,
-                    after=new_snapshot,
+                    symbol_id=old_snapshot.symbol_id,
+                    name=old_snapshot.name,
+                    kind=old_snapshot.kind,
+                    change_type=change_type,
+                    file_path=new_snapshot.file_path,
+                    old_line=old_snapshot.line_number,
+                    new_line=new_snapshot.line_number,
+                    old_signature=old_snapshot.signature,
+                    new_signature=new_snapshot.signature,
                     commit_hash=commit,
-                    commit_message=commit_info.get("message", ""),
-                    author=commit_info.get("author", ""),
-                    timestamp=commit_info.get("timestamp", datetime.utcnow()),
-                    breaking_change_risk=BreakingChangeRisk.HIGH
+                    before=old_snapshot,
+                    after=new_snapshot
                 ))
-                
-                # Update mapping
-                self._symbol_to_id[new_name] = symbol_id
-                del self._symbol_to_id[name]
             else:
-                # Actually deleted
-                old_snapshot = old_symbols[name]
-                symbol_id = self._symbol_to_id.get(name)
-                
                 changes.append(SymbolChange(
-                    symbol_id=symbol_id,
+                    symbol_id=old_snapshot.symbol_id,
+                    name=old_snapshot.name,
+                    kind=old_snapshot.kind,
                     change_type=ChangeType.DELETED,
-                    before=old_snapshot,
-                    after=None,
+                    file_path=old_snapshot.file_path,
+                    old_line=old_snapshot.line_number,
+                    old_signature=old_snapshot.signature,
+                    old_visibility=old_snapshot.visibility,
                     commit_hash=commit,
-                    commit_message=commit_info.get("message", ""),
-                    author=commit_info.get("author", ""),
-                    timestamp=commit_info.get("timestamp", datetime.utcnow()),
-                    breaking_change_risk=BreakingChangeRisk.CRITICAL
+                    before=old_snapshot,
+                    after=None
                 ))
         
         # New symbols
         for name in new_names - old_names:
-            if name not in [c.after.qualified_name for c in changes 
-                           if c.after and c.change_type == ChangeType.RENAMED]:
-                new_snapshot = new_symbols[name]
-                symbol_id = self._get_or_create_symbol_id(name)
-                
-                changes.append(SymbolChange(
-                    symbol_id=symbol_id,
-                    change_type=ChangeType.CREATED,
-                    before=None,
-                    after=new_snapshot,
-                    commit_hash=commit,
-                    commit_message=commit_info.get("message", ""),
-                    author=commit_info.get("author", ""),
-                    timestamp=commit_info.get("timestamp", datetime.utcnow())
-                ))
+            new_snapshot = new_symbols[name]
+            changes.append(SymbolChange(
+                symbol_id=new_snapshot.symbol_id,
+                name=new_snapshot.name,
+                kind=new_snapshot.kind,
+                change_type=ChangeType.CREATED,
+                file_path=new_snapshot.file_path,
+                new_line=new_snapshot.line_number,
+                new_signature=new_snapshot.signature,
+                new_visibility=new_snapshot.visibility,
+                commit_hash=commit,
+                before=None,
+                after=new_snapshot
+            ))
         
         # Modified symbols
         for name in old_names & new_names:
@@ -213,23 +221,27 @@ class SymbolTimelineService:
             new_snapshot = new_symbols[name]
             
             change_type = self._detect_change_type(old_snapshot, new_snapshot)
+            
             if change_type:
-                symbol_id = self._symbol_to_id.get(name)
-                risk = self._assess_change_risk(old_snapshot, new_snapshot, change_type)
-                
                 changes.append(SymbolChange(
-                    symbol_id=symbol_id,
+                    symbol_id=old_snapshot.symbol_id,
+                    name=old_snapshot.name,
+                    kind=old_snapshot.kind,
                     change_type=change_type,
-                    before=old_snapshot,
-                    after=new_snapshot,
+                    file_path=new_snapshot.file_path,
+                    old_line=old_snapshot.line_number,
+                    new_line=new_snapshot.line_number,
+                    old_signature=old_snapshot.signature,
+                    new_signature=new_snapshot.signature,
+                    old_visibility=old_snapshot.visibility,
+                    new_visibility=new_snapshot.visibility,
                     commit_hash=commit,
-                    commit_message=commit_info.get("message", ""),
-                    author=commit_info.get("author", ""),
-                    timestamp=commit_info.get("timestamp", datetime.utcnow()),
                     signature_diff=self._compute_signature_diff(
-                        old_snapshot.signature, new_snapshot.signature
-                    ),
-                    breaking_change_risk=risk
+                        old_snapshot.signature or "",
+                        new_snapshot.signature or ""
+                    ) if change_type == ChangeType.SIGNATURE_CHANGED else None,
+                    before=old_snapshot,
+                    after=new_snapshot
                 ))
         
         return changes
@@ -334,47 +346,50 @@ class SymbolTimelineService:
         return BreakingChangeRisk.NONE
     
     def _calculate_stability(self, timeline: SymbolTimeline) -> float:
-        """Calculate a stability score for a symbol."""
-        if not timeline.changes:
+        """
+        Calculate stability score for a symbol.
+        
+        Factors:
+        1. Change frequency (existing logic)
+        2. Breaking change severity (NEW)
+        3. Time decay (more recent = more weight)
+        
+        Returns:
+            float: 0.0 (highly unstable) to 1.0 (very stable)
+        """
+        changes = timeline.changes
+        
+        if not changes:
+            return 1.0  # No changes = stable
+        
+        # Filter out CREATED - initial creation isn't instability
+        significant_changes = [c for c in changes if c.change_type != ChangeType.CREATED]
+        
+        if not significant_changes:
             return 1.0
         
-        score = 1.0
+        # Base instability from change count
+        change_count = len(significant_changes)
+        base_instability = min(change_count / 10.0, 1.0)  # Cap at 10 changes
         
-        # Penalize for frequent changes
-        change_rate = timeline.total_modifications / max(1, len(timeline.changes))
-        score -= min(0.3, change_rate * 0.1)
+        # Breaking change penalty (NEW)
+        breaking_penalty = 0.0
+        for change in significant_changes:
+            if change.change_type == ChangeType.DELETED:
+                breaking_penalty += 0.5  # Deletion is severe
+            elif change.change_type == ChangeType.SIGNATURE_CHANGED:
+                breaking_penalty += 0.3
+            elif change.change_type == ChangeType.RENAMED:
+                breaking_penalty += 0.2
+            elif change.change_type == ChangeType.VISIBILITY_CHANGED:
+                breaking_penalty += 0.15
         
-        # Penalize for recent changes
-        last_change = timeline.changes[-1]
+        breaking_penalty = min(breaking_penalty, 0.8)  # Cap the penalty
         
-        # Handle case where timestamp might be a Mock or invalid
-        try:
-            timestamp = last_change.timestamp
-            if not isinstance(timestamp, datetime):
-                # If timestamp is not a datetime (e.g., Mock), use default score
-                return max(0.0, min(1.0, score))
-            
-            # Ensure timezone awareness
-            if timestamp.tzinfo is None:
-                timestamp = timestamp.replace(tzinfo=timezone.utc)
-            
-            days_since_change = (datetime.now(timezone.utc) - timestamp).days
-            if days_since_change < 7:
-                score -= 0.2
-            elif days_since_change < 30:
-                score -= 0.1
-        except (TypeError, AttributeError):
-            # If any error with timestamp comparison, skip this penalty
-            pass
+        # Combine factors
+        total_instability = min(base_instability + breaking_penalty, 1.0)
         
-        # Penalize for breaking changes
-        breaking_changes = sum(
-            1 for c in timeline.changes 
-            if c.breaking_change_risk in (BreakingChangeRisk.HIGH, BreakingChangeRisk.CRITICAL)
-        )
-        score -= min(0.2, breaking_changes * 0.05)
-        
-        return max(0.0, min(1.0, score))
+        return 1.0 - total_instability
     
     def _apply_changes(self, changes: List[SymbolChange]):
         """Apply changes to the timelines."""

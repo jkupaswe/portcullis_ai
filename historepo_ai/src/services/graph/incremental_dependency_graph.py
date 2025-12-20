@@ -7,7 +7,7 @@ symbols and dependencies that exist at that exact point in time.
 NOTE: The graph is now clean by construction - only architectural symbols
 (classes, functions, methods, modules) are added during ingestion.
 """
-from typing import Dict, List, Optional, Any, Tuple, Set
+from typing import Dict, List, Optional, Any, Tuple, Set, Iterator
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
 
@@ -218,9 +218,131 @@ class IncrementalDependencyGraph:
         return self._graph.has_symbol(symbol_id)
     
     def get_display_name(self, symbol_id: str) -> str:
-        """Get display name for a symbol."""
         return self._graph.get_display_name(symbol_id)
     
+    def count_edges_by_type(self, symbol_id: str) -> Dict[str, int]:
+        """Count edges by dependency type for a symbol."""
+        return self._graph.count_edges_by_type(symbol_id)
+
+    def iter_dependencies(self) -> "Iterator[Tuple[str, str, Dict[str, Any]]]":
+        """Iterate over all dependencies in the graph."""
+        return self._graph.iter_dependencies()
+
+    def iter_symbols(self) -> "Iterator[Tuple[str, Dict[str, Any]]]":
+        """
+        Iterate over all symbols in the graph.
+        
+        Yields:
+            Tuples of (symbol_id, symbol_data_dict)
+        """
+        return self._graph.iter_symbols()
+    
+    # ==================== Additional Delegated Methods ====================
+    
+    def get_subclasses(self, symbol_id: str, include_external: bool = False) -> List[str]:
+        """Get all subclasses of a symbol from the inheritance graph."""
+        return self._graph.get_subclasses(symbol_id, include_external)
+    
+    def get_inheritance_depth(self, symbol_id: str) -> int:
+        """Get the inheritance depth of a symbol."""
+        return self._graph.get_inheritance_depth(symbol_id)
+    
+    def get_transitive_dependents(self, symbol_id: str, max_depth: int = 10) -> Set[str]:
+        """Get all transitive dependents of a symbol."""
+        return self._graph.get_transitive_dependents(symbol_id, max_depth)
+    
+    def has_dependency(self, source_symbol: str, target_symbol: str) -> bool:
+        """Check if a dependency exists between two symbols."""
+        return self._graph.has_dependency(source_symbol, target_symbol)
+    
+    def add_symbol(
+        self,
+        symbol_id: str,
+        name: str = "",
+        kind: str = "unknown",
+        file_path: str = "",
+        line_number: int = 0,
+        category: str = "unknown",
+        qualified_name: str = "",
+        module_path: str = "",
+        visibility: str = "public",
+        documentation: str = ""
+    ) -> int:
+        """Add a symbol to the graph."""
+        self._added_symbols.add(symbol_id)
+        return self._graph.add_symbol(
+            symbol_id=symbol_id,
+            name=name,
+            kind=kind,
+            file_path=file_path,
+            line_number=line_number,
+            category=category,
+            qualified_name=qualified_name,
+            module_path=module_path,
+            visibility=visibility,
+            documentation=documentation
+        )
+    
+    def update_symbol(
+        self,
+        symbol_id: str,
+        name: str = None,
+        kind: str = None,
+        file_path: str = None,
+        line_number: int = None,
+        category: str = None,
+        qualified_name: str = None,
+        module_path: str = None,
+        visibility: str = None,
+        documentation: str = None
+    ) -> bool:
+        """Update a symbol's attributes."""
+        self._modified_symbols.add(symbol_id)
+        return self._graph.update_symbol(
+            symbol_id=symbol_id,
+            name=name,
+            kind=kind,
+            file_path=file_path,
+            line_number=line_number,
+            category=category,
+            qualified_name=qualified_name,
+            module_path=module_path,
+            visibility=visibility,
+            documentation=documentation
+        )
+    
+    def add_dependency(
+        self,
+        source_symbol: str,
+        target_symbol: str,
+        dependency_type: str = "reference",
+        source_file: str = "",
+        source_line: int = 0
+    ) -> bool:
+        """Add a dependency between two symbols."""
+        self._added_edges.add((source_symbol, target_symbol))
+        return self._graph.add_dependency(
+            source_symbol=source_symbol,
+            target_symbol=target_symbol,
+            dependency_type=dependency_type,
+            source_file=source_file,
+            source_line=source_line
+        )
+    
+    def remove_symbol(self, symbol_id: str) -> bool:
+        """Remove a symbol from the graph."""
+        self._removed_symbols.add(symbol_id)
+        return self._graph.remove_symbol(symbol_id)
+    
+    def remove_dependency(self, source_symbol: str, target_symbol: str) -> bool:
+        """Remove a dependency between two symbols."""
+        self._removed_edges.add((source_symbol, target_symbol))
+        return self._graph.remove_dependency(source_symbol, target_symbol)
+    
+    def to_dependency_graph(self) -> "DependencyGraph":
+        """Convert to a DependencyGraph dataclass."""
+        return self._graph.to_dependency_graph()
+
     # ==================== Serialization ====================
     
     def to_dict(self) -> Dict[str, Any]:

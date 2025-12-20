@@ -8,10 +8,54 @@ Provides tools for understanding code evolution over time:
 - Impact prediction
 - Temporal context for LLM conversations
 """
+import json
 from typing import Dict, List, Any, Optional
 from mcp.types import Tool, TextContent
 
 from services.temporal import TemporalSCIPService, TemporalAnalysisResult
+
+# Add import for new risk engine
+try:
+    from services.breaking_change.risk_engine import BreakingChangeRiskEngine
+    from services.breaking_change.zombie_detector import ZombieDetector
+    from services.breaking_change.schemas import DependencyType
+    HAS_BREAKING_CHANGE_ENGINE = True
+except ImportError:
+    HAS_BREAKING_CHANGE_ENGINE = False
+    BreakingChangeRiskEngine = None
+    ZombieDetector = None
+    
+    
+async def _resolve_symbol_name(
+    symbol_name: str, 
+    graph: "RustworkxDependencyGraph"
+) -> Optional[str]:
+    """Resolve a human-friendly name to SCIP ID."""
+    # Try exact match on display name
+    for symbol_id, data in graph.iter_symbols():
+        if data.get("display_name") == symbol_name:
+            return symbol_id
+    
+    # Try case-insensitive match
+    symbol_name_lower = symbol_name.lower()
+    for symbol_id, data in graph.iter_symbols():
+        display = data.get("display_name", "").lower()
+        if display == symbol_name_lower:
+            return symbol_id
+    
+    # Try partial match
+    for symbol_id, data in graph.iter_symbols():
+        display = data.get("display_name", "").lower()
+        if symbol_name_lower in display:
+            return symbol_id
+    
+    # Try matching against qualified name
+    for symbol_id, data in graph.iter_symbols():
+        qualified = data.get("qualified_name", "").lower()
+        if symbol_name_lower in qualified:
+            return symbol_id
+    
+    return None
 
 
 def get_temporal_tools() -> List[Tool]:
@@ -541,68 +585,171 @@ async def handle_temporal_tool(
     
     # ============== predict_change_impact ==============
     elif name == "predict_change_impact":
-        file_path = arguments["file_path"]
         symbol_name = arguments.get("symbol_name")
+        change_type_str = arguments.get("change_type", "modified")
         
-        impact = await temporal_service.predict_change_impact(file_path, symbol_name)
+        # Import risk engine
+        try:
+            from services.breaking_change.risk_engine import BreakingChangeRiskEngine
+            from services.breaking_change.zombie_detector import ZombieDetector
+            from models.temporal_schemas import ChangeType
+            HAS_RISK_ENGINE = True
+        except ImportError:
+            HAS_RISK_ENGINE = False
         
-        # Check for error response
-        if "error" in impact:
+        # Map string to ChangeType
+        change_type_map = {
+            "delete": ChangeType.DELETED,
+            "deleted": ChangeType.DELETED,
+            "signature": ChangeType.SIGNATURE_CHANGED,
+            "signature_changed": ChangeType.SIGNATURE_CHANGED,
+            "rename": ChangeType.RENAMED,
+            "renamed": ChangeType.RENAMED,
+            "modify": ChangeType.MODIFIED,
+            "modified": ChangeType.MODIFIED,
+            "move": ChangeType.MOVED,
+            "moved": ChangeType.MOVED,
+            "visibility": ChangeType.VISIBILITY_CHANGED,
+            "visibility_changed": ChangeType.VISIBILITY_CHANGED,
+        }
+        change_type = change_type_map.get(
+            change_type_str.lower(), ChangeType.MODIFIED
+        )
+        
+        # Get the graph
+        graph = temporal_service._nx_dependency_graph
+        if not graph or graph.total_nodes == 0:
             return [TextContent(
                 type="text",
-                text=f"⚠️ **Impact Analysis Unavailable**\n\n{impact['error']}\n\n"
-                     f"💡 Run `analyze_repository_temporal` first to enable impact prediction."
+                text='{"error": "No dependency graph available. Run analyze_repository_temporal first."}'
             )]
         
-        output = f"# 🎯 Impact Analysis\n\n"
-        output += f"**Target:** `{impact.get('symbol', file_path)}`\n"
-        output += f"**Risk Level:** {impact.get('risk', 'unknown')}\n"
-        output += f"**Total Impact:** {impact.get('total_impact', 0)} symbols\n\n"
-        
-        # Direct dependents
-        direct = impact.get('direct_dependents', [])
-        if direct:
-            output += f"## Direct Dependents ({len(direct)})\n\n"
-            for dep in direct[:10]:
-                output += f"- `{dep}`\n"
-            if len(direct) > 10:
-                output += f"- ... and {len(direct) - 10} more\n"
-            output += "\n"
-        
-        # Transitive dependents
-        transitive = impact.get('transitive_dependents', [])
-        if transitive:
-            output += f"## Transitive Dependents ({len(transitive)})\n\n"
-            for dep in transitive[:10]:
-                output += f"- `{dep}`\n"
-            if len(transitive) > 10:
-                output += f"- ... and {len(transitive) - 10} more\n"
-            output += "\n"
-        
-        # Affected files
-        affected_files = impact.get('affected_files', [])
-        if affected_files:
-            output += f"## Affected Files ({len(affected_files)})\n\n"
-            for f in affected_files[:10]:
-                output += f"- `{f}`\n"
-            if len(affected_files) > 10:
-                output += f"- ... and {len(affected_files) - 10} more\n"
-            output += "\n"
-        
-        # Risk explanation
-        risk = impact.get('risk', 'none')
-        if risk == 'critical':
-            output += "⚠️ **CRITICAL RISK**: This change affects many symbols. Consider careful review.\n"
-        elif risk == 'high':
-            output += "⚠️ **HIGH RISK**: Significant impact expected. Test thoroughly.\n"
-        elif risk == 'medium':
-            output += "⚡ **MEDIUM RISK**: Some impact expected. Review dependents.\n"
-        elif risk == 'low':
-            output += "✅ **LOW RISK**: Limited impact expected.\n"
+        # Use new risk engine if available
+        if HAS_RISK_ENGINE:
+            # Resolve symbol name to ID
+            symbol_id = await _resolve_symbol_name(symbol_name, graph)
+            if not symbol_id:
+                return [TextContent(
+                    type="text",
+                    text=f'{{"error": "Symbol \'{symbol_name}\' not found in dependency graph"}}'
+                )]
+            
+            # DEBUG: Check what edges exist for this symbol
+            import json
+            debug_info = {
+                "symbol_id": symbol_id,
+                "symbol_in_graph": graph.has_symbol(symbol_id),
+            }
+            
+            # Check edge counts by type for this symbol
+            try:
+                edge_counts = graph.count_edges_by_type(symbol_id)
+                debug_info["edge_counts_for_symbol"] = edge_counts
+            except Exception as e:
+                debug_info["edge_counts_error"] = str(e)
+            
+            # Sample some edges to see the format
+            edge_samples = []
+            for src, tgt, data in graph.iter_dependencies():
+                if symbol_name.lower() in src.lower() or symbol_name.lower() in tgt.lower():
+                    edge_samples.append({
+                        "source": src[:100],
+                        "target": tgt[:100],
+                        "type": data.get("dependency_type", "unknown")
+                    })
+                if len(edge_samples) >= 5:
+                    break
+            debug_info["matching_edges"] = edge_samples
+            
+            # Check if symbol exists with slightly different ID
+            similar_symbols = []
+            for sid, data in graph.iter_symbols():
+                if symbol_name.lower() in data.get("display_name", "").lower():
+                    similar_symbols.append({
+                        "id": sid[:100],
+                        "display_name": data.get("display_name"),
+                        "kind": data.get("kind")
+                    })
+                if len(similar_symbols) >= 5:
+                    break
+            debug_info["similar_symbols"] = similar_symbols
+            
+            # Create risk engine with zombie detector
+            zombie_detector = ZombieDetector()
+            
+            # Try to load reverted hashes from sentinel
+            sentinel = getattr(temporal_service, '_sentinel_service', None)
+            
+            engine = BreakingChangeRiskEngine(
+                graph=graph,
+                zombie_detector=zombie_detector,
+                sentinel_service=sentinel
+            )
+            
+            # Assess risk
+            assessment = await engine.assess_change(symbol_id, change_type)
+            
+            # Add graph diagnostics to help debug
+            result = assessment.to_json()
+            result["_debug"]["graph_stats"] = {
+                "total_nodes": graph.total_nodes,
+                "total_edges": graph.total_edges,
+            }
+            
+            # Add info about what dependencies exist for this symbol
+            all_dependents = list(graph.get_dependents(symbol_id))
+            all_dependencies = list(graph.get_dependencies(symbol_id))
+            result["_debug"]["symbol_connections"] = {
+                "dependents": all_dependents[:10],  # Who calls this symbol
+                "dependencies": all_dependencies[:10],  # What this symbol calls
+            }
+            result["_debug"]["edge_diagnosis"] = debug_info
+
+            
+            # Return strict JSON
+            import json
+            return [TextContent(
+                type="text",
+                text=json.dumps(result, indent=2)
+            )]
         else:
-            output += "✅ **NO RISK**: No known dependents.\n"
-        
-        return [TextContent(type="text", text=output)]
+            # Fallback to legacy implementation
+            symbol_id = await _resolve_symbol_name(symbol_name, graph)
+            if not symbol_id:
+                # Try partial match
+                for sid, data in graph.iter_symbols():
+                    if symbol_name.lower() in data.get("display_name", "").lower():
+                        symbol_id = sid
+                        break
+            
+            if not symbol_id:
+                return [TextContent(
+                    type="text",
+                    text=f"❌ Symbol `{symbol_name}` not found in dependency graph."
+                )]
+            
+            # Use legacy analyze_impact
+            impact = graph.analyze_impact(symbol_id)
+            
+            output = f"# 🔍 Impact Analysis: `{impact.display_name}`\n\n"
+            output += f"**Change Type:** {change_type_str}\n\n"
+            output += "## Impact Summary\n\n"
+            output += f"- **Direct Dependents:** {impact.direct_dependents}\n"
+            output += f"- **Transitive Dependents:** {impact.transitive_dependents}\n"
+            output += f"- **Risk Level:** {impact.risk_level.upper()}\n"
+            output += f"- **Risk Score:** {impact.risk_score:.2f}\n\n"
+            
+            if impact.affected_files:
+                output += "## Affected Files\n\n"
+                for f in impact.affected_files[:10]:
+                    output += f"- `{f}`\n"
+            
+            if impact.recommendations:
+                output += "\n## Recommendations\n\n"
+                for r in impact.recommendations:
+                    output += f"- {r}\n"
+            
+            return [TextContent(type="text", text=output)]
     
     # ============== get_breaking_changes_since ==============
     elif name == "get_breaking_changes_since":

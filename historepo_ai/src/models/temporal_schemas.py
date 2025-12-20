@@ -106,59 +106,109 @@ class SymbolSnapshot:
 class SymbolChange:
     """Represents a change to a symbol between commits."""
     symbol_id: str
+    name: str
+    kind: str
     change_type: ChangeType
-    before: Optional[SymbolSnapshot]
-    after: Optional[SymbolSnapshot]
-    commit_hash: str
-    commit_message: str
-    author: str
-    timestamp: datetime
-    
-    # Detailed change info
+    file_path: str
+    old_line: Optional[int] = None
+    new_line: Optional[int] = None
+    old_signature: Optional[str] = None
+    new_signature: Optional[str] = None
+    old_visibility: Optional[str] = None
+    new_visibility: Optional[str] = None
+    commit_hash: Optional[str] = None
+    # Additional fields for breaking change detection
+    risk_level: Optional[str] = None
     signature_diff: Optional[str] = None
-    breaking_change_risk: BreakingChangeRisk = BreakingChangeRisk.NONE
-    affected_dependents: List[str] = field(default_factory=list)
-    migration_notes: str = ""
+    before: Optional["SymbolSnapshot"] = None
+    after: Optional["SymbolSnapshot"] = None
+    # Commit metadata
+    commit_message: Optional[str] = None
+    author: Optional[str] = None
+    timestamp: Optional[datetime] = None
+    # Impact metrics
+    dependent_count: int = 0
+    transitive_dependent_count: int = 0
+    affected_files: List[str] = field(default_factory=list)
     
-    def to_dict(self) -> Dict:
-        """Convert to dictionary for serialization."""
-        return {
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary."""
+        result = {
             "symbol_id": self.symbol_id,
-            "change_type": self.change_type.value,
-            "before": self.before.to_dict() if self.before else None,
-            "after": self.after.to_dict() if self.after else None,
+            "name": self.name,
+            "kind": self.kind,
+            "change_type": self.change_type.value if isinstance(self.change_type, ChangeType) else self.change_type,
+            "file_path": self.file_path,
+            "old_line": self.old_line,
+            "new_line": self.new_line,
+            "old_signature": self.old_signature,
+            "new_signature": self.new_signature,
+            "old_visibility": self.old_visibility,
+            "new_visibility": self.new_visibility,
             "commit_hash": self.commit_hash,
+            "risk_level": self.risk_level,
+            "signature_diff": self.signature_diff,
             "commit_message": self.commit_message,
             "author": self.author,
-            "timestamp": self.timestamp.isoformat(),
-            "signature_diff": self.signature_diff,
-            "breaking_change_risk": self.breaking_change_risk.value,
-            "affected_dependents": self.affected_dependents,
-            "migration_notes": self.migration_notes
+            "timestamp": self.timestamp.isoformat() if self.timestamp else None,
+            "dependent_count": self.dependent_count,
+            "transitive_dependent_count": self.transitive_dependent_count,
+            "affected_files": self.affected_files,
         }
+        # Add before/after if present
+        if self.before:
+            result["before"] = self.before.to_dict() if hasattr(self.before, 'to_dict') else str(self.before)
+        if self.after:
+            result["after"] = self.after.to_dict() if hasattr(self.after, 'to_dict') else str(self.after)
+        return result
     
     @classmethod
     def from_dict(cls, data: Dict) -> "SymbolChange":
         """Create from dictionary."""
         timestamp = data.get("timestamp")
         if isinstance(timestamp, str):
-            timestamp = datetime.fromisoformat(timestamp)
+            try:
+                timestamp = datetime.fromisoformat(timestamp)
+            except ValueError:
+                timestamp = datetime.utcnow()
         elif timestamp is None:
-            timestamp = datetime.utcnow()
+            timestamp = datetime.now(timezone.utc)
         
+        # Handle change_type enum
+        change_type_raw = data.get("change_type", "modified")
+        if isinstance(change_type_raw, ChangeType):
+            change_type = change_type_raw
+        else:
+            try:
+                change_type = ChangeType(change_type_raw)
+            except ValueError:
+                change_type = ChangeType.MODIFIED
+    
         return cls(
             symbol_id=data.get("symbol_id", ""),
-            change_type=ChangeType(data.get("change_type", "modified")),
+            name=data.get("name", ""),
+            kind=data.get("kind", ""),
+            change_type=change_type,
+            file_path=data.get("file_path", ""),
+            old_line=data.get("old_line"),
+            new_line=data.get("new_line"),
+            old_signature=data.get("old_signature"),
+            new_signature=data.get("new_signature"),
+            old_visibility=data.get("old_visibility"),
+            new_visibility=data.get("new_visibility"),
+            commit_hash=data.get("commit_hash"),
+            # Map breaking_change_risk -> risk_level for backward compatibility
+            risk_level=data.get("risk_level") or data.get("breaking_change_risk"),
+            signature_diff=data.get("signature_diff"),
             before=SymbolSnapshot.from_dict(data["before"]) if data.get("before") else None,
             after=SymbolSnapshot.from_dict(data["after"]) if data.get("after") else None,
-            commit_hash=data.get("commit_hash", ""),
-            commit_message=data.get("commit_message", ""),
-            author=data.get("author", ""),
+            commit_message=data.get("commit_message"),
+            author=data.get("author"),
             timestamp=timestamp,
-            signature_diff=data.get("signature_diff"),
-            breaking_change_risk=BreakingChangeRisk(data.get("breaking_change_risk", "none")),
-            affected_dependents=data.get("affected_dependents", []),
-            migration_notes=data.get("migration_notes", "")
+            dependent_count=data.get("dependent_count", 0),
+            transitive_dependent_count=data.get("transitive_dependent_count", 0),
+            # Map affected_dependents -> affected_files for backward compatibility
+            affected_files=data.get("affected_files") or data.get("affected_dependents", []),
         )
 
 
@@ -178,6 +228,10 @@ class SymbolTimeline:
     evolution_narrative: str = ""
     common_change_patterns: List[str] = field(default_factory=list)
     
+    # Optional fields for enhanced tracking
+    kind: Optional[str] = None  # Symbol kind (class, function, method, module, etc.)
+    snapshots: List["SymbolSnapshot"] = field(default_factory=list)  # Historical snapshots
+    
     def to_dict(self) -> Dict:
         """Convert to dictionary for serialization."""
         return {
@@ -190,7 +244,9 @@ class SymbolTimeline:
             "stability_score": self.stability_score,
             "purpose_summary": self.purpose_summary,
             "evolution_narrative": self.evolution_narrative,
-            "common_change_patterns": self.common_change_patterns
+            "common_change_patterns": self.common_change_patterns,
+            "kind": self.kind,
+            "snapshots": [s.to_dict() for s in self.snapshots] if self.snapshots else [],
         }
     
     @classmethod
@@ -206,7 +262,9 @@ class SymbolTimeline:
             stability_score=data.get("stability_score", 1.0),
             purpose_summary=data.get("purpose_summary", ""),
             evolution_narrative=data.get("evolution_narrative", ""),
-            common_change_patterns=data.get("common_change_patterns", [])
+            common_change_patterns=data.get("common_change_patterns", []),
+            kind=data.get("kind"),
+            snapshots=[SymbolSnapshot.from_dict(s) for s in data.get("snapshots", [])] if data.get("snapshots") else [],
         )
 
 
