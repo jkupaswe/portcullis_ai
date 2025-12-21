@@ -231,7 +231,8 @@ class RustworkxDependencyGraph:
         qualified_name: str = None,
         module_path: str = None,
         visibility: str = None,
-        documentation: str = None
+        documentation: str = None,
+        signature: str = None
     ) -> bool:
         """Update an existing symbol's attributes."""
         if symbol_id not in self._symbol_to_idx:
@@ -263,6 +264,8 @@ class RustworkxDependencyGraph:
             current_data["visibility"] = visibility
         if documentation is not None:
             current_data["documentation"] = documentation
+        if signature is not None:
+            current_data["signature"] = signature
         
         if HAS_RUSTWORKX:
             self._graph[idx] = current_data

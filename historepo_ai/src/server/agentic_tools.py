@@ -455,10 +455,19 @@ async def handle_agentic_tool(
                     output += "| Symbol | Stability | Changes | Breaking? |\n"
                     output += "|--------|-----------|--------|----------|\n"
                     for symbol in unstable[:10]:
-                        name = symbol.get('symbol', symbol.get('name', 'unknown'))
-                        symbol_id = symbol.get('symbol_id', name)
-                        stability = symbol.get('stability_score', 0)
-                        changes = symbol.get('total_changes', symbol.get('total_modifications', 0))
+                        # Handle both dict and SymbolTimeline objects
+                        if hasattr(symbol, 'symbol_id'):
+                            # It's a SymbolTimeline object
+                            name = getattr(symbol, 'current_name', None) or getattr(symbol, 'symbol_id', 'unknown')
+                            symbol_id = getattr(symbol, 'symbol_id', name)
+                            stability = getattr(symbol, 'stability_score', 0)
+                            changes = getattr(symbol, 'total_modifications', 0)
+                        else:
+                            # It's a dict
+                            name = symbol.get('symbol', symbol.get('name', 'unknown'))
+                            symbol_id = symbol.get('symbol_id', name)
+                            stability = symbol.get('stability_score', 0)
+                            changes = symbol.get('total_changes', symbol.get('total_modifications', 0))
                         has_breaking = "🔴 Yes" if symbol_id in breaking_symbol_ids or name in breaking_symbol_ids else "—"
                         output += f"| `{name}` | {stability:.2f} | {changes} | {has_breaking} |\n"
                     if len(unstable) > 10:
@@ -473,7 +482,13 @@ async def handle_agentic_tool(
                     output += "This may indicate API deletions or signature changes in otherwise stable code.\n\n"
                 elif breaking_count > 0:
                     # Find breaking changes on symbols NOT in the unstable list
-                    unstable_symbol_ids = {s.get('symbol_id', s.get('symbol', '')) for s in (unstable or [])}
+                    # Handle both dict and SymbolTimeline objects
+                    unstable_symbol_ids = set()
+                    for s in (unstable or []):
+                        if hasattr(s, 'symbol_id'):
+                            unstable_symbol_ids.add(getattr(s, 'symbol_id', ''))
+                        else:
+                            unstable_symbol_ids.add(s.get('symbol_id', s.get('symbol', '')))
                     stable_with_breaking = breaking_symbol_ids - unstable_symbol_ids
                     if stable_with_breaking:
                         output += f"### Stable Symbols with Breaking Changes\n\n"

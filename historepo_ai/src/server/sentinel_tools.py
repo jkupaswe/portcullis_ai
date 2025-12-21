@@ -534,7 +534,7 @@ def _format_symbol_risk_profile(profile: Dict[str, Any]) -> str:
     if profile.get('reverts'):
         output += "## Revert History\n\n"
         for rev in profile['reverts'][:3]:
-            output += f"- `{rev['commit'][:8]}`: {rev.get('reason', 'No reason specified')}\n"
+            output += f"- `{rev['revert_commit']}`: {rev.get('reason', 'No reason specified')}\n"
         output += "\n"
     
     # Dependents

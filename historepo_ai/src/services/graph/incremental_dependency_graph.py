@@ -294,7 +294,8 @@ class IncrementalDependencyGraph:
         qualified_name: str = None,
         module_path: str = None,
         visibility: str = None,
-        documentation: str = None
+        documentation: str = None,
+        signature: str = None
     ) -> bool:
         """Update a symbol's attributes."""
         self._modified_symbols.add(symbol_id)
@@ -308,7 +309,8 @@ class IncrementalDependencyGraph:
             qualified_name=qualified_name,
             module_path=module_path,
             visibility=visibility,
-            documentation=documentation
+            documentation=documentation,
+            signature=signature
         )
     
     def add_dependency(
