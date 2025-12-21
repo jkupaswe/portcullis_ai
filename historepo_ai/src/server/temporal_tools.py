@@ -14,6 +14,24 @@ from mcp.types import Tool, TextContent
 
 from services.temporal import TemporalSCIPService, TemporalAnalysisResult
 
+try:
+    from models.cross_file_search import (
+        CrossFileSearchInstruction,
+        EnhancedImpactAnalysis,
+    )
+    from services.temporal.cross_file_pattern_generator import (
+        CrossFilePatternGenerator,
+        get_pattern_generator,
+    )
+    from services.temporal.scip_confidence import (
+        assess_scip_confidence,
+        calculate_preliminary_risk,
+        build_reassessment_guidance,
+    )
+    HAS_CROSS_FILE_SEARCH = True
+except ImportError:
+    HAS_CROSS_FILE_SEARCH = False
+
 # Add import for new risk engine
 try:
     from services.breaking_change.risk_engine import BreakingChangeRiskEngine
@@ -190,34 +208,43 @@ These are potential hotspots that may need refactoring or are sources of bugs.
         # ============== Impact Analysis Tools ==============
         Tool(
             name="predict_change_impact",
-            description="""Predict the impact of changing a file or symbol.
+            description="""Analyze the impact of changing a symbol with cross-file reference discovery.
 
-Analyzes:
-- Direct dependents (what calls/uses this)
-- Transitive dependents (full impact chain)
-- Historical co-change patterns
-- Risk level assessment
+Returns SCIP-based dependency analysis with preliminary risk assessment,
+PLUS instructions for cross-file regex search to discover additional
+dependencies that static analysis may have missed.
 
-Use before making changes to understand potential ripple effects.
-            """,
+**IMPORTANT:** SCIP static analysis has known limitations with Python's 
+dynamic typing. The response includes:
+
+1. **SCIP Analysis (Phase 1):** Direct and transitive dependents from index
+2. **Confidence Assessment:** How complete the SCIP analysis likely is
+3. **Cross-File Search Instructions:** Regex patterns for the agent to search
+4. **Risk Reassessment Guide:** How to adjust risk based on search results
+
+**For comprehensive risk assessment:** Follow the cross-file search 
+instructions in the response before making breaking changes.
+
+**For agentic refactoring:** Always complete the cross-file search
+before modifying public APIs to ensure all dependent files are updated.""",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "file_path": {
-                        "type": "string",
-                        "description": "Path to the file being changed"
-                    },
                     "symbol_name": {
                         "type": "string",
-                        "description": "Specific symbol being changed (optional)"
+                        "description": "Name of the symbol to analyze (e.g., 'MyClass', 'process_data')"
                     },
-                    "repo_path": {
+                    "file_path": {
                         "type": "string",
-                        "description": "Repository path",
-                        "default": "."
+                        "description": "Optional: File path to narrow symbol resolution"
+                    },
+                    "include_transitive": {
+                        "type": "boolean",
+                        "description": "Include transitive dependencies (default: true)",
+                        "default": True
                     }
                 },
-                "required": ["file_path"]
+                "required": ["symbol_name"]
             }
         ),
         
@@ -585,171 +612,8 @@ async def handle_temporal_tool(
     
     # ============== predict_change_impact ==============
     elif name == "predict_change_impact":
-        symbol_name = arguments.get("symbol_name")
-        change_type_str = arguments.get("change_type", "modified")
-        
-        # Import risk engine
-        try:
-            from services.breaking_change.risk_engine import BreakingChangeRiskEngine
-            from services.breaking_change.zombie_detector import ZombieDetector
-            from models.temporal_schemas import ChangeType
-            HAS_RISK_ENGINE = True
-        except ImportError:
-            HAS_RISK_ENGINE = False
-        
-        # Map string to ChangeType
-        change_type_map = {
-            "delete": ChangeType.DELETED,
-            "deleted": ChangeType.DELETED,
-            "signature": ChangeType.SIGNATURE_CHANGED,
-            "signature_changed": ChangeType.SIGNATURE_CHANGED,
-            "rename": ChangeType.RENAMED,
-            "renamed": ChangeType.RENAMED,
-            "modify": ChangeType.MODIFIED,
-            "modified": ChangeType.MODIFIED,
-            "move": ChangeType.MOVED,
-            "moved": ChangeType.MOVED,
-            "visibility": ChangeType.VISIBILITY_CHANGED,
-            "visibility_changed": ChangeType.VISIBILITY_CHANGED,
-        }
-        change_type = change_type_map.get(
-            change_type_str.lower(), ChangeType.MODIFIED
-        )
-        
-        # Get the graph
-        graph = temporal_service._nx_dependency_graph
-        if not graph or graph.total_nodes == 0:
-            return [TextContent(
-                type="text",
-                text='{"error": "No dependency graph available. Run analyze_repository_temporal first."}'
-            )]
-        
-        # Use new risk engine if available
-        if HAS_RISK_ENGINE:
-            # Resolve symbol name to ID
-            symbol_id = await _resolve_symbol_name(symbol_name, graph)
-            if not symbol_id:
-                return [TextContent(
-                    type="text",
-                    text=f'{{"error": "Symbol \'{symbol_name}\' not found in dependency graph"}}'
-                )]
-            
-            # DEBUG: Check what edges exist for this symbol
-            import json
-            debug_info = {
-                "symbol_id": symbol_id,
-                "symbol_in_graph": graph.has_symbol(symbol_id),
-            }
-            
-            # Check edge counts by type for this symbol
-            try:
-                edge_counts = graph.count_edges_by_type(symbol_id)
-                debug_info["edge_counts_for_symbol"] = edge_counts
-            except Exception as e:
-                debug_info["edge_counts_error"] = str(e)
-            
-            # Sample some edges to see the format
-            edge_samples = []
-            for src, tgt, data in graph.iter_dependencies():
-                if symbol_name.lower() in src.lower() or symbol_name.lower() in tgt.lower():
-                    edge_samples.append({
-                        "source": src[:100],
-                        "target": tgt[:100],
-                        "type": data.get("dependency_type", "unknown")
-                    })
-                if len(edge_samples) >= 5:
-                    break
-            debug_info["matching_edges"] = edge_samples
-            
-            # Check if symbol exists with slightly different ID
-            similar_symbols = []
-            for sid, data in graph.iter_symbols():
-                if symbol_name.lower() in data.get("display_name", "").lower():
-                    similar_symbols.append({
-                        "id": sid[:100],
-                        "display_name": data.get("display_name"),
-                        "kind": data.get("kind")
-                    })
-                if len(similar_symbols) >= 5:
-                    break
-            debug_info["similar_symbols"] = similar_symbols
-            
-            # Create risk engine with zombie detector
-            zombie_detector = ZombieDetector()
-            
-            # Try to load reverted hashes from sentinel
-            sentinel = getattr(temporal_service, '_sentinel_service', None)
-            
-            engine = BreakingChangeRiskEngine(
-                graph=graph,
-                zombie_detector=zombie_detector,
-                sentinel_service=sentinel
-            )
-            
-            # Assess risk
-            assessment = await engine.assess_change(symbol_id, change_type)
-            
-            # Add graph diagnostics to help debug
-            result = assessment.to_json()
-            result["_debug"]["graph_stats"] = {
-                "total_nodes": graph.total_nodes,
-                "total_edges": graph.total_edges,
-            }
-            
-            # Add info about what dependencies exist for this symbol
-            all_dependents = list(graph.get_dependents(symbol_id))
-            all_dependencies = list(graph.get_dependencies(symbol_id))
-            result["_debug"]["symbol_connections"] = {
-                "dependents": all_dependents[:10],  # Who calls this symbol
-                "dependencies": all_dependencies[:10],  # What this symbol calls
-            }
-            result["_debug"]["edge_diagnosis"] = debug_info
-
-            
-            # Return strict JSON
-            import json
-            return [TextContent(
-                type="text",
-                text=json.dumps(result, indent=2)
-            )]
-        else:
-            # Fallback to legacy implementation
-            symbol_id = await _resolve_symbol_name(symbol_name, graph)
-            if not symbol_id:
-                # Try partial match
-                for sid, data in graph.iter_symbols():
-                    if symbol_name.lower() in data.get("display_name", "").lower():
-                        symbol_id = sid
-                        break
-            
-            if not symbol_id:
-                return [TextContent(
-                    type="text",
-                    text=f"❌ Symbol `{symbol_name}` not found in dependency graph."
-                )]
-            
-            # Use legacy analyze_impact
-            impact = graph.analyze_impact(symbol_id)
-            
-            output = f"# 🔍 Impact Analysis: `{impact.display_name}`\n\n"
-            output += f"**Change Type:** {change_type_str}\n\n"
-            output += "## Impact Summary\n\n"
-            output += f"- **Direct Dependents:** {impact.direct_dependents}\n"
-            output += f"- **Transitive Dependents:** {impact.transitive_dependents}\n"
-            output += f"- **Risk Level:** {impact.risk_level.upper()}\n"
-            output += f"- **Risk Score:** {impact.risk_score:.2f}\n\n"
-            
-            if impact.affected_files:
-                output += "## Affected Files\n\n"
-                for f in impact.affected_files[:10]:
-                    output += f"- `{f}`\n"
-            
-            if impact.recommendations:
-                output += "\n## Recommendations\n\n"
-                for r in impact.recommendations:
-                    output += f"- {r}\n"
-            
-            return [TextContent(type="text", text=output)]
+        result = await _handle_predict_change_impact(arguments, temporal_service)
+        return [TextContent(type="text", text=result)]
     
     # ============== get_breaking_changes_since ==============
     elif name == "get_breaking_changes_since":
@@ -1000,3 +864,371 @@ async def handle_temporal_tool(
         return [TextContent(type="text", text=output)]
     
     return [TextContent(type="text", text=f"Unknown temporal tool: {name}")]
+
+
+async def _handle_predict_change_impact(
+    arguments: Dict[str, Any],
+    temporal_service: TemporalSCIPService
+) -> str:
+    """
+    Handle predict_change_impact with cross-file search instructions.
+    
+    Returns SCIP-based analysis AND instructions for agent to perform
+    regex search for comprehensive cross-file reference discovery.
+    """
+    symbol_name = arguments.get("symbol_name", "")
+    file_path = arguments.get("file_path")
+    include_transitive = arguments.get("include_transitive", True)
+    
+    if not symbol_name:
+        return "Error: symbol_name is required"
+    
+    # Phase 1: Get or build the dependency graph
+    graph = getattr(temporal_service, '_nx_dependency_graph', None)
+    if not graph:
+        context = await temporal_service.get_temporal_context()
+        graph = getattr(temporal_service, '_nx_dependency_graph', None)
+    
+    if not graph or graph.total_nodes == 0:
+        return _format_no_graph_response(symbol_name)
+    
+    # Resolve symbol name to ID
+    resolved_id = await _resolve_symbol_name(symbol_name, graph)
+    if not resolved_id:
+        return _format_symbol_not_found(symbol_name, graph)
+    
+    # Get SCIP-based dependents
+    direct_dependents = graph.get_dependents(resolved_id)
+    transitive_dependents = set()
+    if include_transitive:
+        transitive_dependents = graph.get_transitive_dependents(resolved_id)
+    
+    # Get affected files
+    affected_files = _extract_affected_files(direct_dependents, transitive_dependents, graph)
+    
+    # Get symbol data
+    symbol_data = graph.get_symbol(resolved_id)
+    display_name = graph.get_display_name(resolved_id)
+    
+    # Calculate preliminary risk
+    symbol_kind = symbol_data.get("kind", "unknown") if symbol_data else "unknown"
+    visibility = symbol_data.get("visibility", "public") if symbol_data else "public"
+    
+    if HAS_CROSS_FILE_SEARCH:
+        risk_level, risk_score = calculate_preliminary_risk(
+            direct_count=len(direct_dependents),
+            transitive_count=len(transitive_dependents),
+            symbol_kind=symbol_kind,
+            visibility=visibility,
+        )
+        
+        # Assess SCIP confidence
+        scip_confidence, limitations = assess_scip_confidence(
+            symbol_data=symbol_data,
+            direct_dependents=len(direct_dependents),
+            file_path=file_path,
+            graph=graph,
+        )
+        
+        # Generate cross-file search instructions
+        pattern_generator = get_pattern_generator()
+        search_instruction = pattern_generator.generate_instruction_from_graph(
+            symbol_id=resolved_id,
+            graph=graph,
+            known_dependents=len(direct_dependents),
+            known_files=affected_files,
+        )
+        
+        # Build reassessment guidance
+        reassessment = build_reassessment_guidance(risk_level, scip_confidence)
+        
+        # Build enhanced analysis
+        analysis = EnhancedImpactAnalysis(
+            symbol_id=resolved_id,
+            symbol_name=display_name,
+            symbol_kind=symbol_kind,
+            file_path=symbol_data.get("file_path", file_path or "unknown") if symbol_data else (file_path or "unknown"),
+            direct_dependents=len(direct_dependents),
+            transitive_dependents=len(transitive_dependents),
+            affected_files=affected_files,
+            preliminary_risk_level=risk_level,
+            preliminary_risk_score=risk_score,
+            is_public_api=visibility == "public",
+            has_external_dependents=_has_external_dependents(direct_dependents, graph),
+            scip_confidence=scip_confidence,
+            scip_limitations=limitations,
+            cross_file_search=search_instruction,
+            reassessment_guidance=reassessment,
+        )
+        
+        return _format_enhanced_impact_response(analysis)
+    else:
+        # Fallback without cross-file search
+        return _format_basic_impact_response(
+            symbol_name=display_name,
+            symbol_kind=symbol_kind,
+            direct_dependents=len(direct_dependents),
+            transitive_dependents=len(transitive_dependents),
+            affected_files=affected_files,
+        )
+        
+
+def _format_no_graph_response(symbol_name: str) -> str:
+    """Format response when no graph is available."""
+    return f"""# Impact Analysis: `{symbol_name}`
+
+## ⚠️ No Dependency Graph Available
+
+The dependency graph has not been built. Please run:
+analyze_repository_temporal
+
+
+This will index the codebase and build the dependency graph needed for impact analysis.
+
+**Workaround:** You can still search for references manually using:
+- `from ... import {symbol_name}`
+- `{symbol_name}(`
+- `: {symbol_name}`
+"""
+
+
+def _format_symbol_not_found(symbol_name: str, graph: Any) -> str:
+    """Format response when symbol is not found."""
+    # Try to find similar symbols using iter_symbols() API
+    similar = []
+    count = 0
+    for sym_id, sym_data in graph.iter_symbols():
+        if count >= 100:  # Sample first 100
+            break
+        if symbol_name.lower() in sym_id.lower():
+            display = sym_data.get("display_name", sym_id)
+            similar.append(display)
+            if len(similar) >= 5:
+                break
+        count += 1
+    
+    similar_text = ""
+    if similar:
+        similar_text = "\n\n**Similar symbols found:**\n"
+        for s in similar:
+            similar_text += f"- `{s}`\n"
+    
+    return f"""# Impact Analysis: `{symbol_name}`
+
+## ❌ Symbol Not Found
+
+Could not find `{symbol_name}` in the dependency graph.
+
+**Possible reasons:**
+- The symbol name is misspelled
+- The symbol is not an architectural element (class, function, method, module)
+- The symbol hasn't been indexed yet
+{similar_text}
+
+**Cross-File Search Fallback:**
+
+Search the codebase directly for:
+- `def {symbol_name}(`
+- `class {symbol_name}`
+- `{symbol_name} =`
+"""
+
+def _extract_affected_files(
+    direct: List[str], 
+    transitive: set, 
+    graph: Any
+) -> List[str]:
+    """Extract unique file paths from dependents."""
+    files = set()
+    for sym_id in list(direct) + list(transitive):
+        sym_data = graph.get_symbol(sym_id)
+        if sym_data:
+            file_path = sym_data.get("file_path", "")
+            if file_path:
+                files.add(file_path)
+    return sorted(files)
+
+
+def _has_external_dependents(dependents: List[str], graph: Any) -> bool:
+    """Check if any dependents are in different modules."""
+    if not dependents:
+        return False
+    
+    # Get the first dependent's module for comparison
+    first_module = None
+    for dep in dependents:
+        sym_data = graph.get_symbol(dep)
+        if sym_data:
+            file_path = sym_data.get("file_path", "")
+            if file_path:
+                first_module = file_path.rsplit("/", 1)[0] if "/" in file_path else ""
+                break
+    
+    if not first_module:
+        return False
+    
+    # Check if any dependent is in a different module
+    for dep in dependents[1:]:
+        sym_data = graph.get_symbol(dep)
+        if sym_data:
+            file_path = sym_data.get("file_path", "")
+            module = file_path.rsplit("/", 1)[0] if "/" in file_path else ""
+            if module != first_module:
+                return True
+    
+    return False
+
+
+def _format_risk_badge(risk_level: str) -> str:
+    """Format risk level with visual indicator."""
+    badges = {
+        "critical": "🔴 CRITICAL",
+        "high": "🟠 HIGH",
+        "medium": "🟡 MEDIUM",
+        "low": "🟢 LOW",
+        "none": "⚪ NONE",
+    }
+    return badges.get(risk_level, risk_level.upper())
+
+
+def _format_confidence_badge(confidence: str) -> str:
+    """Format confidence level with visual indicator."""
+    badges = {
+        "high": "✅ HIGH",
+        "medium": "⚠️ MEDIUM",
+        "low": "❌ LOW",
+    }
+    return badges.get(confidence, confidence.upper())
+
+
+def _format_enhanced_impact_response(analysis: EnhancedImpactAnalysis) -> str:
+    """Format the enhanced impact analysis response with cross-file search."""
+    output = f"""# Impact Analysis: `{analysis.symbol_name}`
+
+## Phase 1: SCIP-Based Analysis
+
+| Metric | Value |
+|--------|-------|
+| Symbol Kind | `{analysis.symbol_kind}` |
+| File | `{analysis.file_path}` |
+| Direct Dependents | {analysis.direct_dependents} |
+| Transitive Dependents | {analysis.transitive_dependents} |
+| Affected Files | {len(analysis.affected_files)} |
+| Public API | {"Yes" if analysis.is_public_api else "No"} |
+
+### Preliminary Risk Assessment
+
+| Assessment | Value |
+|------------|-------|
+| **Risk Level** | {_format_risk_badge(analysis.preliminary_risk_level)} |
+| **Risk Score** | {analysis.preliminary_risk_score:.2f} |
+| **SCIP Confidence** | {_format_confidence_badge(analysis.scip_confidence)} |
+
+"""
+    
+    # Add SCIP limitations
+    if analysis.scip_limitations:
+        output += "### ⚠️ Analysis Limitations\n\n"
+        for limitation in analysis.scip_limitations:
+            output += f"- {limitation}\n"
+        output += "\n"
+    
+    # Add affected files
+    if analysis.affected_files:
+        output += "### Known Affected Files\n\n"
+        for f in analysis.affected_files[:15]:
+            output += f"- `{f}`\n"
+        if len(analysis.affected_files) > 15:
+            output += f"- ... and {len(analysis.affected_files) - 15} more\n"
+        output += "\n"
+    
+    # Add cross-file search instructions
+    if analysis.cross_file_search:
+        output += "---\n"
+        output += analysis.cross_file_search.to_agent_prompt()
+    
+    # Add reassessment guidance
+    output += f"""
+---
+
+## Risk Reassessment After Cross-File Search
+
+{analysis.reassessment_guidance}
+
+### For Agentic Refactoring
+
+If proceeding with changes in agentic mode:
+
+1. ✅ Complete the cross-file search above first
+2. ✅ Combine SCIP results + regex search results  
+3. ✅ Update ALL identified dependent files
+4. ✅ Run tests covering all dependent modules
+5. ✅ Consider deprecation warnings before removal
+
+### Quick Reference: Risk Levels
+
+| Dependents Found | Risk Level |
+|-----------------|------------|
+| 0 | 🟢 LOW - Safe to modify |
+| 1-5 | 🟡 MEDIUM - Review dependents |
+| 6-15 | 🟠 HIGH - Careful refactoring |
+| 15+ | 🔴 CRITICAL - Major impact |
+"""
+    
+    return output
+
+
+def _format_basic_impact_response(
+    symbol_name: str,
+    symbol_kind: str,
+    direct_dependents: int,
+    transitive_dependents: int,
+    affected_files: List[str],
+) -> str:
+    """Format basic impact response without cross-file search."""
+    return f"""# Impact Analysis: `{symbol_name}`
+
+## SCIP-Based Analysis
+
+| Metric | Value |
+|--------|-------|
+| Symbol Kind | `{symbol_kind}` |
+| Direct Dependents | {direct_dependents} |
+| Transitive Dependents | {transitive_dependents} |
+| Affected Files | {len(affected_files)} |
+
+### Affected Files
+
+{chr(10).join(f"- `{f}`" for f in affected_files[:10])}
+{"..." if len(affected_files) > 10 else ""}
+
+---
+
+**Note:** Cross-file search enhancement not available. 
+Consider searching manually for additional references.
+"""
+
+
+async def _resolve_symbol_name(
+    symbol_name: str, 
+    graph: Any  # IncrementalDependencyGraph or RustworkxDependencyGraph
+) -> Optional[str]:
+    """Resolve a human-friendly name to SCIP ID."""
+    # Try exact match on display name first
+    for sym_id, sym_data in graph.iter_symbols():
+        display = sym_data.get("display_name", sym_id)
+        if display == symbol_name:
+            return sym_id
+    
+    # Try partial match (case-insensitive)
+    for sym_id, sym_data in graph.iter_symbols():
+        display = sym_data.get("display_name", sym_id)
+        if symbol_name.lower() in display.lower():
+            return sym_id
+    
+    # Try matching the end of qualified names (SCIP ID patterns)
+    for sym_id, sym_data in graph.iter_symbols():
+        if sym_id.endswith(f"/{symbol_name}#") or sym_id.endswith(f"/{symbol_name}()."):
+            return sym_id
+    
+    return None

@@ -982,61 +982,35 @@ class RustworkxDependencyGraph:
     
     def count_edges_by_type(self, symbol_id: str) -> Dict[str, int]:
         """
-        Count incident edges by dependency_type for a symbol.
-
-        Counts BOTH incoming and outgoing edges for diagnostics/interaction weighting.
+        Count incoming edges to a symbol grouped by dependency type.
+        
+        Returns dict like: {"call": 5, "import": 2, "instantiation": 1}
         """
-        expected = [
-            "call",
-            "import",
-            "inheritance",
-            "instantiation",
-            "type_reference",
-            "implementation",
-            "parameter",
-            "return_type",
-            "reference",
-        ]
-
         counts: Dict[str, int] = defaultdict(int)
-
+        
         if not self.has_symbol(symbol_id):
-            return {k: 0 for k in expected}
-
+            return dict(counts)
+        
         node_idx = self._symbol_to_idx.get(symbol_id)
         if node_idx is None:
-            return {k: 0 for k in expected}
-
-        def bump(edge_data: Any) -> None:
-            if not isinstance(edge_data, dict):
-                edge_data = {}
-            dep_type = self._normalize_dependency_type(edge_data.get("dependency_type"))
-            counts[dep_type] += 1
-
-        if HAS_RUSTWORKX and self._graph is not None:
-            # Incoming edges (dependents -> this symbol)
+            return dict(counts)
+        
+        # Get incoming edges
+        if HAS_RUSTWORKX:
             for pred_idx in self._graph.predecessor_indices(node_idx):
                 edge_data = self._graph.get_edge_data(pred_idx, node_idx)
-                if edge_data is not None:
-                    bump(edge_data)
+                if edge_data:
+                    dep_type = edge_data.get("dependency_type", "unknown")
+                    counts[dep_type] += 1
+        elif HAS_NETWORKX:
+            for pred in self._graph.predecessors(symbol_id):
+                edge_data = self._graph.get_edge_data(pred, symbol_id)
+                if edge_data:
+                    dep_type = edge_data.get("dependency_type", "unknown")
+                    counts[dep_type] += 1
+        
+        return dict(counts)
 
-            # Outgoing edges (this symbol -> dependencies)
-            for succ_idx in self._graph.successor_indices(node_idx):
-                edge_data = self._graph.get_edge_data(node_idx, succ_idx)
-                if edge_data is not None:
-                    bump(edge_data)
-
-        elif HAS_NETWORKX and self._graph is not None:
-            # Incoming edges
-            for _, _, data in self._graph.in_edges(symbol_id, data=True):
-                bump(data)
-            # Outgoing edges
-            for _, _, data in self._graph.out_edges(symbol_id, data=True):
-                bump(data)
-
-        # Return stable keys
-        return {k: int(counts.get(k, 0)) for k in expected}
-    
     def to_dict(self) -> Dict[str, Any]:
         """Serialize graph to dictionary."""
         nodes = []
