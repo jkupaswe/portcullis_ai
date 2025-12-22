@@ -320,6 +320,21 @@ except ImportError:
     SemanticDependencyGraph = None
 
 
+# Cross-file search models
+try:
+    from .cross_file_search import (
+        CrossFileSearchInstruction,
+        EnhancedImpactAnalysis,
+        SearchConfidence,
+    )
+    HAS_CROSS_FILE_SEARCH = True
+except ImportError:
+    HAS_CROSS_FILE_SEARCH = False
+    CrossFileSearchInstruction = None
+    EnhancedImpactAnalysis = None
+    SearchConfidence = None
+
+
 __all__ = [
     # Enums
     "ChangeType",
@@ -350,4 +365,10 @@ __all__ = [
     "RefactorValidation",
     "SymbolRiskProfile",
     "HAS_SENTINEL_SCHEMAS",
+    
+    # Cross-file search
+    "CrossFileSearchInstruction",
+    "EnhancedImpactAnalysis",
+    "SearchConfidence",
+    "HAS_CROSS_FILE_SEARCH",
 ]

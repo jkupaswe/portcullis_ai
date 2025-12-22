@@ -55,7 +55,92 @@ except ImportError:
     SymbolNameResolver = None
     ResolvedSymbolInfo = None
     SymbolCategory = None
+    
+from models.temporal_schemas import DependencyType
 
+# SCIP SymbolRole bit flags
+class SCIPSymbolRole:
+    """SCIP symbol role bitmask values."""
+    DEFINITION = 1
+    IMPORT = 2
+    WRITE_ACCESS = 4
+    READ_ACCESS = 8
+    GENERATED = 16
+    TEST = 32
+
+
+def is_definition(symbol_roles: int) -> bool:
+    """Check if occurrence is a definition."""
+    return bool(symbol_roles & SCIPSymbolRole.DEFINITION)
+
+
+def is_reference(symbol_roles: int) -> bool:
+    """Check if occurrence is a reference (not a definition)."""
+    return not is_definition(symbol_roles) and symbol_roles > 0
+
+
+def is_method_or_function_symbol(symbol_id: str) -> bool:
+    """
+    Check if a SCIP symbol ID refers to a method or function.
+    
+    Methods: contain '#' followed by name and end with '().'
+    Functions: end with '().' but no '#' (standalone functions)
+    
+    Excludes:
+    - Parameters: ...method().(param) - ends with ')'
+    - Local variables: ...method().local_var - has content after '().'
+    - Class attributes: ...Class#attr. - no '()'
+    """
+    if not symbol_id:
+        return False
+    
+    # Must end with '().' to be a method/function
+    # This excludes parameters ().(x) and locals ().local_var
+    if not symbol_id.endswith('().'):
+        return False
+    
+    # Method pattern: ClassName#method_name().
+    if '#' in symbol_id:
+        return True
+    
+    # Function pattern: module/function_name().
+    if '/' in symbol_id:
+        return True
+    
+    return False
+
+
+def is_class_symbol(symbol_id: str) -> bool:
+    """Check if a SCIP symbol ID refers to a class (ends with #)."""
+    if not symbol_id:
+        return False
+    # Class pattern: ends with # but not followed by method
+    return symbol_id.rstrip().endswith('#')
+
+def canonicalize_scip_id(symbol_id: str) -> str:
+    """
+    Canonicalize a SCIP symbol ID to prevent node splitting.
+    
+    Fixes common truncation issues:
+    - "...#method(" -> "...#method()."
+    - "...#method()" -> "...#method()."
+    """
+    if not symbol_id or not symbol_id.startswith("scip-"):
+        return symbol_id
+    
+    s = symbol_id.rstrip()
+    
+    # Fix truncated method calls: ends with '(' but missing ').'
+    if s.endswith('(') and '#' in s:
+        s = s + ').'
+    
+    # Fix missing trailing dot on methods: ends with ')' but missing '.'
+    if s.endswith(')') and not s.endswith(').') and '#' in s:
+        # But not if it's a parameter: ...().(param)
+        if not ('().(' in s):
+            s = s + '.'
+    
+    return s
 
 # ==================== Architectural Category Filter ====================
 
@@ -202,151 +287,192 @@ class DependencyTracker:
         commit_hash: str
     ) -> NetworkXDependencyGraph:
         """
-        Build a NetworkX graph from a SCIP index.
+        Build dependency graph from SCIP index.
         
-        ARCHITECTURAL FILTERING:
-        Only adds symbols with category in {module, class, function, method}.
-        Only adds edges where BOTH source and target are architectural symbols.
-        
-        This ensures the graph contains only meaningful architectural dependencies.
+        Two-pass approach:
+        1. First pass: Create nodes for all definition occurrences
+        2. Second pass: Create edges from reference occurrences
         """
-        graph = create_dependency_graph(commit_hash)
+        graph = create_dependency_graph(commit_hash=commit_hash)
         
-        # Get name resolver
-        name_resolver = self._get_name_resolver(index)
+        # Build lookup: file_path -> list of definitions with line numbers
+        # Used to find enclosing symbol for a reference
+        definitions_by_file: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
         
-        ROLE_DEFINITION = 1 << 0  # 1
-        ROLE_IMPORT = 1 << 1      # 2
-        
-        # Track which symbols we've added (for edge filtering)
-        added_symbols: Set[str] = set()
-        
-        # Deferred edges (we add these after all symbols are processed)
-        pending_edges: List[Tuple[str, str, str, str, int]] = []
-        
-        seen_edges: Set[Tuple[str, str, str, int]] = set()
-        
-        # Statistics for debugging
-        stats = {
-            'total_occurrences': 0,
-            'definitions_seen': 0,
-            'symbols_added': 0,
-            'symbols_skipped_category': 0,
-            'symbols_skipped_external': 0,
-            'edges_added': 0,
-            'edges_skipped_missing_node': 0,
-        }
-        
-        # First pass: Add all architectural symbols as nodes
+        # ==================== PASS 1: Create Nodes ====================
         for doc in index.get("documents", []):
             file_path = doc.get("relative_path", "")
-            occurrences = doc.get("occurrences", [])
+            doc_symbols = {s.get("symbol", ""): s for s in doc.get("symbols", [])}
             
-            # Build symbol info lookup
-            symbols_info: Dict[str, Dict[str, Any]] = {}
-            for sym in doc.get("symbols", []):
-                sym_id = sym.get("symbol", "")
-                if sym_id:
-                    symbols_info[sym_id] = sym
-            
-            # Track definitions in this document for edge source detection
-            definitions: Dict[str, Dict[str, Any]] = {}
-            
-            for occ in occurrences:
-                stats['total_occurrences'] += 1
+            for occ in doc.get("occurrences", []):
                 symbol_id = occ.get("symbol", "")
-                if not symbol_id:
+                symbol_roles = occ.get("symbol_roles", 0)
+                
+                # Canonicalize to prevent node splitting
+                symbol_id = canonicalize_scip_id(symbol_id)
+                
+                if not symbol_id or not self._is_local_project_symbol(symbol_id):
                     continue
                 
-                # Check if this is a local project symbol
-                if not self._is_local_project_symbol(symbol_id):
-                    stats['symbols_skipped_external'] += 1
+                # Only create nodes from definitions
+                if not is_definition(symbol_roles):
                     continue
                 
-                roles = occ.get("symbol_roles", 0)
-                is_definition = (roles & ROLE_DEFINITION) != 0
-                
-                range_data = occ.get("range", {})
-                line_number = range_data.get("start", {}).get("line", 0) if isinstance(range_data, dict) else 0
-                
-                # Resolve symbol info
+                # Determine category and filter non-architectural
                 resolved = None
-                if name_resolver:
-                    resolved = name_resolver.resolve(symbol_id)
+                if HAS_SYMBOL_NAME_RESOLVER and self._get_name_resolver(index):
+                    resolver = self._get_name_resolver(index)
+                    resolved = resolver.resolve(symbol_id)
                 
-                # Determine category
                 category = self._determine_category_from_scip(symbol_id, resolved)
-                
-                # ARCHITECTURAL FILTER: Only add symbols in architectural categories
                 if not is_architectural_symbol(category, symbol_id):
-                    stats['symbols_skipped_category'] += 1
                     continue
                 
-                if is_definition:
-                    stats['definitions_seen'] += 1
-                    definitions[symbol_id] = occ
-                    
-                    # Only add if not already in graph
-                    if not graph.has_symbol(symbol_id):
-                        # Get display name
-                        if resolved:
-                            display_name = resolved.display_name
-                            qualified_name = resolved.qualified_name
-                            module_path = resolved.module_path or ""
-                        else:
-                            display_name = self._extract_display_name(symbol_id)
-                            qualified_name = self._build_qualified_name(symbol_id, file_path)
-                            module_path = self._extract_module_path(symbol_id, file_path)
-                        
-                        graph.add_symbol(
-                            symbol_id=symbol_id,
-                            name=display_name,
-                            kind=category,  # Use category as kind for consistency
-                            file_path=file_path,
-                            line_number=line_number,
-                            category=category,
-                            qualified_name=qualified_name,
-                            module_path=module_path,
-                            visibility=self._determine_visibility(symbol_id, display_name),
-                            documentation=symbols_info.get(symbol_id, {}).get("documentation", "")
-                        )
-                        added_symbols.add(symbol_id)
-                        stats['symbols_added'] += 1
+                # Extract metadata
+                sym_info = doc_symbols.get(symbol_id, {})
+                display_name = self._extract_display_name(symbol_id)
+                qualified_name = self._build_qualified_name(symbol_id, file_path)
                 
-                # Collect edges for second pass
-                if not is_definition and symbol_id:
-                    # Find the enclosing source symbol
-                    source_symbol = self._find_enclosing_source_symbol(
-                        occ, definitions, file_path, {}
-                    )
-                    
-                    if source_symbol and source_symbol != symbol_id:
-                        edge_key = (source_symbol, symbol_id, file_path, line_number)
-                        if edge_key not in seen_edges:
-                            seen_edges.add(edge_key)
-                            dep_type = self._determine_dependency_type_enhanced(
-                                            source_symbol, symbol_id, occ, symbols_info
-                                        )
-                            pending_edges.append((source_symbol, symbol_id, dep_type, file_path, line_number))
+                # Get line number from range
+                range_data = occ.get("range", [0, 0, 0])
+                line_number = range_data[0] if isinstance(range_data, list) else 0
+                
+                # Add node
+                graph.add_symbol(
+                    symbol_id=symbol_id,
+                    name=display_name,
+                    kind=category,
+                    file_path=file_path,
+                    line_number=line_number,
+                    category=category,
+                    qualified_name=qualified_name,
+                    visibility=self._determine_visibility(sym_info)
+                )
+                
+                # Track definition for enclosing-symbol lookup
+                definitions_by_file[file_path].append({
+                    "symbol_id": symbol_id,
+                    "line": line_number,
+                    "end_line": range_data[2] if len(range_data) > 2 else line_number + 50,
+                    "category": category
+                })
         
-        # Second pass: Add edges only if BOTH endpoints exist in graph
-        for source_symbol, target_symbol, dep_type, file_path, line_number in pending_edges:
-            if graph.has_symbol(source_symbol) and graph.has_symbol(target_symbol):
+        # Sort definitions by line for binary search
+        for file_path in definitions_by_file:
+            definitions_by_file[file_path].sort(key=lambda d: d["line"])
+        
+        # ==================== PASS 2: Create Edges from References ====================
+        for doc in index.get("documents", []):
+            file_path = doc.get("relative_path", "")
+            doc_symbols = {s.get("symbol", ""): s for s in doc.get("symbols", [])}
+            
+            for occ in doc.get("occurrences", []):
+                symbol_id = occ.get("symbol", "")
+                symbol_roles = occ.get("symbol_roles", 0)
+                
+                # Only process references (not definitions)
+                if is_definition(symbol_roles):
+                    continue
+                
+                # Canonicalize target symbol
+                target_symbol = canonicalize_scip_id(symbol_id)
+                
+                if not target_symbol:
+                    continue
+                
+                # Filter: only track calls to methods/functions (not variable reads)
+                if not is_method_or_function_symbol(target_symbol) and not is_class_symbol(target_symbol):
+                    continue
+                
+                # Get line number of the reference
+                range_data = occ.get("range", [0, 0, 0])
+                ref_line = range_data[0] if isinstance(range_data, list) else 0
+                
+                # Find enclosing source symbol (the caller)
+                source_symbol = self._find_enclosing_definition(
+                    file_path=file_path,
+                    line=ref_line,
+                    definitions=definitions_by_file.get(file_path, [])
+                )
+                
+                if not source_symbol:
+                    # Fallback: attribute to module
+                    source_symbol = self._make_module_symbol_id(file_path)
+                
+                # Don't create self-edges
+                if source_symbol == target_symbol:
+                    continue
+                
+                # Determine dependency type
+                dep_type = self._determine_dependency_type_from_target(target_symbol, symbol_roles)
+                
+                # Add edge: caller -> callee
                 graph.add_dependency(
                     source_symbol=source_symbol,
                     target_symbol=target_symbol,
                     dependency_type=dep_type,
                     source_file=file_path,
-                    source_line=line_number
+                    source_line=ref_line
                 )
-                stats['edges_added'] += 1
-            else:
-                stats['edges_skipped_missing_node'] += 1
-        
-        print(f"[DependencyTracker] Graph built: {stats}", file=sys.stderr)
-        print(f"[DependencyTracker] Final: {graph.total_nodes} nodes, {graph.total_edges} edges", file=sys.stderr)
         
         return graph
+    
+    def _find_enclosing_definition(
+        self,
+        file_path: str,
+        line: int,
+        definitions: List[Dict[str, Any]]
+    ) -> Optional[str]:
+        """
+        Find the enclosing definition (function/method/class) for a line.
+        
+        Uses the definitions list (sorted by line) to find the innermost
+        enclosing scope.
+        """
+        enclosing = None
+        enclosing_line = -1
+        
+        for defn in definitions:
+            if defn["line"] <= line <= defn.get("end_line", defn["line"] + 1000):
+                # Prefer more specific (method over class over module)
+                if enclosing is None:
+                    enclosing = defn["symbol_id"]
+                    enclosing_line = defn["line"]
+                elif defn["line"] > enclosing_line:
+                    # This definition starts later, so it's more nested
+                    enclosing = defn["symbol_id"]
+                    enclosing_line = defn["line"]
+        
+        return enclosing
+    
+    def _make_module_symbol_id(self, file_path: str) -> str:
+        """Create a SCIP-style module symbol ID from file path."""
+        # Convert path/to/file.py -> `path.to.file`/
+        module_path = file_path.replace("/", ".").replace("\\", ".")
+        if module_path.endswith(".py"):
+            module_path = module_path[:-3]
+        return f"scip-python python . 1.0.0 `{module_path}`/"
+    
+    def _determine_dependency_type_from_target(
+        self,
+        target_symbol: str,
+        symbol_roles: int
+    ) -> str:
+        """Determine dependency type based on target symbol structure."""
+        # Import
+        if symbol_roles & SCIPSymbolRole.IMPORT:
+            return DependencyType.IMPORT.value
+        
+        # Class instantiation (target is a class)
+        if is_class_symbol(target_symbol):
+            return DependencyType.INSTANTIATION.value
+        
+        # Method/function call
+        if is_method_or_function_symbol(target_symbol):
+            return DependencyType.CALL.value
+        
+        # Default to reference
+        return "reference"
     
     def _extract_display_name(self, symbol_id: str) -> str:
         """Extract human-friendly display name from SCIP symbol ID."""

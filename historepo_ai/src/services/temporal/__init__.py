@@ -51,6 +51,32 @@ except ImportError:
     cleanup_stale_worktrees = None
     HAS_WORKTREE_GC = False
 
+# Cross-file pattern generator
+try:
+    from .cross_file_pattern_generator import (
+        CrossFilePatternGenerator,
+        get_pattern_generator,
+    )
+    HAS_CROSS_FILE_PATTERNS = True
+except ImportError:
+    HAS_CROSS_FILE_PATTERNS = False
+    CrossFilePatternGenerator = None
+    get_pattern_generator = None
+
+# SCIP confidence assessment
+try:
+    from .scip_confidence import (
+        assess_scip_confidence,
+        calculate_preliminary_risk,
+        build_reassessment_guidance,
+    )
+    HAS_SCIP_CONFIDENCE = True
+except ImportError:
+    HAS_SCIP_CONFIDENCE = False
+    assess_scip_confidence = None
+    calculate_preliminary_risk = None
+    build_reassessment_guidance = None
+
 
 def create_temporal_service(
     repo_path: str,
@@ -112,4 +138,15 @@ __all__ = [
     "CleanupStats",
     "cleanup_stale_worktrees",
     "HAS_WORKTREE_GC",
+    
+    # Cross-file patterns
+    "CrossFilePatternGenerator",
+    "get_pattern_generator",
+    "HAS_CROSS_FILE_PATTERNS",
+    
+    # SCIP confidence
+    "assess_scip_confidence",
+    "calculate_preliminary_risk", 
+    "build_reassessment_guidance",
+    "HAS_SCIP_CONFIDENCE",
 ]
