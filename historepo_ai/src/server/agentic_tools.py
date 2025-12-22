@@ -11,6 +11,7 @@ import os
 import sys
 import traceback
 from typing import Dict, List, Any, Optional
+from services import graph
 from mcp.types import Tool, TextContent
 
 from .agentic_router import get_agentic_router, JobState
@@ -252,6 +253,56 @@ Injects relevant historical context into the conversation.
                     }
                 },
                 "required": ["file_paths"]
+            }
+        ),
+        # ============== Cross-File Search Result Tool ==============
+        Tool(
+            name="historepo_report_cross_file_findings",
+            description="""Report cross-file search findings to adjust risk assessment.
+
+After performing the cross-file search instructed by quick_safety_check,
+use this tool to report your findings and get an adjusted risk assessment.
+
+This completes the safety check workflow:
+1. Run historepo_quick_safety_check (gets preliminary risk + search instructions)
+2. Perform the cross-file search as instructed
+3. Run this tool to report findings and get final risk
+
+Returns: Adjusted risk level and safe-to-proceed determination.
+            """,
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "symbol_name": {
+                        "type": "string",
+                        "description": "The symbol that was searched for"
+                    },
+                    "preliminary_risk": {
+                        "type": "string",
+                        "enum": ["none", "low", "medium", "high", "critical"],
+                        "description": "The preliminary risk from quick_safety_check"
+                    },
+                    "files_found": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "List of files containing references"
+                    },
+                    "reference_count": {
+                        "type": "integer",
+                        "description": "Total number of references found"
+                    },
+                    "critical_path_files": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Files in critical paths (api/, handlers/, core/, etc.)"
+                    },
+                    "test_files": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Test files containing references"
+                    }
+                },
+                "required": ["symbol_name", "preliminary_risk", "files_found", "reference_count"]
             }
         )
     ]
@@ -871,165 +922,239 @@ async def handle_agentic_tool(
         
         return [TextContent(type="text", text=output)]
     
+    # ============== NEW: Handle cross-file search results ==============
+    elif name == "historepo_report_cross_file_findings":
+        result = await _handle_cross_file_findings(arguments, services)
+        return [TextContent(type="text", text=result)]
+    
     return [TextContent(type="text", text=f"Unknown agentic tool: {name}")]
 
-
-async def _handle_architecture_audit(
+async def _handle_cross_file_findings(
     arguments: Dict[str, Any],
     services: Dict[str, Any]
 ) -> str:
-    """Handle comprehensive architecture audit."""
+    """Handle cross-file search results and provide adjusted risk assessment."""
     
-    output = "# 🏗️ Architecture Audit\n\n"
+    symbol_name = arguments["symbol_name"]
+    preliminary_risk = arguments["preliminary_risk"]
+    files_found = arguments.get("files_found", [])
+    reference_count = arguments.get("reference_count", 0)
+    critical_path_files = arguments.get("critical_path_files", [])
+    test_files = arguments.get("test_files", [])
     
-    repo_path = arguments.get("repo_path", ".")
-    since_commit = arguments.get("since_commit", "HEAD~50")
+    # Calculate adjusted risk
+    adjusted_risk, adjustment_reason = _calculate_adjusted_risk(
+        preliminary_risk=preliminary_risk,
+        files_found=len(files_found),
+        reference_count=reference_count,
+        critical_path_count=len(critical_path_files),
+        has_tests=len(test_files) > 0,
+    )
     
-    output += f"**Analyzing since commit:** `{since_commit}`\n\n---\n\n"
+    # Determine if safe to proceed
+    is_safe = adjusted_risk in ("none", "low")
+    proceed_with_caution = adjusted_risk == "medium"
     
-    temporal_service = services.get("temporal")
+    # Build output
+    output = f"# 📊 Cross-File Search Results: `{symbol_name}`\n\n"
     
-    if not temporal_service:
-        output += "⚠️ Temporal service not available. Run `analyze_repository_temporal` first.\n"
-        return output
+    # Summary table
+    output += "## Summary\n\n"
+    output += "| Metric | Value |\n"
+    output += "|--------|-------|\n"
+    output += f"| Files with references | {len(files_found)} |\n"
+    output += f"| Total references | {reference_count} |\n"
+    output += f"| Critical path hits | {len(critical_path_files)} |\n"
+    output += f"| Test files | {len(test_files)} |\n"
+    output += f"| Preliminary risk | {preliminary_risk.upper()} |\n"
+    output += f"| **Adjusted risk** | **{adjusted_risk.upper()}** |\n\n"
     
-    # Get dependency graph with fallback
-    nx_graph = getattr(temporal_service, '_nx_dependency_graph', None)
-    if not nx_graph:
-        context = await temporal_service.get_temporal_context()
-        if not context.get('error'):
-            nx_graph = getattr(temporal_service, '_nx_dependency_graph', None)
+    # Risk change visualization
+    risk_order = ["none", "low", "medium", "high", "critical"]
+    prelim_idx = risk_order.index(preliminary_risk) if preliminary_risk in risk_order else 0
+    adj_idx = risk_order.index(adjusted_risk) if adjusted_risk in risk_order else 0
     
-    if nx_graph:
-        output += "## 📊 Dependency Graph\n\n"
-        
-        # Use standard coupling metrics (graph is already clean)
-        metrics = nx_graph.get_coupling_metrics()
-        output += f"- **Total symbols:** {metrics.total_symbols}\n"
-        output += f"- **Total dependencies:** {metrics.total_dependencies}\n"
-        output += f"- **Average in-degree:** {metrics.average_in_degree:.2f}\n"
-        output += f"- **Average out-degree:** {metrics.average_out_degree:.2f}\n\n"
-        
-        # Most depended-on (already contains meaningful symbols only)
-        if metrics.most_depended_on:
-            output += "### Most Depended-On Symbols\n\n"
-            output += "| Symbol | Category | Dependents | File |\n"
-            output += "|--------|----------|------------|------|\n"
-            for item in metrics.most_depended_on[:10]:
-                name = item.get('display_name', 'unknown')
-                deps = item.get('dependents', 0)
-                file_path = item.get('file_path', '')
-                category = item.get('category', '')
-                short_path = file_path.split('/')[-1] if file_path else ''
-                output += f"| `{name}` | {category} | {deps} | {short_path} |\n"
-            output += "\n"
+    if adj_idx > prelim_idx:
+        output += f"⬆️ **Risk INCREASED** from {preliminary_risk.upper()} to {adjusted_risk.upper()}\n\n"
+    elif adj_idx < prelim_idx:
+        output += f"⬇️ **Risk DECREASED** from {preliminary_risk.upper()} to {adjusted_risk.upper()}\n\n"
     else:
-        output += "⚠️ Dependency graph not available. Run `analyze_repository_temporal` first.\n\n"
+        output += f"➡️ **Risk UNCHANGED** at {adjusted_risk.upper()}\n\n"
     
-    # Symbol Stability
-    output += "## 📈 Symbol Stability\n\n"
-    try:
-        unstable = await temporal_service.get_unstable_symbols(threshold=0.5)
-        if unstable:
-            output += f"Found **{len(unstable)}** unstable symbols:\n\n"
-            for sym in unstable[:10]:
-                name = sym.get('symbol_name', sym.get('name', 'unknown'))
-                score = sym.get('stability_score', 0)
-                output += f"- `{name}` — stability: {score:.2f}\n"
-            if len(unstable) > 10:
-                output += f"\n*...and {len(unstable) - 10} more*\n"
-        else:
-            output += "✅ All tracked symbols are stable (stability ≥ 0.5)\n"
-    except Exception as e:
-        output += f"⚠️ Could not check symbol stability: {e}\n"
-    output += "\n"
+    output += f"**Reason:** {adjustment_reason}\n\n"
     
-    # Breaking Changes
-    output += "## 🚨 Recent Breaking Changes\n\n"
-    try:
-        breaking = await temporal_service.get_breaking_changes_since(since_commit)
-        if breaking:
-            output += f"Found **{len(breaking)}** breaking changes since `{since_commit}`:\n\n"
-            for bc in breaking[:10]:
-                symbol = bc.get('symbol_id', bc.get('symbol', 'unknown'))
-                display_name = symbol.split('/')[-1].split('#')[-1].rstrip('().') if '/' in symbol or '#' in symbol else symbol
-                change_type = bc.get('change_type', 'modified')
-                risk = bc.get('risk_level', bc.get('risk', 'unknown'))
-                output += f"- 🔴 `{display_name}` — {change_type} (risk: {risk})\n"
-            if len(breaking) > 10:
-                output += f"\n*...and {len(breaking) - 10} more*\n"
-        else:
-            output += "✅ No breaking changes detected.\n"
-    except Exception as e:
-        output += f"⚠️ Could not check breaking changes: {e}\n"
-    output += "\n"
+    # Critical path warnings
+    if critical_path_files:
+        output += "## ⚠️ Critical Path Files Affected\n\n"
+        output += "These files are in high-impact locations:\n\n"
+        for f in critical_path_files[:10]:
+            output += f"- `{f}`\n"
+        if len(critical_path_files) > 10:
+            output += f"- *...and {len(critical_path_files) - 10} more*\n"
+        output += "\n"
     
-    # Circular Dependencies
-    output += "## 🔄 Circular Dependencies\n\n"
-    if nx_graph:
-        try:
-            circular = nx_graph.find_circular_dependencies(limit=20)
-            if circular:
-                output += f"Found **{len(circular)}** circular dependency pairs:\n\n"
-                for src, tgt in circular[:10]:
-                    src_name = nx_graph.get_display_name(src)
-                    tgt_name = nx_graph.get_display_name(tgt)
-                    output += f"- `{src_name}` ↔ `{tgt_name}`\n"
-                if len(circular) > 10:
-                    output += f"\n*...and {len(circular) - 10} more*\n"
-            else:
-                output += "✅ No circular dependencies detected.\n"
-        except Exception as e:
-            output += f"⚠️ Could not check circular dependencies: {e}\n"
-    output += "\n"
+    # Test coverage note
+    if test_files:
+        output += "## ✅ Test Coverage Detected\n\n"
+        output += f"Found {len(test_files)} test file(s) with references:\n\n"
+        for f in test_files[:5]:
+            output += f"- `{f}`\n"
+        output += "\n"
+        output += "This is good - ensure tests pass after changes.\n\n"
+    else:
+        output += "## ⚠️ No Test Coverage Found\n\n"
+        output += "No test files reference this symbol. Consider:\n"
+        output += "- Adding tests before making changes\n"
+        output += "- Extra careful review of changes\n\n"
     
-    # Hotspots (already clean - only architectural symbols)
-    output += "## 🔥 Hotspots Analysis\n\n"
-    if nx_graph:
-        try:
-            hotspots = nx_graph.find_hotspots(threshold_std=1.5)
-            if hotspots:
-                output += f"Found **{len(hotspots)}** hotspots (high coupling):\n\n"
-                output += "| Symbol | Category | Dependents | File |\n"
-                output += "|--------|----------|------------|------|\n"
-                for h in hotspots[:15]:
-                    data = nx_graph.get_symbol(h) or {}
-                    name = data.get('display_name', nx_graph.get_display_name(h))
-                    category = data.get('category', '')
-                    deps = len(nx_graph.get_dependents(h))
-                    file_path = data.get('file_path', '')
-                    short_path = file_path.split('/')[-1] if file_path else ''
-                    output += f"| `{name}` | {category} | {deps} | {short_path} |\n"
-                if len(hotspots) > 15:
-                    output += f"\n*...and {len(hotspots) - 15} more*\n"
-            else:
-                output += "✅ No significant hotspots detected.\n"
-        except Exception as e:
-            output += f"⚠️ Could not detect hotspots: {e}\n"
-    output += "\n"
+    # Final verdict
+    output += "---\n\n"
+    output += "## 🎯 Final Verdict\n\n"
+    
+    if adjusted_risk == "critical":
+        output += """
+🔴 **CRITICAL RISK - DO NOT PROCEED**
+
+This symbol has extensive cross-file dependencies including critical path files.
+Changing it will likely cause widespread breakage.
+
+**Required Actions:**
+1. Document all dependent files
+2. Create comprehensive test coverage
+3. Consider deprecation strategy instead of immediate change
+4. Get team review before proceeding
+5. Have rollback plan ready
+"""
+    elif adjusted_risk == "high":
+        output += """
+🟠 **HIGH RISK - Proceed with Extreme Caution**
+
+Significant cross-file dependencies detected.
+
+**Required Actions:**
+1. Update ALL identified dependent files
+2. Run full test suite after changes
+3. Consider incremental rollout
+4. Monitor for breakage after deployment
+
+**Files to update:**
+"""
+        for f in files_found[:15]:
+            output += f"- `{f}`\n"
+        if len(files_found) > 15:
+            output += f"- *...and {len(files_found) - 15} more*\n"
+            
+    elif adjusted_risk == "medium":
+        output += """
+🟡 **MEDIUM RISK - Proceed with Caution**
+
+Some cross-file dependencies exist.
+
+**Recommended Actions:**
+1. Review each dependent file
+2. Update references as needed
+3. Run relevant tests
+4. Verify no breaking changes
+
+**Files to check:**
+"""
+        for f in files_found[:10]:
+            output += f"- `{f}`\n"
+            
+    elif adjusted_risk == "low":
+        output += """
+🟢 **LOW RISK - Safe to Proceed**
+
+Minimal cross-file dependencies.
+
+**Standard Precautions:**
+1. Update any identified dependent files
+2. Run tests
+3. Review changes before commit
+"""
+    else:
+        output += """
+✅ **SAFE - No Cross-File Dependencies**
+
+No additional dependencies found beyond SCIP analysis.
+Proceed with standard code review practices.
+"""
     
     return output
+
+
+def _calculate_adjusted_risk(
+    preliminary_risk: str,
+    files_found: int,
+    reference_count: int,
+    critical_path_count: int,
+    has_tests: bool,
+) -> tuple:
+    """Calculate adjusted risk based on cross-file search findings."""
+    
+    risk_order = ["none", "low", "medium", "high", "critical"]
+    current_idx = risk_order.index(preliminary_risk) if preliminary_risk in risk_order else 1
+    
+    adjustment = 0
+    reasons = []
+    
+    # Adjust based on files found
+    if files_found == 0:
+        # No change or slight decrease
+        if current_idx > 0 and reference_count == 0:
+            adjustment = -1
+            reasons.append("No cross-file references found")
+    elif files_found <= 3:
+        adjustment = 1
+        reasons.append(f"{files_found} files reference this symbol")
+    elif files_found <= 10:
+        adjustment = 2
+        reasons.append(f"{files_found} files reference this symbol - significant coupling")
+    else:
+        adjustment = 3
+        reasons.append(f"{files_found} files reference this symbol - extensive coupling")
+    
+    # Critical path multiplier
+    if critical_path_count > 0:
+        adjustment += 1
+        reasons.append(f"{critical_path_count} critical path file(s) affected")
+    
+    # Test coverage can slightly reduce risk
+    if has_tests and adjustment > 0:
+        adjustment = max(0, adjustment - 1)
+        reasons.append("Test coverage exists - partial risk mitigation")
+    
+    # Calculate final risk
+    new_idx = max(0, min(len(risk_order) - 1, current_idx + adjustment))
+    adjusted_risk = risk_order[new_idx]
+    
+    # Build reason string
+    reason = "; ".join(reasons) if reasons else "No significant findings"
+    
+    return adjusted_risk, reason
 
 async def _handle_quick_safety_check(
     arguments: Dict[str, Any],
     services: Dict[str, Any]
 ) -> str:
-    """Handle the quick safety check tool."""
+    """Handle the quick safety check tool with cross-file search instructions."""
     file_path = arguments["file_path"]
     symbol_name = arguments.get("symbol_name")
     proposed_change = arguments.get("proposed_change", "")
     
     sentinel = services.get("sentinel")
-    if not sentinel:
-        return "⚠️ Sentinel service not available"
+    temporal = services.get("temporal")
     
     output = f"# 🔍 Quick Safety Check: `{file_path}`\n\n"
     if symbol_name:
         output += f"**Symbol:** `{symbol_name}`\n\n"
     
-    # Get symbol risk profile FIRST - this is the most important check
+    # ============== Phase 1: SCIP + Sentinel Analysis ==============
+    output += "## Phase 1: Static Analysis\n\n"
+    
+    # Get symbol risk profile
     profile = None
-    if symbol_name:
+    if symbol_name and sentinel:
         try:
             profile = await sentinel.get_symbol_risk_profile(
                 symbol_name=symbol_name,
@@ -1040,31 +1165,121 @@ async def _handle_quick_safety_check(
     
     # Get Chesterton's fences
     fences = []
-    try:
-        fences = await sentinel.find_chestertons_fences(file_path)
-        if fences:
-            output += f"🚧 **Chesterton's Fences Found:** {len(fences)}\n"
-            for fence in fences[:3]:
-                line = fence.get('line_number', '?')
-                reasons = fence.get('detection_reasons', [])
-                output += f"  - Line {line}: {', '.join(reasons[:2])}\n"
-    except Exception as e:
-        output += f"⚠️ Fence check error: {e}\n"
+    if sentinel:
+        try:
+            fences = await sentinel.find_chestertons_fences(file_path)
+            if fences:
+                output += f"🚧 **Chesterton's Fences Found:** {len(fences)}\n"
+                for fence in fences[:3]:
+                    line = fence.get('line_number', '?')
+                    reasons = fence.get('detection_reasons', [])
+                    output += f"  - Line {line}: {', '.join(reasons[:2])}\n"
+                output += "\n"
+        except Exception as e:
+            output += f"⚠️ Fence check error: {e}\n"
     
     # Validate refactor safety
     validation = None
-    try:
-        validation = await sentinel.validate_refactor_safety(
-            file_path=file_path,
-            refactor_type="modify",
-            affected_symbols=[symbol_name] if symbol_name else [],
-            diff_content=proposed_change
-        )
-    except Exception as e:
-        output += f"⚠️ Validation error: {e}\n"
+    if sentinel:
+        try:
+            validation = await sentinel.validate_refactor_safety(
+                file_path=file_path,
+                refactor_type="modify",
+                affected_symbols=[symbol_name] if symbol_name else [],
+                diff_content=proposed_change
+            )
+        except Exception as e:
+            output += f"⚠️ Validation error: {e}\n"
     
-    # Determine final risk level - PROFILE IS PRIMARY SOURCE
-    # If profile says critical/high, that overrides validation
+    # ============== Phase 2: SCIP Dependency Analysis ==============
+    scip_analysis = None
+    cross_file_context = None
+    
+    if symbol_name and temporal:
+        try:
+            output += "### SCIP Dependency Analysis\n\n"
+            
+            # Get the dependency graph
+            nx_graph = getattr(temporal, '_nx_dependency_graph', None)
+            if not nx_graph:
+                context = await temporal.get_temporal_context()
+                nx_graph = getattr(temporal, '_nx_dependency_graph', None)
+            
+            if nx_graph and nx_graph.total_nodes > 0:
+                # Try to resolve the symbol
+                resolved_id = await _resolve_symbol_for_safety_check(symbol_name, nx_graph)
+                
+                if resolved_id:
+                    # Get dependents
+                    direct_dependents = nx_graph.get_dependents(resolved_id)
+                    transitive_dependents = nx_graph.get_transitive_dependents(resolved_id)
+                    
+                    # Get affected files
+                    affected_files = _extract_affected_files_from_graph(
+                        list(direct_dependents) + list(transitive_dependents),
+                        nx_graph
+                    )
+                    
+                    # Get symbol data
+                    symbol_data = nx_graph.get_symbol(resolved_id)
+                    symbol_kind = symbol_data.get("kind", "unknown") if symbol_data else "unknown"
+                    
+                    output += f"- **Direct dependents:** {len(direct_dependents)}\n"
+                    output += f"- **Transitive dependents:** {len(transitive_dependents)}\n"
+                    output += f"- **Affected files:** {len(affected_files)}\n\n"
+                    
+                    # Assess SCIP confidence
+                    scip_confidence, limitations = _assess_scip_confidence_for_safety(
+                        symbol_data=symbol_data,
+                        direct_dependents=len(direct_dependents),
+                        file_path=file_path,
+                    )
+                    
+                    output += f"**SCIP Confidence:** {_format_confidence_badge(scip_confidence)}\n"
+                    if limitations:
+                        output += "\n**Limitations:**\n"
+                        for lim in limitations[:3]:
+                            output += f"- {lim}\n"
+                    output += "\n"
+                    
+                    # Build cross-file search context
+                    cross_file_context = _build_cross_file_search_context(
+                        symbol_name=symbol_name,
+                        symbol_kind=symbol_kind,
+                        source_file=file_path,
+                        scip_dependents=len(direct_dependents),
+                        scip_affected_files=affected_files,
+                        scip_confidence=scip_confidence,
+                        preliminary_risk=profile.get('risk_level', 'low') if profile else 'low',
+                    )
+                    
+                    scip_analysis = {
+                        "direct_dependents": len(direct_dependents),
+                        "transitive_dependents": len(transitive_dependents),
+                        "affected_files": affected_files,
+                        "confidence": scip_confidence,
+                    }
+                else:
+                    output += f"⚠️ Symbol `{symbol_name}` not found in SCIP index.\n"
+                    output += "Cross-file search is **required** for accurate analysis.\n\n"
+                    
+                    # Build search context even without SCIP data
+                    cross_file_context = _build_cross_file_search_context(
+                        symbol_name=symbol_name,
+                        symbol_kind="unknown",
+                        source_file=file_path,
+                        scip_dependents=0,
+                        scip_affected_files=[],
+                        scip_confidence="low",
+                        preliminary_risk=profile.get('risk_level', 'medium') if profile else 'medium',
+                    )
+            else:
+                output += "⚠️ Dependency graph not available.\n\n"
+        except Exception as e:
+            output += f"⚠️ SCIP analysis error: {e}\n\n"
+            traceback.print_exc(file=sys.stderr)
+    
+    # ============== Determine Preliminary Risk ==============
     final_risk_level = "none"
     is_safe = True
     warnings = []
@@ -1074,11 +1289,9 @@ async def _handle_quick_safety_check(
         profile_risk = profile.get('risk_level', 'none')
         final_risk_level = profile_risk
         
-        # Profile risk of critical or high = NOT SAFE
         if profile_risk in ('critical', 'high'):
             is_safe = False
         
-        # Add warnings from profile
         if profile.get('revert_count', 0) > 0:
             warnings.append(f"🔴 This code has been reverted {profile.get('revert_count')} time(s)!")
             for r in profile.get('reverts', [])[:3]:
@@ -1087,39 +1300,38 @@ async def _handle_quick_safety_check(
         if profile.get('is_flapping'):
             warnings.append(f"⚠️ Code is flapping (oscillation index: {profile.get('oscillation_index', 0):.2f})")
     
-    # Merge with validation results if available
     if validation:
         val_risk = validation.get('risk_level', 'none')
         risk_order = {'none': 0, 'low': 1, 'medium': 2, 'high': 3, 'critical': 4}
         
-        # Use higher of the two risks
         if risk_order.get(val_risk, 0) > risk_order.get(final_risk_level, 0):
             final_risk_level = val_risk
         
         if not validation.get('is_safe', True):
             is_safe = False
         
-        # Add validation warnings and recommendations
         warnings.extend(validation.get('warnings', []))
         recommendations.extend(validation.get('recommendations', []))
     
-    # Format output based on ACTUAL safety
+    # ============== Format Preliminary Risk ==============
+    output += "## Preliminary Risk Assessment\n\n"
+    
     if final_risk_level == 'critical':
-        output += "🔴 **CRITICAL RISK - DO NOT PROCEED**\n\n"
+        output += "🔴 **CRITICAL RISK - DO NOT PROCEED WITHOUT CROSS-FILE SEARCH**\n\n"
         is_safe = False
     elif final_risk_level == 'high':
-        output += "🟠 **HIGH RISK - Proceed with extreme caution**\n\n"
+        output += "🟠 **HIGH RISK - Cross-file search required before proceeding**\n\n"
         is_safe = False
     elif final_risk_level == 'medium':
-        output += "🟡 **MEDIUM RISK - Review before proceeding**\n\n"
+        output += "🟡 **MEDIUM RISK - Cross-file search recommended**\n\n"
     elif is_safe and final_risk_level in ('none', 'low'):
-        output += "✅ **Refactor appears safe**\n\n"
+        output += "🟢 **LOW RISK - But verify with cross-file search**\n\n"
     else:
         output += "🟢 **LOW RISK - Standard review recommended**\n\n"
     
     # Show warnings
     if warnings:
-        output += "## ⚠️ Warnings\n\n"
+        output += "### ⚠️ Warnings\n\n"
         seen = set()
         for warning in warnings:
             if warning not in seen:
@@ -1129,7 +1341,7 @@ async def _handle_quick_safety_check(
     
     # Show recommendations
     if recommendations:
-        output += "## 📋 Recommendations\n\n"
+        output += "### 📋 Recommendations\n\n"
         seen = set()
         for rec in recommendations:
             if rec not in seen:
@@ -1139,32 +1351,404 @@ async def _handle_quick_safety_check(
     
     # Add symbol profile summary
     if profile:
-        output += f"## 📊 Symbol Risk Profile: `{symbol_name}`\n\n"
+        output += f"### 📊 Symbol Risk Profile: `{symbol_name}`\n\n"
         output += f"- **Risk Level:** {profile.get('risk_level', 'unknown').upper()}\n"
         output += f"- **Oscillation Index:** {profile.get('oscillation_index', 0):.2f}\n"
         output += f"- **Is Flapping:** {profile.get('is_flapping', False)}\n"
         output += f"- **Revert Count:** {profile.get('revert_count', 0)}\n"
         if profile.get('revert_count', 0) > 0:
-            output += "\n### Related Reverts\n\n"
+            output += "\n#### Related Reverts\n\n"
             for r in profile.get('reverts', [])[:3]:
                 output += f"- `{r.get('revert_commit', '?')}` ({r.get('timestamp', 'unknown')[:10] if r.get('timestamp') else 'unknown'})\n"
                 output += f"  {r.get('reason', 'Unknown reason')[:100]}\n"
+        output += "\n"
     
+    # ============== Phase 3: Cross-File Search Instructions ==============
+    output += "---\n\n"
+    output += "## Phase 2: Cross-File Reference Search\n\n"
+    
+    if cross_file_context:
+        output += cross_file_context.to_full_agent_prompt()
+    elif symbol_name:
+        # Fallback: Generate basic search instructions
+        output += _generate_fallback_search_instructions(symbol_name, file_path)
+    else:
+        output += """
+**No symbol specified.** To get cross-file analysis:
+1. Specify the `symbol_name` parameter
+2. Or manually search for key functions/classes in the file
+
+```bash
+# Find all references to functions in this file
+grep -rn "from.*{file_path}.*import" . --include="*.py"
+""".format(file_path=file_path.replace('/', '.').replace('.py', ''))
+
+
+    # ============== Final Instructions ==============  
+    output += """
+    🎯 Final Safety Checklist
+Before making changes:
+
+ Completed cross-file search (see instructions above)
+ Verified no critical path dependencies (API, handlers, core)
+ Confirmed test coverage exists for affected code
+ Risk level adjusted based on cross-file findings
+ All dependent files identified for update
+Decision Matrix
+Preliminary Risk	Cross-File Findings	Action
+LOW	0 additional refs	✅ Proceed with standard review
+LOW	1-3 refs	⚠️ Review each dependent
+LOW	4+ refs	🔴 Reconsider - may be load-bearing
+MEDIUM	0 refs	✅ Proceed with caution
+MEDIUM	Any refs	🟠 Careful review required
+HIGH/CRITICAL	Any	🔴 Stop and investigate thoroughly
+"""
     return output
 
 
-def _find_git_root_from_path(start_path: str) -> Optional[str]:
-    """Find git repository root by searching upward from start_path."""
-    if not start_path or not os.path.exists(start_path):
+def _generate_fallback_search_instructions(symbol_name: str, file_path: str) -> str:
+    """Generate basic search instructions when full context unavailable."""
+    import re
+    escaped_name = re.escape(symbol_name)
+    return f"""
+Search for {symbol_name} References
+SCIP analysis was not available. Manual cross-file search is REQUIRED.
+
+Quick Search Commands:
+# Find all imports of this symbol
+grep -rn "import.*{symbol_name}" . --include="*.py" --exclude-dir=".venv" --exclude-dir="__pycache__"
+
+# Find all usages
+grep -rn "{symbol_name}" . --include="*.py" --exclude-dir=".venv" --exclude-dir="__pycache__" --exclude-dir="tests"
+VS Code Search:
+
+Search: {symbol_name}
+Files to include: *.py
+Files to exclude: **/test_*, **/.venv/**, **/__pycache__/**
+Patterns to Look For:
+
+from ... import {symbol_name} — Direct imports
+{symbol_name}( — Function/class instantiation
+.{symbol_name}( — Method calls
+: {symbol_name} — Type hints
+class ...({symbol_name}) — Inheritance
+After searching, report:
+
+1. Number of files with references
+2. Any critical path files (api/, handlers/, core/)
+3. Adjusted risk level based on findings
+"""
+
+def _build_cross_file_search_context(
+symbol_name: str,
+symbol_kind: str,
+source_file: str,
+scip_dependents: int,
+scip_affected_files: List[str],
+scip_confidence: str,
+preliminary_risk: str,
+    ) -> "AgenticSearchContext":
+    """Build the complete cross-file search context for the agent."""
+    # Import here to avoid circular imports
+    from models.cross_file_search import AgenticSearchContext, CrossFileSearchInstruction
+    from services.temporal.cross_file_pattern_generator import get_pattern_generator, SymbolCategory, ResolvedSymbolInfo
+    # Map kind to category
+    category_map = {
+        "class": SymbolCategory.CLASS,
+        "function": SymbolCategory.FUNCTION,
+        "method": SymbolCategory.METHOD,
+        "module": SymbolCategory.MODULE,
+    }
+    category = category_map.get(symbol_kind, SymbolCategory.FUNCTION)
+
+    # Build ResolvedSymbolInfo
+    symbol_info = ResolvedSymbolInfo(
+        scip_id="",
+        display_name=symbol_name,
+        qualified_name=symbol_name,
+        category=category,
+        kind=symbol_kind,
+        file_path=source_file,
+    )
+
+    # Generate search instruction
+    generator = get_pattern_generator()
+    search_instruction = generator.generate_instruction(
+        symbol_info=symbol_info,
+        known_dependents=scip_dependents,
+        known_files=scip_affected_files,
+    )
+
+    return AgenticSearchContext(
+        symbol_name=symbol_name,
+        symbol_kind=symbol_kind,
+        source_file=source_file,
+        scip_dependents=scip_dependents,
+        scip_affected_files=scip_affected_files,
+        scip_confidence=scip_confidence,
+        preliminary_risk=preliminary_risk,
+        search_instruction=search_instruction,
+    )
+
+async def _resolve_symbol_for_safety_check(
+    symbol_name: str,
+    graph
+) -> Optional[str]:
+    """Resolve a human-friendly name to SCIP ID for safety check."""
+    
+    def _get_symbol_id(item) -> Optional[str]:
+        """Extract symbol ID from various data formats."""
+        if isinstance(item, str):
+            return item
+        if isinstance(item, dict):
+            # Try common key names for symbol ID
+            for key in ('symbol_id', 'scip_id', 'id', 'name', 'symbol'):
+                if key in item and isinstance(item[key], str):
+                    return item[key]
+        if hasattr(item, 'symbol_id'):
+            return item.symbol_id
+        if hasattr(item, 'scip_id'):
+            return item.scip_id
         return None
     
-    current = os.path.abspath(start_path)
-    for _ in range(15):
-        git_dir = os.path.join(current, '.git')
-        if os.path.isdir(git_dir):
-            return current
-        parent = os.path.dirname(current)
-        if parent == current:
-            break
-        current = parent
+    def _get_display_name(graph, sym_id: str) -> str:
+        """Safely get display name from graph."""
+        if not isinstance(sym_id, str):
+            return str(sym_id)
+        try:
+            if hasattr(graph, 'get_display_name'):
+                return graph.get_display_name(sym_id) or sym_id
+        except (TypeError, KeyError, AttributeError):
+            pass
+        return sym_id
+    
+    def _match_symbol(symbol_ids, graph, symbol_name: str) -> Optional[str]:
+        """Try to match symbol name against a list of symbol IDs."""
+        # First pass: exact match on display name
+        for item in symbol_ids:
+            sym_id = _get_symbol_id(item)
+            if not sym_id:
+                continue
+            display = _get_display_name(graph, sym_id)
+            if display == symbol_name:
+                return sym_id
+        
+        # Second pass: case-insensitive partial match
+        for item in symbol_ids:
+            sym_id = _get_symbol_id(item)
+            if not sym_id:
+                continue
+            display = _get_display_name(graph, sym_id)
+            if symbol_name.lower() in display.lower():
+                return sym_id
+        
+        # Third pass: suffix match on SCIP ID pattern
+        for item in symbol_ids:
+            sym_id = _get_symbol_id(item)
+            if not sym_id:
+                continue
+            if sym_id.endswith(f"/{symbol_name}#") or sym_id.endswith(f"/{symbol_name}()."):
+                return sym_id
+        
+        return None
+    
+    # Method 1: Try get_all_symbols if available
+    if hasattr(graph, 'get_all_symbols'):
+        try:
+            all_symbols = graph.get_all_symbols()
+            result = _match_symbol(all_symbols, graph, symbol_name)
+            if result:
+                return result
+        except Exception as e:
+            print(f"[AgenticTools] get_all_symbols failed: {e}", file=sys.stderr)
+    
+    # Method 2: Try iter_symbols if available (generator pattern)
+    if hasattr(graph, 'iter_symbols'):
+        try:
+            # Collect symbols first to allow multiple passes
+            symbols = list(graph.iter_symbols())
+            result = _match_symbol(symbols, graph, symbol_name)
+            if result:
+                return result
+        except Exception as e:
+            print(f"[AgenticTools] iter_symbols failed: {e}", file=sys.stderr)
+    
+    # Method 3: Try symbols property if available
+    if hasattr(graph, 'symbols'):
+        try:
+            symbols = graph.symbols
+            if isinstance(symbols, dict):
+                # If dict, keys might be IDs or values might contain IDs
+                result = _match_symbol(symbols.keys(), graph, symbol_name)
+                if result:
+                    return result
+                # Also try values
+                result = _match_symbol(symbols.values(), graph, symbol_name)
+                if result:
+                    return result
+            else:
+                result = _match_symbol(symbols, graph, symbol_name)
+                if result:
+                    return result
+        except Exception as e:
+            print(f"[AgenticTools] symbols property failed: {e}", file=sys.stderr)
+    
+    # Method 4: Try _symbols internal attribute (IncrementalDependencyGraph pattern)
+    if hasattr(graph, '_symbols'):
+        try:
+            symbols = graph._symbols
+            if isinstance(symbols, dict):
+                # Keys are typically the symbol IDs
+                result = _match_symbol(symbols.keys(), graph, symbol_name)
+                if result:
+                    return result
+            else:
+                result = _match_symbol(symbols, graph, symbol_name)
+                if result:
+                    return result
+        except Exception as e:
+            print(f"[AgenticTools] _symbols failed: {e}", file=sys.stderr)
+    
+    # Method 5: Try _graph._symbols if wrapped graph
+    if hasattr(graph, '_graph') and hasattr(graph._graph, '_symbols'):
+        try:
+            symbols = graph._graph._symbols
+            if isinstance(symbols, dict):
+                result = _match_symbol(symbols.keys(), graph, symbol_name)
+                if result:
+                    return result
+        except Exception as e:
+            print(f"[AgenticTools] _graph._symbols failed: {e}", file=sys.stderr)
+    
+    # Method 6: Try find_symbol if available
+    if hasattr(graph, 'find_symbol'):
+        try:
+            return graph.find_symbol(symbol_name)
+        except Exception as e:
+            print(f"[AgenticTools] find_symbol failed: {e}", file=sys.stderr)
+    
+    # Method 7: Try lookup_symbol if available
+    if hasattr(graph, 'lookup_symbol'):
+        try:
+            return graph.lookup_symbol(symbol_name)
+        except Exception as e:
+            print(f"[AgenticTools] lookup_symbol failed: {e}", file=sys.stderr)
+    
+    # Method 8: Try search_symbols if available
+    if hasattr(graph, 'search_symbols'):
+        try:
+            results = graph.search_symbols(symbol_name)
+            if results:
+                return _get_symbol_id(results[0]) if isinstance(results, list) else _get_symbol_id(results)
+        except Exception as e:
+            print(f"[AgenticTools] search_symbols failed: {e}", file=sys.stderr)
+    
+    # Log what attributes are available for debugging
+    print(f"[AgenticTools] Graph type: {type(graph).__name__}", file=sys.stderr)
+    graph_attrs = [a for a in dir(graph) if not a.startswith('__')]
+    print(f"[AgenticTools] Graph attributes: {graph_attrs}", file=sys.stderr)
+    
+    # Try to show sample data structure
+    if hasattr(graph, '_symbols') and graph._symbols:
+        sample = next(iter(graph._symbols.items() if isinstance(graph._symbols, dict) else graph._symbols), None)
+        print(f"[AgenticTools] Sample _symbols item: {type(sample)} = {sample}", file=sys.stderr)
+    
     return None
+
+
+def _extract_affected_files_from_graph(
+    symbol_ids: List[str],
+    graph
+) -> List[str]:
+    """Extract unique file paths from symbol IDs."""
+    files = set()
+    for sym_id in symbol_ids:
+        sym_data = None
+        
+        # Try get_symbol method
+        if hasattr(graph, 'get_symbol'):
+            sym_data = graph.get_symbol(sym_id)
+        elif hasattr(graph, 'get_symbol_info'):
+            sym_data = graph.get_symbol_info(sym_id)
+        
+        if sym_data:
+            if isinstance(sym_data, dict):
+                file_path = sym_data.get("file_path", "")
+            else:
+                file_path = getattr(sym_data, 'file_path', "")
+            if file_path:
+                files.add(file_path)
+        else:
+            # Try extracting from the symbol ID itself
+            if '`' in sym_id:
+                import re
+                match = re.search(r'`([^`]+)`', sym_id)
+                if match:
+                    module_path = match.group(1)
+                    file_path = module_path.replace('.', '/') + '.py'
+                    files.add(file_path)
+    
+    return sorted(files)
+
+def _assess_scip_confidence_for_safety(
+    symbol_data: Optional[Dict[str, Any]],
+    direct_dependents: int,
+    file_path: Optional[str] = None,
+    ) -> tuple:
+    """Assess SCIP confidence for safety check context."""
+    limitations = []
+    confidence = "high"
+    kind = ""
+    visibility = "public"
+    actual_file_path = file_path or ""
+
+    if symbol_data:
+        kind = symbol_data.get("kind", "")
+        visibility = symbol_data.get("visibility", "public")
+        actual_file_path = symbol_data.get("file_path", file_path or "")
+
+    # Public symbols with few dependents are suspicious
+    if kind in ("class", "function") and visibility == "public":
+        if direct_dependents == 0:
+            confidence = "low"
+            limitations.append(
+                "Public symbol with no detected dependents - likely has cross-file users"
+            )
+        elif direct_dependents < 3:
+            confidence = "medium"
+            limitations.append(
+                "Few dependents found for public symbol - may have additional cross-file users"
+            )
+
+    # __init__.py exports
+    if "__init__.py" in actual_file_path:
+        if confidence == "high":
+            confidence = "medium"
+        limitations.append(
+            "Symbol may be re-exported from package __init__.py"
+        )
+
+    # API/handler files
+    api_indicators = ["api", "route", "handler", "view", "endpoint", "controller"]
+    if any(ind in actual_file_path.lower() for ind in api_indicators):
+        if confidence == "high":
+            confidence = "medium"
+        limitations.append(
+            "Symbol in API/handler file may have external callers"
+        )
+
+    # Python limitation
+    limitations.append(
+        "Python's dynamic typing limits static cross-file analysis"
+    )
+
+    return confidence, limitations
+
+def _format_confidence_badge(confidence: str) -> str:
+    """Format confidence level with visual indicator."""
+    badges = {
+    "high": "✅ HIGH",
+    "medium": "⚠️ MEDIUM",
+    "low": "❌ LOW",
+    }
+    return badges.get(confidence, confidence.upper())
