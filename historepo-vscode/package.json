@@ -1,0 +1,326 @@
+{
+  "name": "historepo-vscode",
+  "displayName": "Historepo",
+  "description": "Temporal Code Intelligence - Understand code history before making changes",
+  "version": "0.1.0-beta.1",
+  "publisher": "historepo",
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jkupaswe/historepo_ai"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "git",
+    "history",
+    "code intelligence",
+    "copilot",
+    "mcp",
+    "temporal",
+    "safety"
+  ],
+  "icon": "resources/icons/historepo.png",
+  "galleryBanner": {
+    "color": "#1e1e1e",
+    "theme": "dark"
+  },
+  "activationEvents": [
+    "workspaceContains:.git",
+    "onCommand:historepo.initialize"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "historepo.initialize",
+        "title": "Initialize Historepo",
+        "category": "Historepo",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "historepo.startAnalysis",
+        "title": "Start Full Analysis (Background)",
+        "category": "Historepo",
+        "icon": "$(play)"
+      },
+      {
+        "command": "historepo.checkJobStatus",
+        "title": "Check Job Status",
+        "category": "Historepo",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "historepo.quickSafetyCheck",
+        "title": "Quick Safety Check",
+        "category": "Historepo",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "historepo.whyDoesThisExist",
+        "title": "Why Does This Code Exist?",
+        "category": "Historepo",
+        "icon": "$(question)"
+      },
+      {
+        "command": "historepo.showSymbolHistory",
+        "title": "Show Symbol History",
+        "category": "Historepo",
+        "icon": "$(history)"
+      },
+      {
+        "command": "historepo.refreshJobs",
+        "title": "Refresh Jobs",
+        "category": "Historepo",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "historepo.showOutput",
+        "title": "Show Output",
+        "category": "Historepo",
+        "icon": "$(output)"
+      },
+      {
+        "command": "historepo.stopBackend",
+        "title": "Stop Backend",
+        "category": "Historepo",
+        "icon": "$(debug-stop)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "historepo",
+          "title": "Historepo",
+          "icon": "resources/icons/historepo.svg"
+        }
+      ]
+    },
+    "views": {
+      "historepo": [
+        {
+          "id": "historepo.welcome",
+          "name": "Welcome",
+          "when": "!historepo:initialized"
+        },
+        {
+          "id": "historepo.jobs",
+          "name": "Analysis Jobs",
+          "when": "historepo:initialized"
+        },
+        {
+          "id": "historepo.history",
+          "name": "Symbol History",
+          "when": "historepo:hasAnalysis"
+        },
+        {
+          "id": "historepo.alerts",
+          "name": "Safety Alerts",
+          "when": "historepo:hasAnalysis"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "historepo.welcome",
+        "contents": "Welcome to Historepo!\n\nAnalyze your repository's code history to make safer changes.\n\n[Initialize Historepo](command:historepo.initialize)\n\nLearn more about [Historepo](https://github.com/jkupaswe/historepo_ai)."
+      },
+      {
+        "view": "historepo.jobs",
+        "contents": "No analysis jobs running.\n\n[Start Full Analysis](command:historepo.startFullAnalysis)",
+        "when": "historepo:initialized && !historepo:hasActiveJobs"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "historepo.quickSafetyCheck",
+          "group": "historepo@1",
+          "when": "editorTextFocus && historepo:initialized"
+        },
+        {
+          "command": "historepo.whyDoesThisExist",
+          "group": "historepo@2",
+          "when": "editorTextFocus && historepo:initialized"
+        },
+        {
+          "command": "historepo.showSymbolHistory",
+          "group": "historepo@3",
+          "when": "editorTextFocus && historepo:hasAnalysis"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "historepo.startAnalysis",
+          "when": "view == historepo.jobs && historepo:initialized",
+          "group": "navigation@1"
+        },
+        {
+          "command": "historepo.refreshJobs",
+          "when": "view == historepo.jobs",
+          "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "historepo.startAnalysis",
+          "when": "historepo:initialized"
+        },
+        {
+          "command": "historepo.checkJobStatus",
+          "when": "historepo:initialized"
+        },
+        {
+          "command": "historepo.quickSafetyCheck",
+          "when": "historepo:initialized"
+        },
+        {
+          "command": "historepo.whyDoesThisExist",
+          "when": "historepo:initialized"
+        },
+        {
+          "command": "historepo.showSymbolHistory",
+          "when": "historepo:hasAnalysis"
+        }
+      ]
+    },
+    "walkthroughs": [
+      {
+        "id": "historepo.getStarted",
+        "title": "Get Started with Historepo",
+        "description": "Understand your code's history before making changes",
+        "steps": [
+          {
+            "id": "welcome",
+            "title": "Welcome to Historepo",
+            "description": "Historepo provides temporal code intelligence - helping you understand why code exists and what might break if you change it.\n\nIt integrates with GitHub Copilot to provide historical context during AI-assisted development.",
+            "media": {
+              "markdown": "resources/walkthrough/step1-welcome.md"
+            }
+          },
+          {
+            "id": "initialize",
+            "title": "Initialize the Engine",
+            "description": "Start the Historepo backend to enable temporal analysis.\n\n[Initialize Historepo](command:historepo.initialize)",
+            "media": {
+              "image": "resources/walkthrough/initialize.png",
+              "altText": "Initialize Historepo"
+            },
+            "completionEvents": [
+              "onCommand:historepo.initialize"
+            ]
+          },
+          {
+            "id": "analyze",
+            "title": "Run Your First Analysis",
+            "description": "Start a background analysis to index your repository's history. This runs asynchronously so you can continue working.\n\n[Start Analysis](command:historepo.startAnalysis)",
+            "media": {
+              "image": "resources/walkthrough/analyze.png",
+              "altText": "Start analysis"
+            },
+            "completionEvents": [
+              "onCommand:historepo.startAnalysis"
+            ]
+          },
+          {
+            "id": "safety",
+            "title": "Check Before You Change",
+            "description": "Right-click on any code and select **Quick Safety Check** to assess if changes might be risky.\n\nHistorepo will tell you:\n- If code has been reverted before\n- How many dependents would be affected\n- Whether the code was added after a bug fix",
+            "media": {
+              "markdown": "resources/walkthrough/step4-safety.md"
+            }
+          },
+          {
+            "id": "copilot",
+            "title": "Use with Copilot",
+            "description": "Historepo tools are available in Copilot Chat. Try asking:\n\n- \"@historepo why does this function exist?\"\n- \"@historepo is it safe to remove this code?\"\n- \"@historepo what would break if I change this class?\"",
+            "media": {
+              "markdown": "resources/walkthrough/step5-copilot.md"
+            }
+          }
+        ]
+      }
+    ],
+    "configuration": {
+      "title": "Historepo",
+      "properties": {
+        "historepo.maxCommitsToAnalyze": {
+          "type": "integer",
+          "default": 100,
+          "minimum": 10,
+          "maximum": 1000,
+          "description": "Maximum number of commits to analyze during full repository analysis"
+        },
+        "historepo.autoStartAnalysis": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically start analysis when opening a git repository"
+        },
+        "historepo.jobPollingInterval": {
+          "type": "integer",
+          "default": 3000,
+          "minimum": 1000,
+          "maximum": 10000,
+          "description": "Interval (ms) for polling background job status"
+        },
+        "historepo.pythonPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to Python interpreter (leave empty to use bundled Python)"
+        },
+        "historepo.debugLogging": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable verbose debug logging to the output channel"
+        },
+        "historepo.mcpTimeout": {
+          "type": "integer",
+          "default": 30000,
+          "minimum": 5000,
+          "maximum": 120000,
+          "description": "Timeout (ms) for MCP tool invocations"
+        },
+        "historepo.maxParallelWorktrees": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 8,
+          "description": "Maximum parallel git worktrees for concurrent indexing"
+        }
+      }
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "historepo-ai",
+        "displayName": "Historepo Temporal Intelligence"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile && npm run bundle-python",
+    "compile": "webpack --mode production",
+    "watch": "webpack --mode development --watch",
+    "bundle-python": "node scripts/bundle-python.js",
+    "package": "vsce package --no-dependencies",
+    "lint": "eslint src --ext ts",
+    "test": "node ./out/test/runTest.js"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "@types/vscode": "^1.85.0",
+    "@typescript-eslint/eslint-plugin": "^6.13.0",
+    "@typescript-eslint/parser": "^6.13.0",
+    "@vscode/vsce": "^2.22.0",
+    "eslint": "^8.55.0",
+    "ts-loader": "^9.5.1",
+    "typescript": "^5.3.0",
+    "webpack": "^5.89.0",
+    "webpack-cli": "^5.1.4"
+  },
+  "dependencies": {}
+}
