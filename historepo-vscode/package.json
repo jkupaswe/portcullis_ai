@@ -10,7 +10,7 @@
     "url": "https://github.com/jkupaswe/historepo_ai"
   },
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.90.0"
   },
   "categories": [
     "Programming Languages",
@@ -31,11 +31,33 @@
     "theme": "dark"
   },
   "activationEvents": [
-    "workspaceContains:.git",
-    "onCommand:historepo.initialize"
+    "onStartupFinished",
+    "workspaceContains:.git/config",
+    "workspaceContains:**/.git/config",
+    "onCommand:historepo.initialize",
+    "onChatParticipant:historepo.participant"
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "chatParticipants": [
+      {
+        "id": "historepo.participant",
+        "fullName": "Historepo",
+        "name": "historepo",
+        "description": "Temporal code intelligence - check safety before making changes",
+        "isSticky": false,
+        "commands": [
+          {
+            "name": "status",
+            "description": "Check Historepo backend connection status"
+          },
+          {
+            "name": "analyze",
+            "description": "Start full repository analysis"
+          }
+        ]
+      }
+    ],
     "commands": [
       {
         "command": "historepo.initialize",
@@ -97,7 +119,7 @@
         {
           "id": "historepo",
           "title": "Historepo",
-          "icon": "resources/icons/historepo.svg"
+          "icon": "resources/icons/historepo.png"
         }
       ]
     },
@@ -132,7 +154,7 @@
       },
       {
         "view": "historepo.jobs",
-        "contents": "No analysis jobs running.\n\n[Start Full Analysis](command:historepo.startFullAnalysis)",
+        "contents": "No analysis jobs running.\n\n[Start Full Analysis](command:historepo.startAnalysis)",
         "when": "historepo:initialized && !historepo:hasActiveJobs"
       }
     ],
@@ -258,7 +280,7 @@
         },
         "historepo.autoStartAnalysis": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "description": "Automatically start analysis when opening a git repository"
         },
         "historepo.jobPollingInterval": {
@@ -272,6 +294,11 @@
           "type": "string",
           "default": "",
           "description": "Path to Python interpreter (leave empty to use bundled Python)"
+        },
+        "historepo.groqApiKey": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Groq API key for LLM/Legend services. Get a free key at [console.groq.com/keys](https://console.groq.com/keys)"
         },
         "historepo.debugLogging": {
           "type": "boolean",
@@ -297,7 +324,7 @@
     "mcpServerDefinitionProviders": [
       {
         "id": "historepo-ai",
-        "displayName": "Historepo Temporal Intelligence"
+        "label": "Historepo Temporal Intelligence"
       }
     ]
   },
@@ -317,10 +344,11 @@
     "@typescript-eslint/parser": "^6.13.0",
     "@vscode/vsce": "^2.22.0",
     "eslint": "^8.55.0",
+    "fs-extra": "^11.3.3",
+    "tar": "^7.5.2",
     "ts-loader": "^9.5.1",
     "typescript": "^5.3.0",
     "webpack": "^5.89.0",
     "webpack-cli": "^5.1.4"
-  },
-  "dependencies": {}
+  }
 }

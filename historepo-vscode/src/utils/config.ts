@@ -31,6 +31,9 @@ export interface HistorepoConfig {
     maxParallelWorktrees: number;
 
     serverTimeout: number;
+
+    /** Groq API key for LLM services */
+    groqApiKey?: string;
 }
 
 /**
@@ -38,13 +41,14 @@ export interface HistorepoConfig {
  */
 const DEFAULT_CONFIG: HistorepoConfig = {
     maxCommitsToAnalyze: 100,
-    autoStartAnalysis: false,
+    autoStartAnalysis: true,
     jobPollingInterval: 3000,
     pythonPath: undefined,
     debugLogging: false,
     mcpTimeout: 30000,
     maxParallelWorktrees: 4,
     serverTimeout: 30000,
+    groqApiKey: undefined,
 };
 
 /**
@@ -62,6 +66,7 @@ export function getConfig(): HistorepoConfig {
         mcpTimeout: config.get<number>('mcpTimeout', DEFAULT_CONFIG.mcpTimeout),
         maxParallelWorktrees: config.get<number>('maxParallelWorktrees', DEFAULT_CONFIG.maxParallelWorktrees),
         serverTimeout: config.get<number>('serverTimeout', DEFAULT_CONFIG.serverTimeout),
+        groqApiKey: config.get<string>('groqApiKey') || DEFAULT_CONFIG.groqApiKey,
     };
 }
 

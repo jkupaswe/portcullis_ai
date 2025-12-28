@@ -10,7 +10,7 @@ import time
 import asyncio
 import traceback
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Dict, List, Optional, Any, Tuple, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -81,7 +81,7 @@ class WorktreeIndexer:
     
     # Configuration
     DEFAULT_MAX_WORKERS = 4
-    DEFAULT_TIMEOUT_SECONDS = 300  # 5 minutes per commit
+    DEFAULT_TIMEOUT_SECONDS = 1800  # 30 minutes per commit
     BATCH_SIZE = 10
     
     # Incremental indexing thresholds
@@ -144,7 +144,8 @@ class WorktreeIndexer:
         commits: List[str],
         languages: Optional[List[str]] = None,
         extractor_factory: Optional[callable] = None,
-        existing_indices: Optional[Dict[str, Dict[str, Any]]] = None
+        existing_indices: Optional[Dict[str, Dict[str, Any]]] = None,
+        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
         Index multiple commits in parallel using worktrees.
@@ -158,11 +159,21 @@ class WorktreeIndexer:
             languages: Languages to index (None = auto-detect)
             extractor_factory: Factory function to create extractors
             existing_indices: Pre-loaded indices for commits (for incremental base)
+            progress_callback: Optional callback for progress updates (progress: 0.0-1.0, message: str)
         
         Returns:
             Tuple of (indexed_data, errors)
         """
-        print(f"[WorktreeIndexer] Starting PARALLEL indexing of {len(commits)} commits", file=sys.stderr)
+        def report_progress(progress: float, message: str):
+            """Report indexing progress."""
+            print(f"[WorktreeIndexer] {message}", file=sys.stderr)
+            if progress_callback:
+                try:
+                    progress_callback(progress, message)
+                except Exception as e:
+                    print(f"[WorktreeIndexer] Progress callback error: {e}", file=sys.stderr)
+        
+        report_progress(0.0, f"Starting PARALLEL indexing of {len(commits)} commits")
         print(f"[WorktreeIndexer] Max workers: {self.max_workers}", file=sys.stderr)
         print(f"[WorktreeIndexer] Languages: {languages or 'auto-detect'}", file=sys.stderr)
         print(f"[WorktreeIndexer] Mode: INDEPENDENT (each finds own parent from store)", file=sys.stderr)
@@ -176,7 +187,7 @@ class WorktreeIndexer:
             print(f"[WorktreeIndexer] Pre-loaded {len(existing_indices)} existing indices", file=sys.stderr)
         
         # Create simple tasks - NO dependency tracking needed
-        # Each extractor will find its own parent from the persistent store
+        # Each extractor will find its own parent from the persistent store (looks back 10 commits)
         tasks = [
             WorktreeIndexTask(
                 commit_hash=commit,
@@ -187,10 +198,17 @@ class WorktreeIndexer:
             for i, commit in enumerate(commits)
         ]
         
+        # Track completed count for progress reporting
+        completed_count = 0
+        total_tasks = len(tasks)
+        completed_lock = asyncio.Lock()
+        
         # Process ALL tasks in parallel with semaphore for resource control
         semaphore = asyncio.Semaphore(self.max_workers)
         
         async def index_with_semaphore(task: WorktreeIndexTask) -> WorktreeIndexResult:
+            nonlocal completed_count
+            
             async with semaphore:
                 result = await self._index_single_commit(task, extractor_factory)
                 
@@ -198,10 +216,20 @@ class WorktreeIndexer:
                 if result.success and result.index:
                     self._index_cache[task.commit_hash] = result.index
                 
+                # Update progress
+                async with completed_lock:
+                    completed_count += 1
+                    progress = completed_count / total_tasks
+                    status = "✓" if result.success else "✗"
+                    report_progress(
+                        progress, 
+                        f"[{completed_count}/{total_tasks}] {status} {task.commit_hash[:8]}"
+                    )
+                
                 return result
         
         # Launch ALL tasks concurrently - semaphore limits actual parallelism
-        print(f"[WorktreeIndexer] Launching {len(tasks)} tasks (max {self.max_workers} concurrent)", file=sys.stderr)
+        report_progress(0.0, f"Launching {len(tasks)} tasks (max {self.max_workers} concurrent)")
         
         async_tasks = [
             asyncio.wait_for(
@@ -218,8 +246,7 @@ class WorktreeIndexer:
             self._process_result(task, result, indexed_data, errors)
         
         # Stats
-        print(f"[WorktreeIndexer] Parallel indexing complete:", file=sys.stderr)
-        print(f"[WorktreeIndexer]   - Successful: {len(indexed_data)}/{len(tasks)}", file=sys.stderr)
+        report_progress(1.0, f"Parallel indexing complete: {len(indexed_data)}/{len(tasks)} successful")
         print(f"[WorktreeIndexer]   - Errors: {len(errors)}", file=sys.stderr)
         
         return indexed_data, errors

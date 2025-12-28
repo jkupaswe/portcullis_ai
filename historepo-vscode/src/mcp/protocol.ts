@@ -104,25 +104,42 @@ export interface PredictChangeImpactArgs {
 }
 
 // Response parsing helpers
+function normalizeToolText(text: string): string {
+    // Backend outputs markdown like **State:** and `job_id`
+    return text.replace(/[`*]/g, '');
+}
+
 export function parseJobStatusFromText(text: string): Partial<JobStatus> {
-    // Parse job status from MCP tool response text
-    const stateMatch = text.match(/State:\s*(\w+)/i);
-    const progressMatch = text.match(/Progress:\s*([\d.]+)%?/i);
-    const messageMatch = text.match(/Message:\s*(.+?)(?:\n|$)/i);
-    const errorMatch = text.match(/Error:\s*(.+?)(?:\n|$)/i);
-    const elapsedMatch = text.match(/Elapsed:\s*([\d.]+)/i);
-    
+    const normalized = normalizeToolText(text);
+
+    const stateMatch = normalized.match(/State:\s*(\w+)/i);
+    const progressMatch = normalized.match(/Progress:\s*([\d.]+)%?/i);
+    const messageMatch = normalized.match(/Message:\s*(.+?)(?:\n|$)/i);
+    const errorMatch = normalized.match(/Error:\s*(.+?)(?:\n|$)/i);
+    const elapsedMatch = normalized.match(/Elapsed:\s*([\d.]+)s?/i);
+
     return {
-        state: stateMatch ? stateMatch[1].toLowerCase() as JobState : undefined,
+        state: stateMatch ? (stateMatch[1].toLowerCase() as JobState) : undefined,
         progress: progressMatch ? parseFloat(progressMatch[1]) / 100 : undefined,
         message: messageMatch ? messageMatch[1].trim() : undefined,
         error: errorMatch ? errorMatch[1].trim() : undefined,
-        elapsed_seconds: elapsedMatch ? parseFloat(elapsedMatch[1]) : undefined
+        elapsed_seconds: elapsedMatch ? parseFloat(elapsedMatch[1]) : undefined,
     };
 }
 
 export function extractJobIdFromText(text: string): string | undefined {
-    // Extract job ID from tool response
-    const match = text.match(/job_id[:\s]+["']?([a-zA-Z0-9_-]+)["']?/i);
-    return match ? match[1] : undefined;
+    const normalized = normalizeToolText(text);
+
+    const patterns: RegExp[] = [
+        /job_id[:\s]+["']?([a-zA-Z0-9_-]+)["']?/i,        // job_id: abc
+        /job_id\s*=\s*["']?([a-zA-Z0-9_-]+)["']?/i,       // job_id="abc"
+        /Job ID[:\s]+([a-zA-Z0-9_-]+)/i,                  // Job ID: abc
+    ];
+
+    for (const re of patterns) {
+        const match = normalized.match(re);
+        if (match) return match[1];
+    }
+
+    return undefined;
 }

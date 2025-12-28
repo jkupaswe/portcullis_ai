@@ -9,6 +9,8 @@ import { ContextManager, CONTEXT_KEYS } from './utils/context';
 import { Logger } from './utils/logger';
 import { getConfig } from './utils/config';
 import { JobStatusTreeProvider } from './views/jobStatusProvider';
+import { registerChatParticipant } from './chat/participant';
+
 
 let mcpClient: HistorepoMCPClient | undefined;
 let lifecycleManager: MCPLifecycleManager | undefined;
@@ -38,6 +40,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
         jobManager = new JobManager(mcpClient, logger);
         context.subscriptions.push(jobManager);
+
+        const chatParticipant = registerChatParticipant(
+            context, 
+            mcpClient, 
+            lifecycleManager, 
+            jobManager,
+            logger
+        );
+        context.subscriptions.push(chatParticipant);
 
         // Register TreeView providers
         const jobStatusProvider = new JobStatusTreeProvider(jobManager);

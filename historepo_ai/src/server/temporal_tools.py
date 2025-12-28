@@ -208,40 +208,49 @@ These are potential hotspots that may need refactoring or are sources of bugs.
         # ============== Impact Analysis Tools ==============
         Tool(
             name="predict_change_impact",
-            description="""Analyze the impact of changing a symbol with cross-file reference discovery.
+            description="""Predict the impact of changing a symbol using dependency analysis.
 
-Returns SCIP-based dependency analysis with preliminary risk assessment,
-PLUS instructions for cross-file regex search to discover additional
-dependencies that static analysis may have missed.
+Shows:
+- Direct dependents (who uses this symbol)
+- Transitive dependents (cascading effects)
+- Affected files
+- Risk level based on blast radius
 
-**IMPORTANT:** SCIP static analysis has known limitations with Python's 
-dynamic typing. The response includes:
-
-1. **SCIP Analysis (Phase 1):** Direct and transitive dependents from index
-2. **Confidence Assessment:** How complete the SCIP analysis likely is
-3. **Cross-File Search Instructions:** Regex patterns for the agent to search
-4. **Risk Reassessment Guide:** How to adjust risk based on search results
-
-**For comprehensive risk assessment:** Follow the cross-file search 
-instructions in the response before making breaking changes.
-
-**For agentic refactoring:** Always complete the cross-file search
-before modifying public APIs to ensure all dependent files are updated.""",
+**NEW:** Accepts `additional_references` from IDE search for comprehensive analysis.
+For best results, first use `historepo_search_then_impact` with search_phase_only=True
+to get regex patterns, search with VS Code, then call with additional_references.
+            """,
             inputSchema={
                 "type": "object",
                 "properties": {
                     "symbol_name": {
                         "type": "string",
-                        "description": "Name of the symbol to analyze (e.g., 'MyClass', 'process_data')"
+                        "description": "Name of the symbol to analyze"
                     },
                     "file_path": {
                         "type": "string",
-                        "description": "Optional: File path to narrow symbol resolution"
+                        "description": "File containing the symbol (optional, helps resolution)"
                     },
                     "include_transitive": {
                         "type": "boolean",
-                        "description": "Include transitive dependencies (default: true)",
+                        "description": "Include transitive dependents (default: true)",
                         "default": True
+                    },
+                    "additional_references": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "file": {"type": "string"},
+                                "line": {"type": "integer"},
+                                "context": {"type": "string"}
+                            }
+                        },
+                        "description": "Additional references found via IDE search"
+                    },
+                    "repo_path": {
+                        "type": "string",
+                        "default": "."
                     }
                 },
                 "required": ["symbol_name"]
@@ -866,112 +875,173 @@ async def handle_temporal_tool(
     return [TextContent(type="text", text=f"Unknown temporal tool: {name}")]
 
 
+# Update the _handle_predict_change_impact function to accept additional_references
+
 async def _handle_predict_change_impact(
     arguments: Dict[str, Any],
     temporal_service: TemporalSCIPService
 ) -> str:
     """
-    Handle predict_change_impact with cross-file search instructions.
+    Handle predict_change_impact with optional IDE search results.
     
-    Returns SCIP-based analysis AND instructions for agent to perform
-    regex search for comprehensive cross-file reference discovery.
+    NEW: Supports 'additional_references' parameter for agent-discovered refs.
     """
+    import sys
+    
     symbol_name = arguments.get("symbol_name", "")
     file_path = arguments.get("file_path")
     include_transitive = arguments.get("include_transitive", True)
+    additional_references = arguments.get("additional_references", [])
     
     if not symbol_name:
         return "Error: symbol_name is required"
     
-    # Phase 1: Get or build the dependency graph
+    # Get dependency graph
     graph = getattr(temporal_service, '_nx_dependency_graph', None)
-    if not graph:
-        context = await temporal_service.get_temporal_context()
-        graph = getattr(temporal_service, '_nx_dependency_graph', None)
     
-    if not graph or graph.total_nodes == 0:
+    if not graph:
         return _format_no_graph_response(symbol_name)
     
-    # Resolve symbol name to ID
+    # Resolve symbol name to SCIP ID
     resolved_id = await _resolve_symbol_name(symbol_name, graph)
+    
     if not resolved_id:
-        return _format_symbol_not_found(symbol_name, graph)
-    
-    # Get SCIP-based dependents
+        # Symbol not found in SCIP - check if we have IDE references
+        if additional_references:
+            output = f"# 🎯 Impact Analysis: `{symbol_name}`\n\n"
+            output += "⚠️ Symbol not found in SCIP index. Using IDE search results only.\n\n"
+            output += f"## IDE-Discovered References ({len(additional_references)})\n\n"
+            
+            for ref in additional_references[:20]:
+                file = ref.get("file", "?")
+                line = ref.get("line", "?")
+                context = ref.get("context", "")[:60]
+                output += f"- `{file}:{line}`"
+                if context:
+                    output += f" — {context}"
+                output += "\n"
+            
+            if len(additional_references) > 20:
+                output += f"\n*...and {len(additional_references) - 20} more*\n"
+            
+            # Risk based on IDE results
+            ref_count = len(additional_references)
+            if ref_count <= 2:
+                risk = "low"
+            elif ref_count <= 5:
+                risk = "medium"
+            elif ref_count <= 10:
+                risk = "high"
+            else:
+                risk = "critical"
+            
+            output += f"\n## Risk Level: **{risk.upper()}** (based on {ref_count} IDE references)\n"
+            return output
+        else:
+            return (
+                f"# Symbol Not Found: `{symbol_name}`\n\n"
+                f"Could not resolve symbol in the dependency graph.\n\n"
+                f"**Suggestions:**\n"
+                f"1. Use `historepo_search_then_impact` with `search_phase_only=True`\n"
+                f"2. Search for the symbol using VS Code search tool\n"
+                f"3. Check spelling or provide `file_path` for disambiguation"
+            )
+            
+    # Get dependents from SCIP
     direct_dependents = graph.get_dependents(resolved_id)
+    direct_dependents_set = set(direct_dependents)  # Convert to set once
     transitive_dependents = set()
+    
     if include_transitive:
-        transitive_dependents = graph.get_transitive_dependents(resolved_id)
+        try:
+            transitive_dependents = graph.get_transitive_dependents(resolved_id, max_depth=3)
+            transitive_dependents = transitive_dependents - direct_dependents_set - {resolved_id}
+        except Exception:
+            pass
     
-    # Get affected files
-    affected_files = _extract_affected_files(direct_dependents, transitive_dependents, graph)
+    # Collect affected files from SCIP
+    scip_files = set()
+    for dep_id in direct_dependents_set | transitive_dependents:
+        if "/" in dep_id:
+            file_part = dep_id.split("#")[0] if "#" in dep_id else dep_id
+            scip_files.add(file_part.replace("`", ""))
     
-    # Get symbol data
-    symbol_data = graph.get_symbol(resolved_id)
-    display_name = graph.get_display_name(resolved_id)
+    # Process additional references from IDE
+    ide_files = set()
+    ide_ref_count = 0
+    if additional_references:
+        for ref in additional_references:
+            ref_file = ref.get("file", "")
+            if ref_file:
+                ide_files.add(ref_file)
+                ide_ref_count += 1
     
-    # Calculate preliminary risk
-    symbol_kind = symbol_data.get("kind", "unknown") if symbol_data else "unknown"
-    visibility = symbol_data.get("visibility", "public") if symbol_data else "public"
+    # Combined files
+    all_files = scip_files | ide_files
+    scip_only = scip_files - ide_files
+    ide_only = ide_files - scip_files
     
-    if HAS_CROSS_FILE_SEARCH:
-        risk_level, risk_score = calculate_preliminary_risk(
-            direct_count=len(direct_dependents),
-            transitive_count=len(transitive_dependents),
-            symbol_kind=symbol_kind,
-            visibility=visibility,
-        )
+    # Format output
+    output = f"# 🎯 Impact Analysis: `{symbol_name}`\n\n"
+    output += f"**Resolved ID:** `{resolved_id[:60]}...`\n\n"
+    
+    output += "## SCIP Analysis\n\n"
+    output += f"- **Direct dependents:** {len(direct_dependents)}\n"
+    output += f"- **Transitive dependents:** {len(transitive_dependents)}\n"
+    output += f"- **Files affected:** {len(scip_files)}\n\n"
+    
+    if additional_references:
+        output += "## IDE Search Results\n\n"
+        output += f"- **References found:** {ide_ref_count}\n"
+        output += f"- **Files affected:** {len(ide_files)}\n"
         
-        # Assess SCIP confidence
-        scip_confidence, limitations = assess_scip_confidence(
-            symbol_data=symbol_data,
-            direct_dependents=len(direct_dependents),
-            file_path=file_path,
-            graph=graph,
-        )
-        
-        # Generate cross-file search instructions
-        pattern_generator = get_pattern_generator()
-        search_instruction = pattern_generator.generate_instruction_from_graph(
-            symbol_id=resolved_id,
-            graph=graph,
-            known_dependents=len(direct_dependents),
-            known_files=affected_files,
-        )
-        
-        # Build reassessment guidance
-        reassessment = build_reassessment_guidance(risk_level, scip_confidence)
-        
-        # Build enhanced analysis
-        analysis = EnhancedImpactAnalysis(
-            symbol_id=resolved_id,
-            symbol_name=display_name,
-            symbol_kind=symbol_kind,
-            file_path=symbol_data.get("file_path", file_path or "unknown") if symbol_data else (file_path or "unknown"),
-            direct_dependents=len(direct_dependents),
-            transitive_dependents=len(transitive_dependents),
-            affected_files=affected_files,
-            preliminary_risk_level=risk_level,
-            preliminary_risk_score=risk_score,
-            is_public_api=visibility == "public",
-            has_external_dependents=_has_external_dependents(direct_dependents, graph),
-            scip_confidence=scip_confidence,
-            scip_limitations=limitations,
-            cross_file_search=search_instruction,
-            reassessment_guidance=reassessment,
-        )
-        
-        return _format_enhanced_impact_response(analysis)
+        if ide_only:
+            output += f"\n### Files Found ONLY by IDE Search ({len(ide_only)})\n\n"
+            for f in list(ide_only)[:10]:
+                output += f"- ⚠️ `{f}`\n"
+            if len(ide_only) > 10:
+                output += f"- *...and {len(ide_only) - 10} more*\n"
+        output += "\n"
+    
+    output += "## Combined Blast Radius\n\n"
+    output += f"- **Total affected files:** {len(all_files)}\n"
+    output += f"- **Total references:** {len(direct_dependents) + ide_ref_count}\n\n"
+    
+    # Calculate risk
+    total = len(direct_dependents) + ide_ref_count
+    if total <= 2:
+        risk_level = "low"
+        risk_emoji = "🟢"
+    elif total <= 5:
+        risk_level = "medium"
+        risk_emoji = "🟡"
+    elif total <= 10:
+        risk_level = "high"
+        risk_emoji = "🟠"
     else:
-        # Fallback without cross-file search
-        return _format_basic_impact_response(
-            symbol_name=display_name,
-            symbol_kind=symbol_kind,
-            direct_dependents=len(direct_dependents),
-            transitive_dependents=len(transitive_dependents),
-            affected_files=affected_files,
-        )
-        
+        risk_level = "critical"
+        risk_emoji = "🔴"
+    
+    # Escalate if IDE found things SCIP missed
+    if len(ide_only) > len(scip_files) and len(ide_only) > 2:
+        if risk_level in ("low", "none"):
+            risk_level = "medium"
+            risk_emoji = "🟡"
+        elif risk_level == "medium":
+            risk_level = "high"
+            risk_emoji = "🟠"
+        output += "⚠️ **Risk escalated:** IDE search found significant references missed by static analysis.\n\n"
+    
+    output += f"## Risk Level: {risk_emoji} **{risk_level.upper()}**\n\n"
+    
+    # Cross-file search instructions if no IDE refs provided
+    if not additional_references:
+        output += "---\n\n"
+        output += "💡 **Tip:** For complete analysis, run `historepo_search_then_impact` with:\n"
+        output += "- `search_phase_only=True` to get search patterns\n"
+        output += "- Then provide `additional_references` from IDE search results\n"
+    
+    return output
 
 def _format_no_graph_response(symbol_name: str) -> str:
     """Format response when no graph is available."""
