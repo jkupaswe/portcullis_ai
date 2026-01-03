@@ -230,3 +230,8 @@ venv/
 # OS
 .DS_Store
 Thumbs.db
+
+# Historepo VSCode extension bundled dependencies
+historepo-vscode/bundled/
+historepo-vscode/node_modules/
+historepo-vscode/out/

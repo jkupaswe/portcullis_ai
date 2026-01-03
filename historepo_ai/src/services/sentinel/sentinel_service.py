@@ -304,20 +304,6 @@ class HistoricalSentinelService:
             explanation=explanation
         )
     
-    async def get_symbol_history(
-        self,
-        symbol_name: str,
-        file_path: Optional[str] = None
-    ) -> HistoricalContext:
-        """Get historical context for a symbol."""
-        reverts = self.revert_detector.get_reverts_for_symbol(symbol_name)
-        oscillation = self.oscillation_tracker.calculate_oscillation(symbol_name)
-        
-        return HistoricalContext(
-            symbol_or_file=symbol_name,
-            reverts=reverts,
-            oscillation=oscillation
-        )
         
     async def get_revert_history(
         self,

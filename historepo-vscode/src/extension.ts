@@ -1,16 +1,16 @@
-import * as vscode from 'vscode';
-import { HistorepoMCPClient } from './mcp/client';
-import { MCPLifecycleManager } from './mcp/lifecycle';
-import { JobManager } from './jobs/jobManager';
-import { MCPStatusBar } from './statusBar/mcpStatus';
-import { JobProgressStatusBar } from './statusBar/jobProgress';
-import { registerCommands } from './commands';
-import { ContextManager, CONTEXT_KEYS } from './utils/context';
-import { Logger } from './utils/logger';
-import { getConfig } from './utils/config';
-import { JobStatusTreeProvider } from './views/jobStatusProvider';
-import { registerChatParticipant } from './chat/participant';
-
+import * as vscode from "vscode";
+import { HistorepoMCPClient } from "./mcp/client";
+import { MCPLifecycleManager } from "./mcp/lifecycle";
+import { JobManager } from "./jobs/jobManager";
+import { MCPStatusBar } from "./statusBar/mcpStatus";
+import { JobProgressStatusBar } from "./statusBar/jobProgress";
+import { registerCommands } from "./commands";
+import { ContextManager, CONTEXT_KEYS } from "./utils/context";
+import { Logger } from "./utils/logger";
+import { getConfig } from "./utils/config";
+import { JobStatusTreeProvider } from "./views/jobStatusProvider";
+import { registerChatParticipant } from "./chat/participant";
+import { registerMCPServerProvider } from "./mcp/serverProvider";
 
 let mcpClient: HistorepoMCPClient | undefined;
 let lifecycleManager: MCPLifecycleManager | undefined;
@@ -19,137 +19,152 @@ let mcpStatusBar: MCPStatusBar | undefined;
 let jobProgressStatusBar: JobProgressStatusBar | undefined;
 let logger: Logger | undefined;
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
-    // IMMEDIATE VISIBLE FEEDBACK
-    console.log('🕰️ HISTOREPO: activate() function called!');
-    
-    try {
-        logger = new Logger('Historepo');
-        logger.info('Activating Historepo extension...');
+export async function activate(
+  context: vscode.ExtensionContext
+): Promise<void> {
+  // IMMEDIATE VISIBLE FEEDBACK
+  console.log("🕰️ HISTOREPO: activate() function called!");
 
-        const contextManager = new ContextManager();
-        context.subscriptions.push(contextManager);
+  try {
+    logger = new Logger("Historepo");
+    logger.info("Activating Historepo extension...");
 
-        mcpStatusBar = new MCPStatusBar();
-        jobProgressStatusBar = new JobProgressStatusBar();
-        context.subscriptions.push(mcpStatusBar, jobProgressStatusBar);
+    const contextManager = new ContextManager();
+    context.subscriptions.push(contextManager);
 
-        mcpClient = new HistorepoMCPClient(logger);
-        lifecycleManager = new MCPLifecycleManager(context, mcpClient, logger);
-        context.subscriptions.push(lifecycleManager);
+    mcpStatusBar = new MCPStatusBar();
+    jobProgressStatusBar = new JobProgressStatusBar();
+    context.subscriptions.push(mcpStatusBar, jobProgressStatusBar);
 
-        jobManager = new JobManager(mcpClient, logger);
-        context.subscriptions.push(jobManager);
+    mcpClient = new HistorepoMCPClient(logger);
+    lifecycleManager = new MCPLifecycleManager(context, mcpClient, logger);
+    context.subscriptions.push(lifecycleManager);
 
-        const chatParticipant = registerChatParticipant(
-            context, 
-            mcpClient, 
-            lifecycleManager, 
-            jobManager,
-            logger
+    jobManager = new JobManager(mcpClient, logger);
+    context.subscriptions.push(jobManager);
+
+    const chatParticipant = registerChatParticipant(
+      context,
+      mcpClient,
+      lifecycleManager,
+      jobManager,
+      logger
+    );
+    context.subscriptions.push(chatParticipant);
+
+    // Register MCP Server Provider for Copilot tool discovery
+    registerMCPServerProvider(context);
+
+    // Register TreeView providers
+    const jobStatusProvider = new JobStatusTreeProvider(jobManager);
+    context.subscriptions.push(
+      vscode.window.registerTreeDataProvider(
+        "historepo.jobs",
+        jobStatusProvider
+      )
+    );
+    context.subscriptions.push(jobStatusProvider);
+
+    // Wire up status bar updates
+    mcpClient.onStatusChange((status) => {
+      mcpStatusBar?.update(status);
+      contextManager.setContext(
+        CONTEXT_KEYS.MCP_CONNECTED,
+        status === "connected"
+      );
+      contextManager.setContext(
+        CONTEXT_KEYS.INITIALIZED,
+        status === "connected"
+      );
+    });
+
+    jobManager.onJobUpdate((job) => {
+      jobProgressStatusBar?.update(job);
+      const hasActiveJobs = (jobManager?.getActiveJobs().length ?? 0) > 0;
+      contextManager.setContext(CONTEXT_KEYS.HAS_ACTIVE_JOBS, hasActiveJobs);
+    });
+
+    jobManager.onJobComplete((job) => {
+      if (job.status.state === "completed") {
+        vscode.window.showInformationMessage(
+          `✅ Historepo analysis complete! Analyzed ${
+            job.status.message || "repository"
+          }.`
         );
-        context.subscriptions.push(chatParticipant);
-
-        // Register TreeView providers
-        const jobStatusProvider = new JobStatusTreeProvider(jobManager);
-        context.subscriptions.push(
-            vscode.window.registerTreeDataProvider('historepo.jobs', jobStatusProvider)
+        contextManager.setContext(CONTEXT_KEYS.HAS_ANALYSIS, true);
+      } else if (job.status.state === "failed") {
+        vscode.window.showErrorMessage(
+          `❌ Historepo analysis failed: ${job.status.error || "Unknown error"}`
         );
-        context.subscriptions.push(jobStatusProvider);
+      }
+      const hasActiveJobs = (jobManager?.getActiveJobs().length ?? 0) > 0;
+      contextManager.setContext(CONTEXT_KEYS.HAS_ACTIVE_JOBS, hasActiveJobs);
+    });
 
-        // Wire up status bar updates
-        mcpClient.onStatusChange((status) => {
-            mcpStatusBar?.update(status);
-            contextManager.setContext(CONTEXT_KEYS.MCP_CONNECTED, status === 'connected');
-            contextManager.setContext(CONTEXT_KEYS.INITIALIZED, status === 'connected');
-        });
+    registerCommands(context, {
+      mcpClient,
+      lifecycleManager,
+      jobManager,
+      logger,
+      contextManager,
+    });
 
-        jobManager.onJobUpdate((job) => {
-            jobProgressStatusBar?.update(job);
-            const hasActiveJobs = (jobManager?.getActiveJobs().length ?? 0) > 0;
-            contextManager.setContext(CONTEXT_KEYS.HAS_ACTIVE_JOBS, hasActiveJobs);
-        });
+    // Set initial context - extension is now initialized even without MCP connection
+    contextManager.setContext(CONTEXT_KEYS.INITIALIZED, true);
 
-        jobManager.onJobComplete((job) => {
-            if (job.status.state === 'completed') {
-                vscode.window.showInformationMessage(
-                    `✅ Historepo analysis complete! Analyzed ${job.status.message || 'repository'}.`
-                );
-                contextManager.setContext(CONTEXT_KEYS.HAS_ANALYSIS, true);
-            } else if (job.status.state === 'failed') {
-                vscode.window.showErrorMessage(
-                    `❌ Historepo analysis failed: ${job.status.error || 'Unknown error'}`
-                );
-            }
-            const hasActiveJobs = (jobManager?.getActiveJobs().length ?? 0) > 0;
-            contextManager.setContext(CONTEXT_KEYS.HAS_ACTIVE_JOBS, hasActiveJobs);
-        });
+    const workspaceRoot = getWorkspaceRoot();
+    if (workspaceRoot) {
+      const config = getConfig();
 
-        registerCommands(context, {
-            mcpClient,
-            lifecycleManager,
-            jobManager,
-            logger,
-            contextManager
-        });
+      try {
+        logger.info(`Connecting to MCP server for workspace: ${workspaceRoot}`);
+        await lifecycleManager.start(workspaceRoot);
 
-        // Set initial context - extension is now initialized even without MCP connection
-        contextManager.setContext(CONTEXT_KEYS.INITIALIZED, true);
-
-        const workspaceRoot = getWorkspaceRoot();
-        if (workspaceRoot) {
-            const config = getConfig();
-            
-            try {
-                logger.info(`Connecting to MCP server for workspace: ${workspaceRoot}`);
-                await lifecycleManager.start(workspaceRoot);
-                
-                if (config.autoStartAnalysis && mcpClient.isConnected()) {
-                    logger.info('Auto-starting analysis...');
-                    await jobManager.startFullAnalysis(config.maxCommitsToAnalyze);
-                }
-            } catch (error) {
-                logger.error('Failed to start MCP server on activation', error);
-                // Don't throw - extension should still work, just without MCP
-            }
+        if (config.autoStartAnalysis && mcpClient.isConnected()) {
+          logger.info("Auto-starting analysis...");
+          await jobManager.startFullAnalysis(config.maxCommitsToAnalyze);
         }
-
-        logger.info('Historepo extension activated successfully!');
-        vscode.window.showInformationMessage('🕰️ Historepo extension activated!');
-        
-    } catch (error) {
-        console.error('🕰️ HISTOREPO: Activation failed!', error);
-        vscode.window.showErrorMessage(`Historepo activation failed: ${error}`);
-        throw error;
+      } catch (error) {
+        logger.error("Failed to start MCP server on activation", error);
+        // Don't throw - extension should still work, just without MCP
+      }
     }
+
+    logger.info("Historepo extension activated successfully!");
+    vscode.window.showInformationMessage("🕰️ Historepo extension activated!");
+  } catch (error) {
+    console.error("🕰️ HISTOREPO: Activation failed!", error);
+    vscode.window.showErrorMessage(`Historepo activation failed: ${error}`);
+    throw error;
+  }
 }
 
 export async function deactivate(): Promise<void> {
-    logger?.info('Deactivating Historepo extension...');
-    
-    if (lifecycleManager) {
-        await lifecycleManager.stop();
-    }
-    
-    logger?.info('Historepo extension deactivated');
+  logger?.info("Deactivating Historepo extension...");
+
+  if (lifecycleManager) {
+    await lifecycleManager.stop();
+  }
+
+  logger?.info("Historepo extension deactivated");
 }
 
 function getWorkspaceRoot(): string | undefined {
-    const workspaceFolders = vscode.workspace.workspaceFolders;
-    if (workspaceFolders && workspaceFolders.length > 0) {
-        return workspaceFolders[0].uri.fsPath;
-    }
-    return undefined;
+  const workspaceFolders = vscode.workspace.workspaceFolders;
+  if (workspaceFolders && workspaceFolders.length > 0) {
+    return workspaceFolders[0].uri.fsPath;
+  }
+  return undefined;
 }
 
 export function getMCPClient(): HistorepoMCPClient | undefined {
-    return mcpClient;
+  return mcpClient;
 }
 
 export function getJobManager(): JobManager | undefined {
-    return jobManager;
+  return jobManager;
 }
 
 export function getLogger(): Logger | undefined {
-    return logger;
+  return logger;
 }

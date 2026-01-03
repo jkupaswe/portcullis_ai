@@ -11,3 +11,10 @@ tsconfig.json
 scripts/**
 **/*.ts
 !dist/**
+
+# Don't include bundled Python in package - it's installed at runtime
+bundled/python/**
+bundled/.python-installed
+
+# DO include the historepo_ai server code
+!bundled/historepo_ai/**

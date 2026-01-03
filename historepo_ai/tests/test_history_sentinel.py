@@ -1274,25 +1274,6 @@ class TestHistoricalSentinelService:
         assert hasattr(result, 'risk_level') or isinstance(result, dict)
     
     @pytest.mark.asyncio
-    async def test_get_symbol_history(self, sentinel_service, mock_store):
-        """Test getting symbol history."""
-        mock_store.get_reverts_for_symbol = AsyncMock(return_value=[
-            {
-                "revert_commit": "rev_001",
-                "original_commit": "orig_001",
-                "reason": "Bug fix",
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            }
-        ])
-        
-        history = await sentinel_service.get_symbol_history(
-            symbol_name="module.func",
-            file_path="src/module.py"
-        )
-        
-        assert history is not None
-    
-    @pytest.mark.asyncio
     async def test_check_revert_status(self, sentinel_service):
         """Test checking revert status of a commit."""
         result = await sentinel_service.check_revert_status("commit_abc123")

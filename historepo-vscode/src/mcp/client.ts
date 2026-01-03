@@ -1,6 +1,8 @@
-import { ChildProcess, spawn } from "child_process";
+import { ChildProcess, execSync, spawn } from "child_process";
 import { EventEmitter } from "events";
 import * as readline from "readline";
+import * as path from "path";
+import * as fs from "fs";
 import {
   MCPConnectionStatus,
   MCPToolResult,
@@ -72,13 +74,27 @@ export class HistorepoMCPClient extends EventEmitter {
         this.logger.info(`Starting MCP server: ${pythonPath} ${serverPath}`);
         this.logger.debug(`Workspace root: ${workspaceRoot}`);
 
+        // Build enhanced PATH that includes scip-python install locations
+        const enhancedPath = this.getEnhancedPath();
+
+        // Get extension path from server path (bundled/historepo_ai/run_server.py -> extension root)
+        const extensionPath = path.dirname(
+          path.dirname(path.dirname(serverPath))
+        );
+
         this.process = spawn(pythonPath, [serverPath], {
           cwd: workspaceRoot,
           env: {
             ...process.env,
             HISTOREPO_AUTO_REPO: workspaceRoot,
             PYTHONUNBUFFERED: "1",
-            ...(getConfig().groqApiKey ? { GROQ_API_KEY: getConfig().groqApiKey } : {}),
+            // Pass extension path so Python can find scip-python in node_modules
+            HISTOREPO_EXTENSION_PATH: extensionPath,
+            // Enhanced PATH with scip-python install locations
+            PATH: enhancedPath,
+            ...(getConfig().groqApiKey
+              ? { GROQ_API_KEY: getConfig().groqApiKey }
+              : {}),
           },
           stdio: ["pipe", "pipe", "pipe"],
         });
@@ -98,9 +114,31 @@ export class HistorepoMCPClient extends EventEmitter {
         // Handle stderr for logging
         if (this.process.stderr) {
           this.process.stderr.on("data", (data: Buffer) => {
-            const text = data.toString().trim();
-            if (text) {
-              this.logger.debug(`[MCP Server] ${text}`);
+            const text = data.toString();
+            if (!text) return;
+
+            // stderr may contain multiple lines per chunk
+            const lines = text
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .filter(Boolean);
+            for (const line of lines) {
+              // Promote important SCIP diagnostics so they show up in Output.
+              if (line.includes("[PythonSCIP]")) {
+                this.logger.info(`[MCP Server] ${line}`);
+                continue;
+              }
+              if (
+                line.includes("[SCIP]") &&
+                (line.includes("✗") ||
+                  line.toLowerCase().includes("failed") ||
+                  line.toLowerCase().includes("error") ||
+                  line.toLowerCase().includes("falling back"))
+              ) {
+                this.logger.warn(`[MCP Server] ${line}`);
+                continue;
+              }
+              this.logger.debug(`[MCP Server] ${line}`);
             }
           });
         }
@@ -218,6 +256,55 @@ export class HistorepoMCPClient extends EventEmitter {
 
     this.process = null;
     this.buffer = "";
+  }
+
+  /**
+   * Get PATH with additional locations for scip-python.
+   */
+  private getEnhancedPath(): string {
+    const existingPath = process.env.PATH || "";
+    const homeDir = process.env.HOME || process.env.USERPROFILE || "";
+    const separator = process.platform === "win32" ? ";" : ":";
+
+    const additionalPaths: string[] = [];
+
+    // Include npm global bin (whatever it actually is in this environment).
+    // This is more reliable than guessing ~/.npm-global/bin, especially in Codespaces.
+    try {
+      const npmBin = execSync("npm bin -g", {
+        stdio: "pipe",
+        encoding: "utf-8",
+        timeout: 5000,
+      }).trim();
+      if (npmBin && fs.existsSync(npmBin)) {
+        additionalPaths.push(npmBin);
+      }
+    } catch {
+      // ignore
+    }
+
+    if (homeDir) {
+      // Add paths where scip-python might be installed
+      // Note: npm --prefix installs to lib/node_modules/.bin
+      const potentialPaths = [
+        path.join(homeDir, ".historepo-npm", "lib", "node_modules", ".bin"),
+        path.join(homeDir, ".historepo-npm", "node_modules", ".bin"),
+        path.join(homeDir, ".npm-global", "bin"),
+        path.join(homeDir, ".local", "bin"),
+      ];
+
+      for (const p of potentialPaths) {
+        if (fs.existsSync(p)) {
+          additionalPaths.push(p);
+        }
+      }
+    }
+
+    if (additionalPaths.length === 0) {
+      return existingPath;
+    }
+
+    return [...additionalPaths, existingPath].join(separator);
   }
 
   private setStatus(status: MCPConnectionStatus): void {
@@ -350,7 +437,7 @@ export class HistorepoMCPClient extends EventEmitter {
       10000
     );
 
-    const text = (result.content ?? []).map((c) => c.text).join('\n');
+    const text = (result.content ?? []).map((c) => c.text).join("\n");
     const jobId = extractJobIdFromText(text);
 
     if (!jobId) {
@@ -369,7 +456,7 @@ export class HistorepoMCPClient extends EventEmitter {
       10000
     );
 
-    const text = (result.content ?? []).map((c) => c.text).join('\n');
+    const text = (result.content ?? []).map((c) => c.text).join("\n");
     const parsed = parseJobStatusFromText(text);
 
     return {
@@ -394,7 +481,7 @@ export class HistorepoMCPClient extends EventEmitter {
       30000
     );
 
-    const text = (result.content ?? []).map((c) => c.text).join('\n');
+    const text = (result.content ?? []).map((c) => c.text).join("\n");
     return text;
   }
 
@@ -411,7 +498,7 @@ export class HistorepoMCPClient extends EventEmitter {
       30000
     );
 
-    const text = (result.content ?? []).map((c) => c.text).join('\n');
+    const text = (result.content ?? []).map((c) => c.text).join("\n");
     return text;
   }
 
@@ -424,7 +511,7 @@ export class HistorepoMCPClient extends EventEmitter {
       30000
     );
 
-    const text = (result.content ?? []).map((c) => c.text).join('\n');
+    const text = (result.content ?? []).map((c) => c.text).join("\n");
     return text;
   }
 
@@ -437,13 +524,13 @@ export class HistorepoMCPClient extends EventEmitter {
       30000
     );
 
-    const text = (result.content ?? []).map((c) => c.text).join('\n');
+    const text = (result.content ?? []).map((c) => c.text).join("\n");
     return text;
   }
 
   async getServerStatus(): Promise<string> {
     const result = await this.callTool("historepo_status", {}, 10000);
-    const text = (result.content ?? []).map((c) => c.text).join('\n');
+    const text = (result.content ?? []).map((c) => c.text).join("\n");
     return text;
   }
 }
