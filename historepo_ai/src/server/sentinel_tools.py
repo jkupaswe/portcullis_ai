@@ -5,7 +5,6 @@ Exposes the History Sentinel capabilities to AI agents via MCP protocol:
 - analyze_patch_risk: Check if a proposed change has been reverted before
 - get_symbol_risk_profile: Get historical volatility of a symbol
 - check_zombie_pattern: Detect if a change reintroduces previously reverted logic
-- get_oscillation_report: Get files/symbols with high churn
 """
 from typing import Dict, List, Any, Optional
 from mcp.types import Tool, TextContent
@@ -135,43 +134,7 @@ Use to understand if a symbol is "safe" to modify.
                 "required": ["file_path"]
             }
         ),
-        
-        Tool(
-            name="get_oscillation_report",
-            description="""Get a report of high-oscillation files and symbols.
 
-Oscillation = frequent changes that suggest instability or unclear requirements.
-
-Shows:
-- Top oscillating files (change frequently)
-- Top oscillating symbols (modified repeatedly)  
-- Recent "revert wars" (code toggled back and forth)
-- Contentious areas (multiple authors fighting)
-
-Use to identify areas that need extra caution or refactoring.
-            """,
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "threshold": {
-                        "type": "number",
-                        "description": "Oscillation index threshold (0.0-1.0)",
-                        "default": 0.5
-                    },
-                    "time_window_days": {
-                        "type": "integer",
-                        "description": "Time window to analyze (days)",
-                        "default": 30
-                    },
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Repository path",
-                        "default": "."
-                    }
-                }
-            }
-        ),
-        
         Tool(
             name="get_revert_history",
             description="""Get the complete revert history for a file or symbol.
@@ -350,19 +313,6 @@ async def handle_sentinel_tool(
             type="text",
             text=_format_zombie_check(result)
         )]
-    
-    # ============== get_oscillation_report ==============
-    elif name == "get_oscillation_report":
-        threshold = arguments.get("threshold", 0.5)
-        time_window = arguments.get("time_window_days", 30)
-        
-        report = await sentinel_service.get_oscillation_report(
-            threshold=threshold,
-            time_window_days=time_window
-        )
-        
-        output = _format_oscillation_report(report)
-        return [TextContent(type="text", text=output)]
     
     # ============== get_revert_history ==============
     elif name == "get_revert_history":

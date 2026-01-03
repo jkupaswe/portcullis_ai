@@ -1181,13 +1181,6 @@ class TestSentinelMCPTools:
         assert "file_path" in tool.inputSchema["properties"]
         assert "new_code" in tool.inputSchema["properties"]
     
-    def test_get_oscillation_report_tool_defined(self):
-        """Test get_oscillation_report tool is properly defined."""
-        tools = get_sentinel_tools()
-        tool_names = [t.name for t in tools]
-        
-        assert "get_oscillation_report" in tool_names
-    
     def test_get_revert_history_tool_defined(self):
         """Test get_revert_history tool is properly defined."""
         tools = get_sentinel_tools()

@@ -365,6 +365,31 @@ async def list_tools():
                     "repo_path": {"type": "string", "default": "."}
                 }
             }
+        ),
+        Tool(
+            name="search_commits_by_author",
+            description="Search for commits by a specific author name.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "author_name": {"type": "string", "description": "Name of the commit author"},
+                    "repo_path": {"type": "string", "description": "Repository path", "default": "."},
+                    "limit": {"type": "integer", "description": "Maximum number of commits to return", "default": 20}
+                },
+                "required": ["author_name"]
+            }
+        ),
+        Tool(
+            name="get_file_blame",
+            description="Get blame/annotation information for a file, showing who last modified each line.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "file_path": {"type": "string", "description": "Path to the file"},
+                    "repo_path": {"type": "string", "description": "Repository path", "default": "."}
+                },
+                "required": ["file_path"]
+            }
         )
     ]
     
