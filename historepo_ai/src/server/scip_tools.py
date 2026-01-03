@@ -66,71 +66,6 @@ def get_scip_tools() -> List[Tool]:
             }
         ),
         Tool(
-            name="get_symbol_history",
-            description="""Track how a symbol's usage changed over time.
-            
-            Shows:
-            - When the symbol first appeared
-            - How usage count changed across commits
-            - Which files used it at different points
-            """,
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "symbol_name": {
-                        "type": "string",
-                        "description": "Name of the symbol to track"
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "description": "Maximum number of commits to analyze",
-                        "default": 50
-                    },
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Absolute path to the git repository",
-                        "default": "."
-                    }
-                },
-                "required": ["symbol_name"]
-            }
-        ),
-        Tool(
-            name="goto_definition_historical",
-            description="""Go to definition for a symbol at a specific position in a historical file version.
-            
-            Like IDE go-to-definition, but works on past versions of code.
-            """,
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "file_path": {
-                        "type": "string",
-                        "description": "Path to the file"
-                    },
-                    "line": {
-                        "type": "integer",
-                        "description": "Line number (1-indexed)"
-                    },
-                    "column": {
-                        "type": "integer",
-                        "description": "Column number (0-indexed)",
-                        "default": 0
-                    },
-                    "commit_hash": {
-                        "type": "string",
-                        "description": "Git commit hash or tag"
-                    },
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Absolute path to the git repository",
-                        "default": "."
-                    }
-                },
-                "required": ["file_path", "line"]
-            }
-        ),
-        Tool(
             name="index_repository",
             description="""Generate SCIP indices for the repository.
             
@@ -249,58 +184,6 @@ async def handle_scip_tool(
                 is_def = "📍 Definition" if usage.get("is_definition") else "📎 Reference"
                 result += f"- Line {usage.get('line')}: {is_def}\n"
             result += "\n"
-        
-        return [TextContent(type="text", text=result)]
-    
-    elif name == "get_symbol_history":
-        symbol_name = arguments["symbol_name"]
-        limit = arguments.get("limit", 50)
-        
-        history = await scip_service.get_symbol_history(symbol_name, limit)
-        
-        result = f"# History of `{symbol_name}`\n\n"
-        result += f"**First seen:** `{history.first_seen[:8] if history.first_seen else 'N/A'}`\n"
-        result += f"**Last modified:** `{history.last_modified[:8] if history.last_modified else 'N/A'}`\n\n"
-        
-        if history.usage_counts:
-            result += "## Usage Over Time\n\n"
-            result += "| Commit | Usage Count | Files |\n"
-            result += "|--------|-------------|-------|\n"
-            
-            for commit, count in list(history.usage_counts.items())[:20]:
-                files = history.files_using.get(commit, [])
-                files_str = ", ".join(files[:3])
-                if len(files) > 3:
-                    files_str += f" +{len(files) - 3} more"
-                result += f"| `{commit[:8]}` | {count} | {files_str} |\n"
-        else:
-            result += "*No usage history found. Make sure repository is indexed.*\n"
-        
-        return [TextContent(type="text", text=result)]
-    
-    elif name == "goto_definition_historical":
-        file_path = arguments["file_path"]
-        line = arguments["line"]
-        column = arguments.get("column", 0)
-        commit_hash = arguments.get("commit_hash")
-        
-        definition = await scip_service.get_definition_at_position(
-            file_path, line, column, commit_hash
-        )
-        
-        if not definition:
-            return [TextContent(
-                type="text",
-                text=f"No definition found at `{file_path}:{line}:{column}`"
-            )]
-        
-        result = f"# Go to Definition\n\n"
-        result += f"**From:** `{file_path}:{line}:{column}`\n\n"
-        result += f"**Definition:**\n"
-        result += f"- **Symbol:** `{definition.qualified_name}`\n"
-        result += f"- **File:** `{definition.file_path}`\n"
-        result += f"- **Line:** {definition.line}\n"
-        result += f"- **Kind:** {definition.kind}\n"
         
         return [TextContent(type="text", text=result)]
     

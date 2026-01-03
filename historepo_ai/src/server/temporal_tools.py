@@ -327,34 +327,7 @@ Use this to get a holistic view of how the code evolved.
                 }
             }
         ),
-        
-        Tool(
-            name="query_symbol_at_commit",
-            description="""Get a symbol's state at a specific commit.
 
-Shows what the symbol looked like at a point in history.
-            """,
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "symbol_name": {
-                        "type": "string",
-                        "description": "Name of the symbol"
-                    },
-                    "commit_hash": {
-                        "type": "string",
-                        "description": "Commit hash or tag"
-                    },
-                    "repo_path": {
-                        "type": "string",
-                        "description": "Repository path",
-                        "default": "."
-                    }
-                },
-                "required": ["symbol_name", "commit_hash"]
-            }
-        ),
-        
         # ============== Garbage Collection Tools ==============
         Tool(
             name="cleanup_worktrees",
@@ -780,45 +753,6 @@ async def handle_temporal_tool(
         output += f"- High-risk symbols: {context.get('high_risk_symbols', 0)}\n"
         output += f"- Recent breaking changes: {context.get('breaking_changes', 0)}\n"
         output += f"- Architectural insights: {context.get('architectural_insights', 0)}\n"
-        
-        return [TextContent(type="text", text=output)]
-    
-    # ============== query_symbol_at_commit ==============
-    elif name == "query_symbol_at_commit":
-        symbol_name = arguments["symbol_name"]
-        commit_hash = arguments["commit_hash"]
-        
-        snapshot = await temporal_service.query_symbol_at_commit(
-            symbol_name, commit_hash
-        )
-        
-        if not snapshot:
-            return [TextContent(
-                type="text",
-                text=f"❌ Symbol `{symbol_name}` not found at commit `{commit_hash}`.\n\n"
-                     f"The symbol may not have existed at that point in history."
-            )]
-        
-        output = f"# 📸 `{snapshot.name}` at `{commit_hash[:8]}`\n\n"
-        output += f"- **Kind:** {snapshot.kind}\n"
-        output += f"- **File:** `{snapshot.file_path}:{snapshot.line_number}`\n"
-        output += f"- **Visibility:** {snapshot.visibility}\n"
-        
-        if snapshot.signature:
-            output += f"\n## Signature\n\n```\n{snapshot.signature}\n```\n"
-        
-        if snapshot.documentation:
-            output += f"\n## Documentation\n\n{snapshot.documentation}\n"
-        
-        if snapshot.dependencies:
-            output += f"\n## Dependencies\n\n"
-            for dep in snapshot.dependencies[:10]:
-                output += f"- `{dep}`\n"
-        
-        if snapshot.dependents:
-            output += f"\n## Dependents\n\n"
-            for dep in snapshot.dependents[:10]:
-                output += f"- `{dep}`\n"
         
         return [TextContent(type="text", text=output)]
     
