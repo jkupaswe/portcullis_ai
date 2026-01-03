@@ -530,7 +530,6 @@ async def call_tool(name: str, arguments: dict):
                                         
             except Exception as e:
                 print(f"[Historepo.AI] Failed to get SCIP index: {e}", file=sys.stderr)
-                import traceback
                 traceback.print_exc()
             
         # Final validation before calling semantic tool
@@ -594,15 +593,15 @@ async def call_tool(name: str, arguments: dict):
             status += f"- Legend Service: ❌ {services.get('legend_error', 'Requires LLM')}\n"
         
         if services.get('scip'):
-            status += f"- SCIP Service: ✅ Active\n"
+            status += f"- Index Service: ✅ Active\n"
         else:
-            status += f"- SCIP Service: ❌ Not available\n"
+            status += f"- Index Service: ❌ Not available\n"
         
         # NEW: Temporal service status
         if services.get('temporal'):
-            status += f"- Temporal SCIP Service: ✅ Active\n"
+            status += f"- Temporal Index Service: ✅ Active\n"
         else:
-            status += f"- Temporal SCIP Service: ❌ Not available\n"
+            status += f"- Temporal Index Service: ❌ Not available\n"
         
         return [TextContent(type="text", text=status)]
     

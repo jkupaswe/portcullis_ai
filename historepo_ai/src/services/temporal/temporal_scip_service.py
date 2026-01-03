@@ -18,7 +18,8 @@ import hashlib
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional, Any, Tuple, Set
+from typing import Dict, List, Optional, Any, Tuple, Set, Callable
+import traceback
 from dataclasses import dataclass, asdict, field
 from collections import defaultdict
 
@@ -144,7 +145,7 @@ class TemporalSCIPService:
     
     # Configuration
     MAX_PARALLEL_INDEXERS = 4  # Concurrent SCIP indexers (= max worktrees)
-    INDEX_TIMEOUT_SECONDS = 300  # 5 min per full index
+    INDEX_TIMEOUT_SECONDS = 1800  # 30 min per full index
     MAX_COMMITS_DEFAULT = 100  # Analyze more commits with full indexing
     BATCH_SIZE = 10  # Process commits in batches
     USE_WORKTREES = True  # Enable worktree-based parallel indexing
@@ -422,7 +423,8 @@ class TemporalSCIPService:
         max_commits: int = None,
         languages: Optional[List[str]] = None,
         incremental: bool = True,
-        cleanup_worktrees: bool = True
+        cleanup_worktrees: bool = True,
+        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
     ) -> TemporalAnalysisResult:
         """
         Perform FULL temporal analysis with PARALLEL SCIP indexing.
@@ -438,6 +440,13 @@ class TemporalSCIPService:
         8. Detect all breaking changes with full context
         9. Generate deep insights about patterns and intent
         
+        Args:
+            max_commits: Maximum number of commits to analyze
+            languages: Languages to index (None = auto-detect)
+            incremental: Whether to skip already-indexed commits
+            cleanup_worktrees: Whether to cleanup worktrees after indexing
+            progress_callback: Optional callback for progress updates (progress: 0.0-1.0, message: str)
+        
         Returns complete temporal analysis with 3D understanding.
         """
         if max_commits is None:
@@ -446,15 +455,25 @@ class TemporalSCIPService:
         start_time = time.time()
         errors = []
         
-        print(f"[TemporalSCIP] Starting FULL PARALLEL analysis (max_commits={max_commits}, workers={self.MAX_PARALLEL_INDEXERS})", file=sys.stderr)
+        # Helper function to report progress
+        def report_progress(progress: float, message: str):
+            """Report progress to callback and stderr."""
+            print(f"[TemporalSCIP] {message}", file=sys.stderr)
+            if progress_callback:
+                try:
+                    progress_callback(progress, message)
+                except Exception as e:
+                    print(f"[TemporalSCIP] Progress callback error: {e}", file=sys.stderr)
+        
+        report_progress(0.0, f"Starting FULL PARALLEL analysis (max_commits={max_commits}, workers={self.MAX_PARALLEL_INDEXERS})")
         
         try:
-        
-            # Phase 1: Get commit history
-            print("[TemporalSCIP] Phase 1: Building commit history...", file=sys.stderr)
+            # Phase 1: Get commit history (0% - 5%)
+            report_progress(0.02, "Phase 1: Building commit history...")
             commits = self._get_commits_to_analyze(max_commits, incremental)
             
             if not commits:
+                report_progress(1.0, "No commits to analyze")
                 return TemporalAnalysisResult(
                     success=True,
                     commits_analyzed=0,
@@ -468,38 +487,48 @@ class TemporalSCIPService:
                 )
             
             self._commit_order = commits
-            print(f"[TemporalSCIP] Found {len(commits)} commits to analyze", file=sys.stderr)
+            report_progress(0.05, f"Found {len(commits)} commits to analyze")
             
-            # Phase 2: Index ALL commits in parallel
-            print("[TemporalSCIP] Phase 2: Full parallel SCIP indexing...", file=sys.stderr)
+            # Phase 2: Index ALL commits in parallel (5% - 50%)
+            report_progress(0.05, "Phase 2: Full parallel SCIP indexing...")
             index_start = time.time()
-            indexed_commits = await self._index_all_commits_parallel(commits, languages, errors)
-            index_duration = time.time() - index_start
-            print(f"[TemporalSCIP] Indexed {len(indexed_commits)} commits in {index_duration:.1f}s", file=sys.stderr)
             
-            # Phase 3: Extract complete symbol snapshots at each commit
-            print("[TemporalSCIP] Phase 3: Extracting symbol snapshots...", file=sys.stderr)
+            # Create a sub-progress callback for the indexing phase
+            def index_progress_callback(sub_progress: float, sub_message: str):
+                # Map sub_progress (0-1) to overall progress (0.05-0.50)
+                overall_progress = 0.05 + (sub_progress * 0.45)
+                report_progress(overall_progress, sub_message)
+            
+            indexed_commits = await self._index_all_commits_parallel(
+                commits, languages, errors,
+                progress_callback=index_progress_callback  # Pass sub-progress callback
+            )
+            index_duration = time.time() - index_start
+            report_progress(0.50, f"Indexed {len(indexed_commits)} commits in {index_duration:.1f}s")
+            
+            # Phase 3: Extract complete symbol snapshots (50% - 60%)
+            report_progress(0.50, "Phase 3: Extracting symbol snapshots...")
             snapshot_start = time.time()
             await self._extract_all_symbol_snapshots(indexed_commits)
             snapshot_duration = time.time() - snapshot_start
-            print(f"[TemporalSCIP] Extracted symbols from {len(indexed_commits)} commits in {snapshot_duration:.1f}s", file=sys.stderr)
+            report_progress(0.60, f"Extracted symbols from {len(indexed_commits)} commits in {snapshot_duration:.1f}s")
             
-            # Phase 4: Compute semantic deltas
-            print("[TemporalSCIP] Phase 4: Computing semantic deltas...", file=sys.stderr)
+            # Phase 4: Compute semantic deltas (60% - 70%)
+            report_progress(0.60, "Phase 4: Computing semantic deltas...")
             delta_start = time.time()
             deltas = await self._compute_all_semantic_deltas(commits, indexed_commits)
             delta_duration = time.time() - delta_start
-            print(f"[TemporalSCIP] Computed {len(deltas)} semantic deltas in {delta_duration:.1f}s", file=sys.stderr)
+            report_progress(0.70, f"Computed {len(deltas)} semantic deltas in {delta_duration:.1f}s")
             
-            # Phase 5: Build comprehensive symbol timelines
-            print("[TemporalSCIP] Phase 5: Building complete symbol timelines...", file=sys.stderr)
+            # Phase 5: Build comprehensive symbol timelines (70% - 75%)
+            report_progress(0.70, "Phase 5: Building complete symbol timelines...")
             timeline_start = time.time()
             timelines = await self._build_complete_timelines(commits, indexed_commits, deltas)
             timeline_duration = time.time() - timeline_start
-            print(f"[TemporalSCIP] Built {len(timelines)} symbol timelines in {timeline_duration:.1f}s", file=sys.stderr)
+            report_progress(0.75, f"Built {len(timelines)} symbol timelines in {timeline_duration:.1f}s")
             
-            # Phase 6: Track complete dependency evolution
-            print("[TemporalSCIP] Phase 6: Tracking dependency evolution...", file=sys.stderr)
+            # Phase 6: Track complete dependency evolution (75% - 85%)
+            report_progress(0.75, "Phase 6: Tracking dependency evolution...")
             dep_start = time.time()
             dep_graph, dep_evolution = await self._track_dependency_evolution(commits, indexed_commits)
             
@@ -512,33 +541,33 @@ class TemporalSCIPService:
                 self._nx_dependency_graph = dep_graph
             
             # Log graph state for debugging
-            print(f"[TemporalSCIP] Stored graph: {self._nx_dependency_graph.total_nodes} nodes, "
-                  f"{self._nx_dependency_graph.total_edges} edges", file=sys.stderr)
+            report_progress(0.85, f"Stored graph: {self._nx_dependency_graph.total_nodes} nodes, "
+                  f"{self._nx_dependency_graph.total_edges} edges")
             
             dep_duration = time.time() - dep_start
             edge_count = dep_graph.total_edges if dep_graph else 0
-            print(f"[TemporalSCIP] Tracked dependency evolution in {dep_duration:.1f}s "
-                  f"({edge_count} edges)", file=sys.stderr)
+            report_progress(0.85, f"Tracked dependency evolution in {dep_duration:.1f}s ({edge_count} edges)")
             
-            # Phase 7: Detect breaking changes
-            print("[TemporalSCIP] Phase 7: Detecting breaking changes...", file=sys.stderr)
+            # Phase 7: Detect breaking changes (85% - 90%)
+            report_progress(0.85, "Phase 7: Detecting breaking changes...")
             break_start = time.time()
             breaking_alerts = await self._detect_all_breaking_changes(timelines, deltas, dep_graph)
             break_duration = time.time() - break_start
-            print(f"[TemporalSCIP] Found {len(breaking_alerts)} breaking changes in {break_duration:.1f}s", file=sys.stderr)
+            report_progress(0.90, f"Found {len(breaking_alerts)} breaking changes in {break_duration:.1f}s")
             
-            # Phase 8: Generate deep insights (if LLM available)
+            # Phase 8: Generate deep insights (90% - 98%)
             insights_count = 0
             if self.insight_accumulator:
-                print("[TemporalSCIP] Phase 8: Generating deep insights...", file=sys.stderr)
+                report_progress(0.90, "Phase 8: Generating deep insights...")
                 insight_start = time.time()
                 insights_count = await self._generate_deep_insights(
                     timelines, dep_graph, dep_evolution, breaking_alerts, indexed_commits
                 )
                 insight_duration = time.time() - insight_start
-                print(f"[TemporalSCIP] Generated {insights_count} insights in {insight_duration:.1f}s", file=sys.stderr)
+                report_progress(0.98, f"Generated {insights_count} insights in {insight_duration:.1f}s")
             
             # Build complete temporal context
+            report_progress(0.98, "Finalizing temporal context...")
             await self._build_complete_temporal_context(
                 timelines, dep_graph, dep_evolution, breaking_alerts, commits, indexed_commits
             )
@@ -598,43 +627,44 @@ class TemporalSCIPService:
                 print(f"[TemporalSCIP] Context set: graph={self._nx_dependency_graph is not None}, "
                       f"context={self._current_context is not None}", file=sys.stderr)
             except Exception as e:
-                # Don't fail the analysis if context setup fails
-                print(f"[TemporalSCIP] Warning: Failed to set context: {e}", file=sys.stderr)
-            # -------------------------------------------------------------------------
+                print(f"[TemporalSCIP] Error setting up context: {e}", file=sys.stderr)
+                errors.append(f"Context setup error: {str(e)}")
             
-            elapsed = time.time() - start_time
-            
-            # Log final summary with architectural focus
-            print(f"[TemporalSCIP] ========== Analysis Complete ==========", file=sys.stderr)
-            print(f"[TemporalSCIP]   Commits analyzed: {len(commits)}", file=sys.stderr)
-            print(f"[TemporalSCIP]   Architectural symbols tracked: {arch_symbol_count}", file=sys.stderr)
-            print(f"[TemporalSCIP]   Dependencies found: {edge_count}", file=sys.stderr)
-            print(f"[TemporalSCIP]   Breaking changes: {len(breaking_alerts)}", file=sys.stderr)
-            print(f"[TemporalSCIP]   Insights generated: {insights_count}", file=sys.stderr)
-            print(f"[TemporalSCIP]   Total time: {elapsed:.1f}s", file=sys.stderr)
-            print(f"[TemporalSCIP] ========================================", file=sys.stderr)
-            
-            print(f"[TemporalSCIP] ✅ FULL analysis complete in {elapsed:.1f}s", file=sys.stderr)
-            print(f"[TemporalSCIP]    - Indexing: {index_duration:.1f}s ({len(indexed_commits)} commits)", file=sys.stderr)
-            print(f"[TemporalSCIP]    - Snapshots: {snapshot_duration:.1f}s", file=sys.stderr)
-            print(f"[TemporalSCIP]    - Deltas: {delta_duration:.1f}s ({len(deltas)} transitions)", file=sys.stderr)
-            print(f"[TemporalSCIP]    - Timelines: {timeline_duration:.1f}s ({len(timelines)} symbols)", file=sys.stderr)
-            print(f"[TemporalSCIP]    - Dependencies: {dep_duration:.1f}s ({edge_count} edges)", file=sys.stderr)
+            total_time = time.time() - start_time
+            report_progress(1.0, f"Analysis complete in {total_time:.1f}s")
             
             return TemporalAnalysisResult(
-                success=len(errors) < len(commits) // 2,
+                success=True,
                 commits_analyzed=len(commits),
                 commits_indexed=len(indexed_commits),
-                symbols_tracked=arch_symbol_count,  # Report architectural only
+                symbols_tracked=arch_symbol_count,
                 dependencies_found=edge_count,
                 breaking_changes=len(breaking_alerts),
                 insights_generated=insights_count,
-                analysis_time_seconds=elapsed,
+                analysis_time_seconds=total_time,
                 errors=errors,
-                symbols_created=stats['created'],
-                symbols_deleted=stats['deleted'],
-                symbols_modified=stats['modified'],
-                dependency_changes=stats['dep_changes']
+                symbols_created=stats.get('created', 0),
+                symbols_deleted=stats.get('deleted', 0),
+                symbols_modified=stats.get('modified', 0),
+                dependency_changes=stats.get('dep_changes', 0)
+            )
+            
+        except Exception as e:
+            error_msg = f"Analysis failed: {str(e)}"
+            print(f"[TemporalSCIP] {error_msg}", file=sys.stderr)
+            traceback.print_exc(file=sys.stderr)
+            report_progress(0.0, f"Analysis failed: {str(e)[:100]}")
+            
+            return TemporalAnalysisResult(
+                success=False,
+                commits_analyzed=0,
+                commits_indexed=0,
+                symbols_tracked=0,
+                dependencies_found=0,
+                breaking_changes=0,
+                insights_generated=0,
+                analysis_time_seconds=time.time() - start_time,
+                errors=[error_msg]
             )
             
         finally:
@@ -738,26 +768,42 @@ class TemporalSCIPService:
         return stats
     
     # ============== Full Parallel Indexing ==============
-    
     async def _index_all_commits_parallel(
         self,
         commits: List[str],
         languages: Optional[List[str]],
-        errors: List[str]
+        errors: List[str],
+        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
     ) -> Dict[str, IndexedCommit]:
         """
         Index all commits in parallel using git worktrees.
+        
+        Args:
+            commits: List of commit hashes to index
+            languages: Languages to index
+            errors: List to append errors to
+            progress_callback: Optional callback for progress updates
         """
         import sys
         
-        print(f"[TemporalSCIP] Starting parallel indexing of {len(commits)} commits", file=sys.stderr)
+        def report_progress(progress: float, message: str):
+            """Report indexing progress."""
+            print(f"[TemporalSCIP] {message}", file=sys.stderr)
+            if progress_callback:
+                try:
+                    progress_callback(progress, message)
+                except Exception as e:
+                    print(f"[TemporalSCIP] Progress callback error: {e}", file=sys.stderr)
+        
+        report_progress(0.0, f"Starting parallel indexing of {len(commits)} commits")
         print(f"[TemporalSCIP] Using worktrees: {self._use_worktrees}", file=sys.stderr)
         
         # Check cache first
         cached: Dict[str, IndexedCommit] = {}
         uncached: List[str] = []
         
-        for commit_hash in commits:
+        total_commits = len(commits)
+        for i, commit_hash in enumerate(commits):
             cached_index = await self.store.get_index(self.repo_id, commit_hash)
             if cached_index:
                 print(f"[TemporalSCIP] ✓ Cache hit: {commit_hash[:8]}", file=sys.stderr)
@@ -766,27 +812,42 @@ class TemporalSCIPService:
             else:
                 print(f"[TemporalSCIP] ✗ Cache miss: {commit_hash[:8]}", file=sys.stderr)
                 uncached.append(commit_hash)
+            
+            # Report cache checking progress (0-10% of indexing phase)
+            cache_progress = ((i + 1) / total_commits) * 0.10
+            if (i + 1) % 10 == 0 or i == total_commits - 1:
+                report_progress(cache_progress, f"Checking cache: {i + 1}/{total_commits} commits")
         
-        print(f"[TemporalSCIP] Cached: {len(cached)}, To index: {len(uncached)}", file=sys.stderr)
+        report_progress(0.10, f"Cached: {len(cached)}, To index: {len(uncached)}")
         
         if not uncached:
+            report_progress(1.0, f"All {len(cached)} commits found in cache")
             return cached
+        
+        # Create a progress callback for the actual indexing (10-100% of indexing phase)
+        def indexing_progress_callback(sub_progress: float, sub_message: str):
+            # Map sub_progress (0-1) to indexing phase progress (0.10-1.0)
+            overall_progress = 0.10 + (sub_progress * 0.90)
+            report_progress(overall_progress, sub_message)
         
         # Index uncached commits using worktrees
         if self._use_worktrees:
             indexed_data, index_errors = await self._index_with_worktrees(
-                uncached, languages
+                uncached, languages, 
+                progress_callback=indexing_progress_callback  # Pass progress callback
             )
         else:
             indexed_data, index_errors = await self._index_sequential_fallback(
-                uncached, languages
+                uncached, languages,
+                progress_callback=indexing_progress_callback  # Pass progress callback
             )
         
         errors.extend(index_errors)
         
         # CRITICAL: Convert indexed data to IndexedCommit objects
         # This is where dependencies get extracted!
-        for commit_hash, index_data in indexed_data.items():
+        total_to_convert = len(indexed_data)
+        for i, (commit_hash, index_data) in enumerate(indexed_data.items()):
             print(f"[TemporalSCIP] Creating IndexedCommit for {commit_hash[:8]}", file=sys.stderr)
             
             # Save to cache
@@ -800,13 +861,14 @@ class TemporalSCIPService:
                   f"{len(indexed.symbols)} symbols, {len(indexed.dependencies)} deps", 
                   file=sys.stderr)
         
-        print(f"[TemporalSCIP] Total indexed: {len(cached)}", file=sys.stderr)
+        report_progress(1.0, f"Total indexed: {len(cached)}")
         return cached
     
     async def _index_with_worktrees(
         self,
         commits: List[str],
-        languages: Optional[List[str]]
+        languages: Optional[List[str]],
+        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
         Index commits using parallel worktrees.
@@ -814,6 +876,7 @@ class TemporalSCIPService:
         Args:
             commits: List of commit hashes to index
             languages: Languages to index
+            progress_callback: Optional callback for progress updates
             
         Returns:
             Tuple of (indexed_data, errors)
@@ -826,11 +889,12 @@ class TemporalSCIPService:
             # Create extractor factory
             extractor_factory = self._create_extractor_factory()
             
-            # Run parallel indexing
+            # Run parallel indexing with progress callback
             indexed_data, errors = await indexer.index_commits_parallel(
                 commits=commits,
                 languages=languages,
-                extractor_factory=extractor_factory
+                extractor_factory=extractor_factory,
+                progress_callback=progress_callback  # Pass through to indexer
             )
             
             return indexed_data, errors
@@ -840,12 +904,13 @@ class TemporalSCIPService:
             print(f"[TemporalSCIP] Falling back to sequential indexing", file=sys.stderr)
             
             # Fallback to sequential
-            return await self._index_sequential_fallback(commits, languages)
-    
+            return await self._index_sequential_fallback(commits, languages, progress_callback)
+        
     async def _index_sequential_fallback(
         self,
         commits: List[str],
-        languages: Optional[List[str]]
+        languages: Optional[List[str]],
+        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
         Sequential fallback when worktree indexing is disabled or fails.
@@ -855,12 +920,21 @@ class TemporalSCIPService:
         """
         print(f"[TemporalSCIP] Using sequential indexing (fallback)", file=sys.stderr)
         
+        def report_progress(progress: float, message: str):
+            """Report indexing progress."""
+            if progress_callback:
+                try:
+                    progress_callback(progress, message)
+                except Exception as e:
+                    print(f"[TemporalSCIP] Progress callback error: {e}", file=sys.stderr)
+        
         indexed_data: Dict[str, Dict[str, Any]] = {}
         errors: List[str] = []
         
         # Save current state
         original_branch = None
         stashed = False
+        total_commits = len(commits)
         
         try:
             repo = self.git_service.repo
@@ -881,7 +955,11 @@ class TemporalSCIPService:
             # Index each commit sequentially
             for i, commit_hash in enumerate(commits):
                 try:
-                    print(f"[TemporalSCIP] [{i+1}/{len(commits)}] Indexing {commit_hash[:8]}", 
+                    # Report progress
+                    progress = i / total_commits
+                    report_progress(progress, f"Indexing commit {i+1}/{total_commits}: {commit_hash[:8]}")
+                    
+                    print(f"[TemporalSCIP] [{i+1}/{total_commits}] Indexing {commit_hash[:8]}", 
                           file=sys.stderr)
                     
                     # Checkout the commit
@@ -898,28 +976,18 @@ class TemporalSCIPService:
                         
                 except Exception as e:
                     errors.append(f"Failed to index {commit_hash[:8]}: {str(e)[:100]}")
-                    print(f"[TemporalSCIP] ✗ Error: {e}", file=sys.stderr)
+            
+            report_progress(1.0, f"Sequential indexing complete: {len(indexed_data)} commits")
             
         finally:
             # Restore original state
             try:
-                repo = self.git_service.repo
-                
-                # Checkout original branch/commit
                 if original_branch:
                     repo.git.checkout(original_branch, force=True)
-                    print(f"[TemporalSCIP] Restored to {original_branch}", file=sys.stderr)
-                
-                # Restore stashed changes
                 if stashed:
-                    try:
-                        repo.git.stash('pop')
-                        print(f"[TemporalSCIP] Restored stashed changes", file=sys.stderr)
-                    except Exception as e:
-                        print(f"[TemporalSCIP] Could not restore stash: {e}", file=sys.stderr)
-                        
+                    repo.git.stash('pop')
             except Exception as e:
-                print(f"[TemporalSCIP] Error restoring state: {e}", file=sys.stderr)
+                print(f"[TemporalSCIP] Failed to restore state: {e}", file=sys.stderr)
         
         return indexed_data, errors
     
@@ -2155,6 +2223,10 @@ class TemporalSCIPService:
         Returns:
             Dictionary with evolution data, or None if symbol not found
         """
+        # Load from storage if timelines are empty
+        if not self._symbol_timelines and self.store:
+            await self._load_analysis_state()
+    
         # Find symbol by name in timelines
         symbol_id = None
         timeline = None
@@ -3647,7 +3719,10 @@ class TemporalSCIPService:
         repo_info = self._get_repo_info(commits)
         
         # Store NetworkX graph for on-demand queries (fast)
-        self._nx_dependency_graph = dep_graph
+        if not self._nx_dependency_graph or self._nx_dependency_graph.total_nodes == 0:
+            self._nx_dependency_graph = dep_graph
+        else:
+            print(f"[TemporalSCIP]   Keeping existing graph: {self._nx_dependency_graph.total_nodes} nodes", file=sys.stderr)
         
         # OPTIMIZATION: Skip expensive graph analysis for large graphs
         is_large_graph = dep_graph.total_edges > 25000 or dep_graph.total_nodes > 20000
@@ -4249,6 +4324,7 @@ class TemporalSCIPService:
     async def _load_analysis_state(self):
         """Load analysis state from storage."""
         if not self.store:
+            print(f"[TemporalSCIP] No store available for loading state", file=sys.stderr)
             return
         
         try:
@@ -4256,25 +4332,48 @@ class TemporalSCIPService:
             context_dict = await self.store.get_temporal_context(repo_id)
             
             if not context_dict:
-                print(f"[TemporalSCIP] No saved analysis state found", file=sys.stderr)
+                print(f"[TemporalSCIP] No saved context found in store", file=sys.stderr)
                 return
             
-            print(f"[TemporalSCIP] Loading saved analysis state...", file=sys.stderr)
+            print(f"[TemporalSCIP] Loading analysis state from storage...", file=sys.stderr)
             
-            # Restore commit order and last analysis commit
+            # Restore dependency graph FIRST - this is critical
+            if 'dependency_graph' in context_dict and context_dict['dependency_graph']:
+                from services.graph.dependency_graph import create_dependency_graph
+                
+                graph_dict = context_dict['dependency_graph']
+                print(f"[TemporalSCIP] Restoring graph with {len(graph_dict.get('nodes', []))} nodes, "
+                    f"{len(graph_dict.get('edges', []))} edges", file=sys.stderr)
+                
+                self._nx_dependency_graph = create_dependency_graph(
+                    commit_hash=context_dict.get('current_commit', ''),
+                    from_dict=graph_dict
+                )
+                
+                print(f"[TemporalSCIP] Graph restored: {self._nx_dependency_graph.total_nodes} nodes, "
+                    f"{self._nx_dependency_graph.total_edges} edges", file=sys.stderr)
+            else:
+                print(f"[TemporalSCIP] No dependency_graph in saved context", file=sys.stderr)
+            
+            # Restore commit order
             self._commit_order = context_dict.get('commit_order', [])
             self._last_analysis_commit = context_dict.get('last_analysis_commit')
             
-            # Restore dependency graph - this is the KEY fix
-            if 'dependency_graph' in context_dict:
-                from services.graph import create_dependency_graph
-                self._nx_dependency_graph = create_dependency_graph(
-                    from_dict=context_dict['dependency_graph']
-                )
-                print(f"[TemporalSCIP] Restored graph: {self._nx_dependency_graph.total_nodes} nodes, "
-                      f"{self._nx_dependency_graph.total_edges} edges", file=sys.stderr)
-            else:
-                print(f"[TemporalSCIP] WARNING: No dependency_graph in saved state", file=sys.stderr)
+            # Restore symbol timelines
+            if 'symbol_timelines' in context_dict:
+                from models.temporal_schemas import SymbolTimeline
+                self._symbol_timelines = {
+                    k: SymbolTimeline.from_dict(v) if isinstance(v, dict) else v
+                    for k, v in context_dict['symbol_timelines'].items()
+                }
+            
+            # Restore breaking change alerts
+            if 'recent_breaking_changes' in context_dict:
+                from models.temporal_schemas import BreakingChangeAlert
+                self._breaking_change_alerts = [
+                    BreakingChangeAlert.from_dict(bc) if isinstance(bc, dict) else bc
+                    for bc in context_dict['recent_breaking_changes']
+                ]
             
             # Restore timelines
             from models.temporal_schemas import (

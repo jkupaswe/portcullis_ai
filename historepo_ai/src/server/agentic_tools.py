@@ -10,7 +10,7 @@ These tools are designed for the agentic workflow, providing:
 import os
 import sys
 import traceback
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Set
 from mcp.types import Tool, TextContent
 
 from .agentic_router import get_agentic_router, JobState
@@ -164,6 +164,92 @@ ALWAYS use this before deleting "dead" or "unused" code.
                 "required": ["file_path"]
             }
         ),
+        
+        # ============== Search-First Impact Analysis ==============
+    Tool(
+        name="historepo_search_then_impact",
+        description="""Two-phase impact analysis with IDE-native search integration.
+
+**Phase 1** (search_phase_only=True):
+Returns regex patterns for you to search using the IDE's native search tool.
+You MUST use the VS Code 'search' tool to find all references before Phase 2.
+
+**Phase 2** (with additional_references):
+Combines SCIP-based static analysis with your search results for comprehensive
+impact assessment. This catches dynamic references that static analysis misses.
+
+**IMPORTANT WORKFLOW:**
+1. Call with search_phase_only=True → Get search patterns
+2. Use VS Code search tool with each pattern
+3. Collect all file:line references from search results  
+4. Call again with additional_references containing your findings
+5. Get complete blast radius analysis
+
+This two-phase approach ensures NO cross-file dependencies are missed.
+
+Example Phase 1 call:
+historepo_search_then_impact(symbol_name="UserService", search_phase_only=True)
+
+Example Phase 2 call:
+historepo_search_then_impact(
+symbol_name="UserService",
+additional_references=[
+{"file": "api/routes.py", "line": 42, "context": "from services import UserService"},
+{"file": "tests/test_user.py", "line": 15, "context": "UserService.create()"}
+]
+)
+        """,
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "symbol_name": {
+                    "type": "string",
+                    "description": "Name of the symbol to analyze (function, class, method)"
+                },
+                "file_path": {
+                    "type": "string",
+                    "description": "File containing the symbol (helps with resolution)"
+                },
+                "search_phase_only": {
+                    "type": "boolean",
+                    "description": "If true, only return search patterns for Phase 1",
+                    "default": False
+                },
+                "additional_references": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "file": {
+                                "type": "string",
+                                "description": "File path where reference was found"
+                            },
+                            "line": {
+                                "type": "integer",
+                                "description": "Line number of the reference"
+                            },
+                            "context": {
+                                "type": "string",
+                                "description": "Code snippet or context around the reference"
+                            }
+                        },
+                        "required": ["file"]
+                    },
+                    "description": "References found via IDE search (for Phase 2)"
+                },
+                "include_transitive": {
+                    "type": "boolean",
+                    "description": "Include transitive dependents in analysis",
+                    "default": True
+                },
+                "repo_path": {
+                    "type": "string",
+                    "default": "."
+                }
+            },
+            "required": ["symbol_name"]
+        }
+    ),
         
         # ============== Async Job Tools ==============
         Tool(
@@ -749,7 +835,7 @@ async def handle_agentic_tool(
         
         return [TextContent(type="text", text=output)]
     
-    # ============== historepo_start_full_analysis ==============
+        # ============== historepo_start_full_analysis ==============
     elif name == "historepo_start_full_analysis":
         max_commits = arguments.get("max_commits", 100)
         languages = arguments.get("languages")
@@ -763,12 +849,18 @@ async def handle_agentic_tool(
         # Create async job
         job_id = router.create_job("full_analysis")
         
-        # Define the work function
+        # Create a progress callback that updates the job status
+        def progress_callback(progress: float, message: str = ""):
+            """Thread-safe callback to update job progress."""
+            router.update_job_progress(job_id, progress, message)
+        
+        # Define the work function with progress reporting
         async def do_analysis():
             return await services["temporal"].analyze_repository(
                 max_commits=max_commits,
                 languages=languages,
-                incremental=True
+                incremental=True,
+                progress_callback=progress_callback  # Pass the callback!
             )
         
         # Start in background (convert async to sync for executor)
@@ -790,6 +882,9 @@ async def handle_agentic_tool(
                  f"Poll status with:\n```\n/historepo_check_job_status job_id=\"{job_id}\"\n```\n\n"
                  f"This may take several minutes for large repositories."
         )]
+        
+
+    
     
     # ============== historepo_check_job_status ==============
     elif name == "historepo_check_job_status":
@@ -874,139 +969,296 @@ async def handle_agentic_tool(
     return [TextContent(type="text", text=f"Unknown agentic tool: {name}")]
 
 
-async def _handle_architecture_audit(
+# Add this handler function before the handle_agentic_tool function
+
+async def _handle_search_then_impact(
     arguments: Dict[str, Any],
     services: Dict[str, Any]
 ) -> str:
-    """Handle comprehensive architecture audit."""
+    """
+    Handle two-phase impact analysis with IDE search integration.
     
-    output = "# 🏗️ Architecture Audit\n\n"
+    Phase 1: Return search patterns for agent to execute
+    Phase 2: Combine SCIP analysis with agent-discovered references
+    """
+    symbol_name = arguments.get("symbol_name", "")
+    file_path = arguments.get("file_path")
+    search_phase_only = arguments.get("search_phase_only", False)
+    additional_references = arguments.get("additional_references", [])
+    include_transitive = arguments.get("include_transitive", True)
     
-    repo_path = arguments.get("repo_path", ".")
-    since_commit = arguments.get("since_commit", "HEAD~50")
-    
-    output += f"**Analyzing since commit:** `{since_commit}`\n\n---\n\n"
+    if not symbol_name:
+        return "❌ **Error:** `symbol_name` is required"
     
     temporal_service = services.get("temporal")
     
-    if not temporal_service:
-        output += "⚠️ Temporal service not available. Run `analyze_repository_temporal` first.\n"
-        return output
+    # ========== PHASE 1: Generate Search Patterns ==========
+    if search_phase_only:
+        return _generate_search_patterns_response(symbol_name, file_path, services)
     
-    # Get dependency graph with fallback
-    nx_graph = getattr(temporal_service, '_nx_dependency_graph', None)
-    if not nx_graph:
-        context = await temporal_service.get_temporal_context()
-        if not context.get('error'):
-            nx_graph = getattr(temporal_service, '_nx_dependency_graph', None)
+    # ========== PHASE 2: Combined Analysis ==========
+    output = f"# 🎯 Combined Impact Analysis: `{symbol_name}`\n\n"
     
-    if nx_graph:
-        output += "## 📊 Dependency Graph\n\n"
-        
-        # Use standard coupling metrics (graph is already clean)
-        metrics = nx_graph.get_coupling_metrics()
-        output += f"- **Total symbols:** {metrics.total_symbols}\n"
-        output += f"- **Total dependencies:** {metrics.total_dependencies}\n"
-        output += f"- **Average in-degree:** {metrics.average_in_degree:.2f}\n"
-        output += f"- **Average out-degree:** {metrics.average_out_degree:.2f}\n\n"
-        
-        # Most depended-on (already contains meaningful symbols only)
-        if metrics.most_depended_on:
-            output += "### Most Depended-On Symbols\n\n"
-            output += "| Symbol | Category | Dependents | File |\n"
-            output += "|--------|----------|------------|------|\n"
-            for item in metrics.most_depended_on[:10]:
-                name = item.get('display_name', 'unknown')
-                deps = item.get('dependents', 0)
-                file_path = item.get('file_path', '')
-                category = item.get('category', '')
-                short_path = file_path.split('/')[-1] if file_path else ''
-                output += f"| `{name}` | {category} | {deps} | {short_path} |\n"
-            output += "\n"
+    # Track all discovered references
+    scip_refs = []
+    scip_files = set()
+    ide_refs = additional_references or []
+    ide_files = set(ref.get("file", "") for ref in ide_refs if ref.get("file"))
+    
+    # Get SCIP-based analysis if temporal service available
+    if temporal_service:
+        try:
+            # Get the dependency graph
+            graph = getattr(temporal_service, '_nx_dependency_graph', None)
+            
+            if graph:
+                # Resolve symbol to SCIP ID
+                resolved_id = None
+                for node_id in graph.graph.nodes():
+                    display = graph.get_display_name(node_id)
+                    if display == symbol_name or node_id.endswith(symbol_name):
+                        resolved_id = node_id
+                        break
+                
+                if resolved_id:
+                    # Get dependents from graph
+                    direct_deps = graph.get_dependents(resolved_id)
+                    
+                    output += "## 📊 SCIP Static Analysis\n\n"
+                    output += f"**Resolved Symbol ID:** `{resolved_id[:60]}...`\n"
+                    output += f"**Direct Dependents:** {len(direct_deps)}\n\n"
+                    
+                    if direct_deps:
+                        output += "### Dependents Found via SCIP\n\n"
+                        for dep_id in list(direct_deps)[:15]:
+                            dep_name = graph.get_display_name(dep_id)
+                            scip_refs.append({"symbol": dep_name, "id": dep_id})
+                            # Extract file from symbol ID if possible
+                            if "/" in dep_id:
+                                file_part = dep_id.split("#")[0] if "#" in dep_id else dep_id
+                                scip_files.add(file_part.replace("`", ""))
+                            output += f"- `{dep_name}`\n"
+                        
+                        if len(direct_deps) > 15:
+                            output += f"\n*...and {len(direct_deps) - 15} more*\n"
+                    
+                    # Get transitive if requested
+                    if include_transitive:
+                        try:
+                            transitive = graph.get_transitive_dependents(resolved_id, max_depth=3)
+                            trans_only = transitive - direct_deps - {resolved_id}
+                            if trans_only:
+                                output += f"\n**Transitive Dependents (depth 3):** {len(trans_only)}\n"
+                        except Exception:
+                            pass
+                    
+                    output += "\n"
+                else:
+                    output += "## 📊 SCIP Static Analysis\n\n"
+                    output += f"⚠️ Symbol `{symbol_name}` not found in SCIP index.\n"
+                    output += "IDE search results will be the primary source.\n\n"
+            else:
+                output += "## 📊 SCIP Static Analysis\n\n"
+                output += "⚠️ Dependency graph not available. Using IDE search results only.\n\n"
+                
+        except Exception as e:
+            output += f"## 📊 SCIP Static Analysis\n\n⚠️ Error: {e}\n\n"
     else:
-        output += "⚠️ Dependency graph not available. Run `analyze_repository_temporal` first.\n\n"
+        output += "## 📊 SCIP Static Analysis\n\n"
+        output += "⚠️ Temporal service not available. Using IDE search results only.\n\n"
     
-    # Symbol Stability
-    output += "## 📈 Symbol Stability\n\n"
-    try:
-        unstable = await temporal_service.get_unstable_symbols(threshold=0.5)
-        if unstable:
-            output += f"Found **{len(unstable)}** unstable symbols:\n\n"
-            for sym in unstable[:10]:
-                name = sym.get('symbol_name', sym.get('name', 'unknown'))
-                score = sym.get('stability_score', 0)
-                output += f"- `{name}` — stability: {score:.2f}\n"
-            if len(unstable) > 10:
-                output += f"\n*...and {len(unstable) - 10} more*\n"
-        else:
-            output += "✅ All tracked symbols are stable (stability ≥ 0.5)\n"
-    except Exception as e:
-        output += f"⚠️ Could not check symbol stability: {e}\n"
-    output += "\n"
+    # ========== Process IDE Search Results ==========
+    if ide_refs:
+        output += "## 🔍 IDE Search Results\n\n"
+        output += f"**References Found:** {len(ide_refs)}\n\n"
+        
+        # Group by file
+        by_file: Dict[str, list] = {}
+        for ref in ide_refs:
+            f = ref.get("file", "unknown")
+            if f not in by_file:
+                by_file[f] = []
+            by_file[f].append(ref)
+        
+        output += f"**Files Affected:** {len(by_file)}\n\n"
+        
+        for file, refs in list(by_file.items())[:10]:
+            output += f"### `{file}`\n"
+            for ref in refs[:5]:
+                line = ref.get("line", "?")
+                context = ref.get("context", "")[:80]
+                output += f"- Line {line}"
+                if context:
+                    output += f": `{context}`"
+                output += "\n"
+            if len(refs) > 5:
+                output += f"- *...and {len(refs) - 5} more in this file*\n"
+            output += "\n"
+        
+        if len(by_file) > 10:
+            output += f"*...and {len(by_file) - 10} more files*\n\n"
+    else:
+        output += "## 🔍 IDE Search Results\n\n"
+        output += "⚠️ No additional references provided from IDE search.\n"
+        output += "For comprehensive analysis, run Phase 1 first and search with the provided patterns.\n\n"
     
-    # Breaking Changes
-    output += "## 🚨 Recent Breaking Changes\n\n"
-    try:
-        breaking = await temporal_service.get_breaking_changes_since(since_commit)
-        if breaking:
-            output += f"Found **{len(breaking)}** breaking changes since `{since_commit}`:\n\n"
-            for bc in breaking[:10]:
-                symbol = bc.get('symbol_id', bc.get('symbol', 'unknown'))
-                display_name = symbol.split('/')[-1].split('#')[-1].rstrip('().') if '/' in symbol or '#' in symbol else symbol
-                change_type = bc.get('change_type', 'modified')
-                risk = bc.get('risk_level', bc.get('risk', 'unknown'))
-                output += f"- 🔴 `{display_name}` — {change_type} (risk: {risk})\n"
-            if len(breaking) > 10:
-                output += f"\n*...and {len(breaking) - 10} more*\n"
-        else:
-            output += "✅ No breaking changes detected.\n"
-    except Exception as e:
-        output += f"⚠️ Could not check breaking changes: {e}\n"
-    output += "\n"
+    # ========== Combined Analysis ==========
+    all_files = scip_files | ide_files
     
-    # Circular Dependencies
-    output += "## 🔄 Circular Dependencies\n\n"
-    if nx_graph:
-        try:
-            circular = nx_graph.find_circular_dependencies(limit=20)
-            if circular:
-                output += f"Found **{len(circular)}** circular dependency pairs:\n\n"
-                for src, tgt in circular[:10]:
-                    src_name = nx_graph.get_display_name(src)
-                    tgt_name = nx_graph.get_display_name(tgt)
-                    output += f"- `{src_name}` ↔ `{tgt_name}`\n"
-                if len(circular) > 10:
-                    output += f"\n*...and {len(circular) - 10} more*\n"
-            else:
-                output += "✅ No circular dependencies detected.\n"
-        except Exception as e:
-            output += f"⚠️ Could not check circular dependencies: {e}\n"
-    output += "\n"
+    output += "## 📈 Combined Blast Radius\n\n"
+    output += f"| Source | References | Files |\n"
+    output += f"|--------|------------|-------|\n"
+    output += f"| SCIP Static | {len(scip_refs)} | {len(scip_files)} |\n"
+    output += f"| IDE Search | {len(ide_refs)} | {len(ide_files)} |\n"
+    output += f"| **Combined** | **{len(scip_refs) + len(ide_refs)}** | **{len(all_files)}** |\n\n"
     
-    # Hotspots (already clean - only architectural symbols)
-    output += "## 🔥 Hotspots Analysis\n\n"
-    if nx_graph:
-        try:
-            hotspots = nx_graph.find_hotspots(threshold_std=1.5)
-            if hotspots:
-                output += f"Found **{len(hotspots)}** hotspots (high coupling):\n\n"
-                output += "| Symbol | Category | Dependents | File |\n"
-                output += "|--------|----------|------------|------|\n"
-                for h in hotspots[:15]:
-                    data = nx_graph.get_symbol(h) or {}
-                    name = data.get('display_name', nx_graph.get_display_name(h))
-                    category = data.get('category', '')
-                    deps = len(nx_graph.get_dependents(h))
-                    file_path = data.get('file_path', '')
-                    short_path = file_path.split('/')[-1] if file_path else ''
-                    output += f"| `{name}` | {category} | {deps} | {short_path} |\n"
-                if len(hotspots) > 15:
-                    output += f"\n*...and {len(hotspots) - 15} more*\n"
-            else:
-                output += "✅ No significant hotspots detected.\n"
-        except Exception as e:
-            output += f"⚠️ Could not detect hotspots: {e}\n"
-    output += "\n"
+    # Identify references found ONLY by IDE search (missed by SCIP)
+    ide_only_files = ide_files - scip_files
+    if ide_only_files:
+        output += "### ⚠️ References Found ONLY by IDE Search\n\n"
+        output += "These were missed by static analysis (dynamic imports, string references, etc.):\n\n"
+        for f in list(ide_only_files)[:10]:
+            output += f"- `{f}`\n"
+        if len(ide_only_files) > 10:
+            output += f"- *...and {len(ide_only_files) - 10} more*\n"
+        output += "\n"
+    
+    # ========== Risk Assessment ==========
+    output += "## 🎲 Risk Assessment\n\n"
+    
+    total_refs = len(scip_refs) + len(ide_refs)
+    total_files = len(all_files)
+    
+    # Calculate risk based on combined data
+    if total_refs == 0:
+        risk_level = "none"
+        risk_emoji = "⚪"
+        risk_msg = "No dependents found. Symbol may be unused or analysis incomplete."
+    elif total_refs <= 2:
+        risk_level = "low"
+        risk_emoji = "🟢"
+        risk_msg = "Few dependents. Changes should be straightforward."
+    elif total_refs <= 5:
+        risk_level = "medium"
+        risk_emoji = "🟡"
+        risk_msg = "Moderate number of dependents. Review all affected code."
+    elif total_refs <= 10:
+        risk_level = "high"
+        risk_emoji = "🟠"
+        risk_msg = "Many dependents. Coordinate with team before changes."
+    else:
+        risk_level = "critical"
+        risk_emoji = "🔴"
+        risk_msg = "Extensive usage. Consider deprecation strategy instead of direct changes."
+    
+    # Escalate risk if IDE found significantly more than SCIP
+    if len(ide_refs) > len(scip_refs) * 2 and len(ide_refs) > 3:
+        if risk_level in ("none", "low"):
+            risk_level = "medium"
+            risk_emoji = "🟡"
+        elif risk_level == "medium":
+            risk_level = "high"
+            risk_emoji = "🟠"
+        risk_msg += " **ESCALATED:** IDE found significantly more references than static analysis."
+    
+    output += f"**Risk Level:** {risk_emoji} **{risk_level.upper()}**\n\n"
+    output += f"{risk_msg}\n\n"
+    
+    # ========== Recommendations ==========
+    output += "## 📋 Recommendations\n\n"
+    
+    if risk_level == "critical":
+        output += "1. 🔴 **DO NOT** make breaking changes without deprecation period\n"
+        output += "2. Consider adding compatibility shim/adapter\n"
+        output += "3. Notify all dependent module owners\n"
+        output += "4. Add comprehensive test coverage first\n"
+    elif risk_level == "high":
+        output += "1. 🟠 Review ALL dependent files before proceeding\n"
+        output += "2. Create tests for each dependent usage pattern\n"
+        output += "3. Consider phased rollout\n"
+        output += "4. Have rollback plan ready\n"
+    elif risk_level == "medium":
+        output += "1. 🟡 Update all dependent call sites\n"
+        output += "2. Run full test suite after changes\n"
+        output += "3. Review for edge cases in each usage\n"
+    else:
+        output += "1. 🟢 Standard code review process\n"
+        output += "2. Ensure test coverage exists\n"
+        output += "3. Verify no dynamic references were missed\n"
+    
+    return output
+
+
+def _generate_search_patterns_response(
+    symbol_name: str,
+    file_path: Optional[str],
+    services: Dict[str, Any]
+) -> str:
+    """Generate Phase 1 response with search patterns for IDE native search."""
+    
+    output = f"# 🔍 Phase 1: Search Patterns for `{symbol_name}`\n\n"
+    output += "Use these patterns with VS Code's **search** tool to find all references.\n\n"
+    
+    # Generate patterns based on symbol characteristics
+    patterns = []
+    
+    # Basic name patterns
+    patterns.append(f"{symbol_name}")
+    
+    # Import patterns (Python)
+    patterns.append(f"from .* import .*{symbol_name}")
+    patterns.append(f"import .*{symbol_name}")
+    
+    # Usage patterns
+    patterns.append(f"{symbol_name}\\(")  # Function calls
+    patterns.append(f"{symbol_name}\\.")  # Attribute access
+    patterns.append(f":{symbol_name}")    # Type annotations
+    patterns.append(f"\\[{symbol_name}\\]")  # Generic types
+    
+    # Inheritance/composition
+    patterns.append(f"\\({symbol_name}\\)")  # Base class
+    patterns.append(f", {symbol_name}")      # Multiple inheritance
+    
+    output += "## Search Patterns\n\n"
+    output += "Execute each pattern using the VS Code search tool:\n\n"
+    output += "```\n"
+    for pattern in patterns:
+        output += f"{pattern}\n"
+    output += "```\n\n"
+    
+    output += "## Search Configuration\n\n"
+    output += "| Setting | Value |\n"
+    output += "|---------|-------|\n"
+    output += "| **Use Regex** | ✅ Yes |\n"
+    output += "| **Case Sensitive** | ✅ Yes |\n"
+    output += "| **Include** | `**/*.py, **/*.ts, **/*.js` |\n"
+    output += "| **Exclude** | `**/node_modules/**, **/__pycache__/**, **/venv/**` |\n\n"
+    
+    output += "## Workflow\n\n"
+    output += "1. **For each pattern above**, use the VS Code search tool:\n"
+    output += "   ```\n"
+    output += f"   search(query=\"{patterns[0]}\", isRegex=true, isCaseSensitive=true)\n"
+    output += "   ```\n\n"
+    output += "2. **Collect all results** into a list of references\n\n"
+    output += "3. **Call Phase 2** with your findings:\n"
+    output += "   ```json\n"
+    output += "   {\n"
+    output += f"     \"symbol_name\": \"{symbol_name}\",\n"
+    output += "     \"additional_references\": [\n"
+    output += "       {\"file\": \"path/to/file.py\", \"line\": 42, \"context\": \"...\"},\n"
+    output += "       {\"file\": \"path/to/other.py\", \"line\": 15, \"context\": \"...\"}\n"
+    output += "     ]\n"
+    output += "   }\n"
+    output += "   ```\n\n"
+    
+    output += "## Why Two Phases?\n\n"
+    output += "Static analysis (SCIP) can miss:\n"
+    output += "- Dynamic imports (`importlib.import_module`)\n"
+    output += "- String-based references (`getattr(obj, 'method_name')`)\n"
+    output += "- Configuration files referencing symbols\n"
+    output += "- Comments and documentation\n"
+    output += "- Test fixtures with indirect references\n\n"
+    output += "IDE search catches these, ensuring **complete blast radius** assessment.\n"
     
     return output
 
