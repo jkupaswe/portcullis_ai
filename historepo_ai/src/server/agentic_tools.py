@@ -264,6 +264,9 @@ For large repositories, this runs in the background:
 
 Returns a job_id to poll for status.
 Use historepo_check_job_status to monitor progress.
+
+Note: By default, uses incremental analysis (only new commits since last run).
+Set force_full=true to re-analyze all commits from scratch.
             """,
             inputSchema={
                 "type": "object",
@@ -277,6 +280,11 @@ Use historepo_check_job_status to monitor progress.
                         "type": "array",
                         "items": {"type": "string"},
                         "description": "Languages to analyze (auto-detect if empty)"
+                    },
+                    "force_full": {
+                        "type": "boolean",
+                        "description": "Force full re-analysis (ignore cached results)",
+                        "default": False
                     },
                     "repo_path": {
                         "type": "string",
@@ -865,7 +873,11 @@ async def handle_agentic_tool(
     elif name == "historepo_start_full_analysis":
         max_commits = arguments.get("max_commits", 100)
         languages = arguments.get("languages")
-        
+        force_full = arguments.get("force_full", False)
+
+        # When force_full=True, use incremental=False to re-analyze all commits
+        incremental = not force_full
+
         if not services.get("temporal"):
             return [TextContent(
                 type="text",
@@ -874,21 +886,21 @@ async def handle_agentic_tool(
         router = get_agentic_router()
         # Create async job
         job_id = router.create_job("full_analysis")
-        
+
         # Create a progress callback that updates the job status
         def progress_callback(progress: float, message: str = ""):
             """Thread-safe callback to update job progress."""
             router.update_job_progress(job_id, progress, message)
-        
+
         # Define the work function with progress reporting
         async def do_analysis():
             return await services["temporal"].analyze_repository(
                 max_commits=max_commits,
                 languages=languages,
-                incremental=True,
+                incremental=incremental,
                 progress_callback=progress_callback  # Pass the callback!
             )
-        
+
         # Start in background (convert async to sync for executor)
         import asyncio
         def sync_wrapper():
@@ -897,16 +909,20 @@ async def handle_agentic_tool(
                 return loop.run_until_complete(do_analysis())
             finally:
                 loop.close()
-        
+
         router.start_job(job_id, sync_wrapper)
-        
+
+        analysis_mode = "incremental (new commits only)" if incremental else "full (re-analyzing all)"
         return [TextContent(
             type="text",
-            text=f"# 🚀 Full Analysis Started\n\n"
-                 f"**Job ID:** `{job_id}`\n\n"
-                 f"Analyzing up to {max_commits} commits.\n\n"
+            text=f"# 🚀 Analysis Started\n\n"
+                 f"**Job ID:** `{job_id}`\n"
+                 f"**Mode:** {analysis_mode}\n"
+                 f"**Max commits:** {max_commits}\n\n"
                  f"Poll status with:\n```\n/historepo_check_job_status job_id=\"{job_id}\"\n```\n\n"
-                 f"This may take several minutes for large repositories."
+                 f"This may take several minutes for large repositories.\n\n"
+                 f"*Tip: If analysis completes instantly, the repository may already be indexed. "
+                 f"Use `force_full=true` to re-analyze from scratch.*"
         )]
         
 
@@ -945,8 +961,13 @@ async def handle_agentic_tool(
             result = status["result"]
             output += "## ✅ Analysis Complete\n\n"
             if hasattr(result, 'commits_analyzed'):
-                output += f"- Commits analyzed: {result.commits_analyzed}\n"
-                output += f"- Symbols tracked: {result.symbols_tracked}\n"
+                commits = getattr(result, 'commits_analyzed', 0)
+                symbols = getattr(result, 'symbols_tracked', 0)
+                output += f"- Commits analyzed: {commits}\n"
+                output += f"- Symbols tracked: {symbols}\n"
+                if commits == 0:
+                    output += "\n⚠️ **No new commits to analyze.** Repository may already be indexed.\n"
+                    output += "Use `force_full=true` to re-analyze from scratch.\n"
         
         if state == "failed" and status.get("error"):
             output += f"## ❌ Error\n\n```\n{status['error']}\n```\n"
