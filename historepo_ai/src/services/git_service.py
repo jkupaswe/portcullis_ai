@@ -34,7 +34,12 @@ class GitService:
         try:
             commits = list(self.repo.iter_commits(paths=file_path, max_count=limit))
             if not commits:
-                print(f"[GitService] No commits found for file: {file_path}", file=sys.stderr)
+                # Avoid warning users when a file is newly created and not yet committed.
+                # Only log if the file does not currently exist in the working tree,
+                # which is more indicative of a potential issue.
+                full_path = file_path if os.path.isabs(file_path) else os.path.join(self.repo_path, file_path)
+                if not os.path.exists(full_path):
+                    print(f"[GitService] No commits found for file: {file_path}", file=sys.stderr)
             return commits
         except Exception as e:
             print(f"[GitService] Error getting commits for {file_path}: {type(e).__name__}: {e}", file=sys.stderr)
