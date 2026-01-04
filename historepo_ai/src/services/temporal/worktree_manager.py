@@ -90,12 +90,24 @@ class WorktreeManager:
         cmd = ["git"] + list(args)
         cwd = cwd or self.repo_path
 
-        process = await asyncio.create_subprocess_exec(
-            *cmd,
-            cwd=cwd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
+        try:
+            process = await asyncio.wait_for(
+                asyncio.create_subprocess_exec(
+                    *cmd,
+                    cwd=cwd,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE
+                ),
+                timeout=timeout,
+            )
+        except asyncio.TimeoutError:
+            raise WorktreeError(f"Git command failed to start within {timeout}s: {' '.join(cmd)}")
+        except FileNotFoundError as e:
+            raise WorktreeError(
+                "Git executable not found. Ensure Git is installed and available in PATH."
+            ) from e
+        except OSError as e:
+            raise WorktreeError(f"Failed to start git process: {e}") from e
 
         try:
             stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
