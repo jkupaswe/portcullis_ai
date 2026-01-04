@@ -32,6 +32,7 @@
   },
   "activationEvents": [
     "onStartupFinished",
+    "onView:workbench.panel.chat",
     "workspaceContains:.git/config",
     "workspaceContains:**/.git/config",
     "onCommand:historepo.initialize",
