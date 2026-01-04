@@ -207,8 +207,10 @@ class WorktreeManager:
                     shutil.rmtree(path, ignore_errors=False)  # Don't ignore errors
             except Exception as e:
                 print(f"[WorktreeManager] rmtree failed: {e}", file=sys.stderr)
-                # Directory still exists - don't update tracking
-                return False
+                # If the directory is still present, treat this as a failure and keep tracking
+                if os.path.exists(path):
+                    # Directory still exists - don't update tracking
+                    return False
 
             # At this point git still tracks the worktree, but the directory may be gone.
             # Prune stale worktree metadata to keep git's state consistent.
