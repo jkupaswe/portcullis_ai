@@ -47,8 +47,18 @@ async def retry_with_exponential_backoff(
             # Retry on 5xx errors (server errors) and 429 (rate limit)
             if e.response.status_code >= 500 or e.response.status_code == 429:
                 if attempt < max_retries:
-                    print(f"[LLM] HTTP {e.response.status_code}, retrying in {delay}s (attempt {attempt + 1}/{max_retries})", file=sys.stderr)
-                    await asyncio.sleep(delay)
+                    wait_time = delay
+                    # For rate limiting, respect Retry-After header when present
+                    if e.response.status_code == 429:
+                        retry_after = e.response.headers.get("Retry-After")
+                        if retry_after is not None:
+                            try:
+                                wait_time = float(retry_after)
+                            except ValueError:
+                                # Fallback to exponential backoff delay on malformed header
+                                wait_time = delay
+                    print(f"[LLM] HTTP {e.response.status_code}, retrying in {wait_time}s (attempt {attempt + 1}/{max_retries})", file=sys.stderr)
+                    await asyncio.sleep(wait_time)
                     delay = min(delay * exponential_base, max_delay)
                     continue
             # Don't retry on 4xx client errors (except 429)
