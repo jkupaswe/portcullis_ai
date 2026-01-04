@@ -422,42 +422,7 @@ async def handle_temporal_tool(
         output += "- Use `get_temporal_context` for a holistic view\n"
         
         return [TextContent(type="text", text=output)]
-    
-# ============== get_temporal_context ==============
-    elif name == "get_temporal_context":
-        context = await temporal_service.get_temporal_context()
-        
-        if context.get('error'):
-            return [TextContent(type="text", text=f"❌ {context['error']}")]
-        
-        # Format the output - now all data is clean by construction
-        output = "# Temporal Codebase Understanding\n\n"
-        output += "## Repository State\n"
-        output += f"- Current commit: {context.get('current_commit', 'N/A')[:8]}\n"
-        output += f"- Age: {context.get('repository_age_days', 0)} days\n"
-        output += f"- Commits analyzed: {context.get('total_commits_analyzed', 0)}\n"
-        output += f"- Symbols tracked: {context.get('symbols_tracked', 0)}\n\n"
-        
-        output += "## Dependency Analysis\n"
-        deps = context.get('dependencies', {})
-        output += f"- Total dependencies: {deps.get('total', 0)}\n"
-        output += f"- Circular dependencies: {context.get('circular_dependencies', 0)}\n\n"
-        
-        # Hotspots - now all meaningful
-        hotspot_names = context.get('hotspot_names', [])
-        if hotspot_names:
-            output += "## Top Hotspots (High Coupling)\n\n"
-            for name in hotspot_names[:10]:
-                output += f"- `{name}`\n"
-            output += "\n"
-        
-        output += "## Risk Assessment\n"
-        output += f"- High-risk symbols: {context.get('high_risk_symbols', 0)}\n"
-        output += f"- Recent breaking changes: {context.get('breaking_changes', 0)}\n"
-        output += f"- Architectural insights: {context.get('architectural_insights', 0)}\n"
-        
-        return [TextContent(type="text", text=output)]
-    
+
     # ============== get_symbol_evolution ==============
     elif name == "get_symbol_evolution":
         symbol_name = arguments["symbol_name"]
@@ -764,9 +729,9 @@ async def handle_temporal_tool(
         output += f"- Architectural insights: {context.get('architectural_insights', 0)}\n"
         
         return [TextContent(type="text", text=output)]
-    
+
     # ============== Garbage Collection Tools ==============
-    if name == "cleanup_worktrees":
+    elif name == "cleanup_worktrees":
         from services.temporal.worktree_gc import WorktreeGarbageCollector
         
         max_age_hours = arguments.get("max_age_hours", 2)

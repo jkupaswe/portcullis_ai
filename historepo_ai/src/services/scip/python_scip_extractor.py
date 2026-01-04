@@ -466,7 +466,7 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
                 f"`{file_path}`/",
                 f"`{cls.name}`#"
             )
-            
+
             occurrences.append(Occurrence(
                 range=Range(
                     start=Position(cls.line_number - 1, 0),
@@ -475,13 +475,63 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
                 symbol=symbol_str,
                 symbol_roles=SymbolRole.DEFINITION
             ))
-            
+
             symbol_infos.append(SymbolInformation(
                 symbol=symbol_str,
                 documentation=[cls.docstring] if hasattr(cls, 'docstring') and cls.docstring else [],
                 display_name=cls.name
             ))
-        
+
+        # Process imports - CRITICAL for dependency tracking
+        for imp in symbols.get("imports", []):
+            # Handle both dict and object imports
+            if isinstance(imp, dict):
+                module_name = imp.get("module", "")
+                imported_names = imp.get("names", [])
+                line_number = imp.get("line_number", 1)
+            else:
+                module_name = getattr(imp, "module", "")
+                imported_names = getattr(imp, "names", [])
+                line_number = getattr(imp, "line_number", 1)
+
+            # Create occurrence for the import statement itself
+            if module_name:
+                import_symbol = SCIPSymbol.create(
+                    "scip-python",
+                    "python",
+                    f"`{module_name}`/",
+                    ""
+                )
+
+                occurrences.append(Occurrence(
+                    range=Range(
+                        start=Position(line_number - 1, 0),
+                        end=Position(line_number - 1, len(module_name))
+                    ),
+                    symbol=import_symbol,
+                    symbol_roles=SymbolRole.REFERENCE
+                ))
+
+            # Create occurrences for each imported name (from X import a, b, c)
+            for imported_name in imported_names:
+                name = imported_name if isinstance(imported_name, str) else imported_name.get("name", "")
+                if name:
+                    name_symbol = SCIPSymbol.create(
+                        "scip-python",
+                        "python",
+                        f"`{module_name}`/" if module_name else "",
+                        f"{name}."
+                    )
+
+                    occurrences.append(Occurrence(
+                        range=Range(
+                            start=Position(line_number - 1, 0),
+                            end=Position(line_number - 1, len(name))
+                        ),
+                        symbol=name_symbol,
+                        symbol_roles=SymbolRole.REFERENCE | SymbolRole.IMPORT
+                    ))
+
         return Document(
             relative_path=file_path,
             language=Language.PYTHON,

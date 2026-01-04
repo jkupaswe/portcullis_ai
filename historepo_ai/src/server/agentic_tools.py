@@ -372,7 +372,11 @@ async def handle_agentic_tool(
     
     if name == "historepo_quick_safety_check":
         result = await _handle_quick_safety_check(arguments, services)
-    
+
+        return [TextContent(type="text", text=result)]
+
+    if name == "historepo_search_then_impact":
+        result = await _handle_search_then_impact(arguments, services)
         return [TextContent(type="text", text=result)]
 
     if name == "historepo_why_does_this_exist":
