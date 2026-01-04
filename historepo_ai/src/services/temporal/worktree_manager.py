@@ -210,6 +210,14 @@ class WorktreeManager:
                 # Directory still exists - don't update tracking
                 return False
 
+            # At this point git still tracks the worktree, but the directory may be gone.
+            # Prune stale worktree metadata to keep git's state consistent.
+            prune_result = await self._run_git("worktree", "prune")
+            if prune_result.returncode != 0:
+                print(
+                    f"[WorktreeManager] git worktree prune failed after manual removal for {commit_hash[:8]}",
+                    file=sys.stderr,
+                )
         # Only update tracking if directory actually removed
         if result.returncode == 0 or not os.path.exists(path):
             async with self._lock:
