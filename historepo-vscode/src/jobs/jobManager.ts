@@ -192,6 +192,24 @@ export class JobManager implements vscode.Disposable {
             .slice(0, limit);
     }
 
+    async refreshAllJobStatuses(): Promise<void> {
+        const activeJobs = this.getActiveJobs();
+        for (const job of activeJobs) {
+            try {
+                const status = await this.client.checkJobStatus(job.id);
+                job.status = status;
+                this._onJobUpdate.fire(job);
+
+                if (this.isTerminalState(status.state)) {
+                    this.stopPolling(job.id);
+                    this._onJobComplete.fire(job);
+                }
+            } catch (error) {
+                this.logger.error(`Failed to refresh job ${job.id}`, error);
+            }
+        }
+    }
+
     dispose(): void {
         // Stop all polling
         for (const [jobId] of this.pollingIntervals) {
