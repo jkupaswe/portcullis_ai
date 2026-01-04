@@ -383,11 +383,11 @@ async def handle_agentic_tool(
 
         return [TextContent(type="text", text=result)]
 
-    if name == "historepo_search_then_impact":
+    elif name == "historepo_search_then_impact":
         result = await _handle_search_then_impact(arguments, services)
         return [TextContent(type="text", text=result)]
 
-    if name == "historepo_why_does_this_exist":
+    elif name == "historepo_why_does_this_exist":
         file_path = arguments["file_path"]
         symbol_name = arguments.get("symbol_name")
         
