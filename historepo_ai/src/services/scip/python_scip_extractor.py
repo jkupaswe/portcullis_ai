@@ -509,7 +509,7 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
                         end=Position(line_number - 1, len(module_name))
                     ),
                     symbol=import_symbol,
-                    symbol_roles=SymbolRole.REFERENCE
+                    symbol_roles=SymbolRole.IMPORT | SymbolRole.READ_ACCESS
                 ))
 
             # Create occurrences for each imported name (from X import a, b, c)
@@ -529,7 +529,7 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
                             end=Position(line_number - 1, len(name))
                         ),
                         symbol=name_symbol,
-                        symbol_roles=SymbolRole.REFERENCE | SymbolRole.IMPORT
+                        symbol_roles=SymbolRole.IMPORT | SymbolRole.READ_ACCESS
                     ))
 
         return Document(
