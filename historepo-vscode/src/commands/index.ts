@@ -1,10 +1,13 @@
 import * as vscode from 'vscode';
+import * as path from 'path';
+import * as fs from 'fs';
 import { HistorepoMCPClient } from '../mcp/client';
 import { MCPLifecycleManager } from '../mcp/lifecycle';
 import { JobManager } from '../jobs/jobManager';
 import { Logger } from '../utils/logger';
 import { ContextManager } from '../utils/context';
 import { getConfig } from '../utils/config';
+import { getMCPServerConfig } from '../mcp/serverProvider';
 
 interface CommandServices {
     mcpClient: HistorepoMCPClient;
@@ -372,6 +375,51 @@ export function registerCommands(
                 logger.error('Failed to stop backend', error);
                 vscode.window.showErrorMessage(
                     `Failed to stop backend: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
+
+    // Enable MCP Tools command - helps users configure MCP server for Copilot
+    context.subscriptions.push(
+        vscode.commands.registerCommand('historepo.enableMCPTools', async () => {
+            try {
+                const config = vscode.workspace.getConfiguration();
+                const mcpServerConfig = getMCPServerConfig(context);
+
+                // Get existing MCP servers config
+                const existingServers = config.get<Record<string, unknown>>('mcp.servers') || {};
+
+                // Merge in Historepo config
+                const updatedServers = {
+                    ...existingServers,
+                    ...mcpServerConfig
+                };
+
+                // Update global settings
+                await config.update('mcp.servers', updatedServers, vscode.ConfigurationTarget.Global);
+
+                // Remove from disabled list if present
+                const disabledServers = config.get<string[]>('mcp.disabledServers') || [];
+                if (disabledServers.includes('historepo-ai')) {
+                    const updatedDisabled = disabledServers.filter(s => s !== 'historepo-ai');
+                    await config.update('mcp.disabledServers', updatedDisabled, vscode.ConfigurationTarget.Global);
+                }
+
+                vscode.window.showInformationMessage(
+                    '✅ Historepo MCP tools enabled! Restart VS Code or reload the window for changes to take effect.',
+                    'Reload Window'
+                ).then(choice => {
+                    if (choice === 'Reload Window') {
+                        vscode.commands.executeCommand('workbench.action.reloadWindow');
+                    }
+                });
+
+                logger.info('MCP tools enabled via command');
+            } catch (error) {
+                logger.error('Failed to enable MCP tools', error);
+                vscode.window.showErrorMessage(
+                    `Failed to enable MCP tools: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })

@@ -132,6 +132,12 @@
         "title": "Stop Backend",
         "category": "Historepo",
         "icon": "$(debug-stop)"
+      },
+      {
+        "command": "historepo.enableMCPTools",
+        "title": "Enable MCP Tools for Copilot",
+        "category": "Historepo",
+        "icon": "$(extensions)"
       }
     ],
     "viewsContainers": {
@@ -170,7 +176,7 @@
     "viewsWelcome": [
       {
         "view": "historepo.welcome",
-        "contents": "Welcome to Historepo!\n\nAnalyze your repository's code history to make safer changes.\n\n[Initialize Historepo](command:historepo.initialize)\n\nLearn more about [Historepo](https://github.com/jkupaswe/historepo_ai)."
+        "contents": "Welcome to Historepo!\n\nAnalyze your repository's code history to make safer changes.\n\n[Initialize Historepo](command:historepo.initialize)\n\n[Enable MCP Tools for Copilot](command:historepo.enableMCPTools)\n\nUse `@historepo` in Copilot Chat for temporal code intelligence.\n\nLearn more about [Historepo](https://github.com/jkupaswe/historepo_ai)."
       },
       {
         "view": "historepo.jobs",
