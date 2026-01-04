@@ -85,7 +85,8 @@ export async function activate(
     });
 
     jobManager.onJobComplete((job) => {
-      // Handle completion notifications and context updates
+      // Note: Status bar already updated by onJobUpdate which fires before onJobComplete
+      // This handler only handles completion-specific logic (notifications, context)
 
       if (job.status.state === "completed") {
         vscode.window.showInformationMessage(

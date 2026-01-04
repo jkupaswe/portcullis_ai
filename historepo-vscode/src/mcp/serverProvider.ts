@@ -480,7 +480,8 @@ export function registerMCPServerProvider(
     const disposable = vscode.lm.registerMcpServerDefinitionProvider(
       "historepo-ai",
       {
-        // EventEmitter for notifying VS Code of server definition changes
+        // Server definitions are static for extension lifetime, so no change events needed
+        // Using a no-op event since definitions never change dynamically
         onDidChangeMcpServerDefinitions: new vscode.EventEmitter<void>().event,
 
         provideMcpServerDefinitions: async (

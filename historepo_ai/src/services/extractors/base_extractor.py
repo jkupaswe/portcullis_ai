@@ -61,6 +61,22 @@ class SymbolInfo:
             "modifiers": list(self.modifiers)
         }
 
+    @classmethod
+    def from_dict(cls, data: dict) -> "SymbolInfo":
+        """Create SymbolInfo from dictionary."""
+        return cls(
+            name=data["name"],
+            type=SymbolType(data["type"]),
+            line_number=data["line_number"],
+            column=data.get("column", 0),  # Default for backward compatibility
+            parameters=data.get("parameters", []),
+            return_type=data.get("return_type"),
+            is_async=data.get("is_async", False),
+            is_exported=data.get("is_exported", False),
+            docstring=data.get("docstring"),
+            modifiers=set(data.get("modifiers", []))
+        )
+
 
 class BaseExtractor(ABC):
     """Abstract base class for symbol extractors."""

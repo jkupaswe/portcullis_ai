@@ -4369,11 +4369,12 @@ class TemporalSCIPService:
                 }
             
             # Restore breaking change alerts
-            if 'recent_breaking_changes' in context_dict and context_dict['recent_breaking_changes']:
+            recent_breaking_changes = context_dict.get('recent_breaking_changes')
+            if recent_breaking_changes is not None:
                 from models.temporal_schemas import BreakingChangeAlert
                 self._breaking_change_alerts = [
                     BreakingChangeAlert.from_dict(bc) if isinstance(bc, dict) else bc
-                    for bc in context_dict['recent_breaking_changes']
+                    for bc in recent_breaking_changes
                 ]
                 print(f"[TemporalSCIP] Restored {len(self._breaking_change_alerts)} breaking change alerts", file=sys.stderr)
             else:

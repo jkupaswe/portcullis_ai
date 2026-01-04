@@ -15,14 +15,10 @@ import sys
 import pytest
 from dataclasses import dataclass
 from unittest.mock import Mock, AsyncMock, patch, MagicMock
-from typing import Dict, Any, List
-
 # Add src to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from models.scip_schemas import (
-    Language, Document, SymbolRole, Range, Position
-)
+from models.scip_schemas import SymbolRole
 
 
 # ============== Fix 1: Python Tree-sitter Import Extraction ==============

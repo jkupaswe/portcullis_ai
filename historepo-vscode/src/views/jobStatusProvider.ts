@@ -31,6 +31,7 @@ class JobTreeItem extends vscode.TreeItem {
             this.iconPath = JobTreeItem.getIcon(job);
 
             // Set contextValue for menu filtering - use 'cancellable' for running/pending jobs
+            // Note: Check both enum and string values as MCP protocol responses may serialize states as strings
             const isActive = job.status.state === JobState.RUNNING ||
                            job.status.state === JobState.PENDING ||
                            job.status.state === 'running' ||
