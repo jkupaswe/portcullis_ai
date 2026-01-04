@@ -454,48 +454,58 @@ export function registerMCPServerProvider(
 ): void {
   log.info("Registering MCP server provider for Copilot integration");
 
-  // Register the MCP server definition provider (declared in package.json mcpServerDefinitionProviders)
-  // This is the standard way to expose MCP servers to VS Code/Copilot
-  const provider: vscode.McpServerDefinitionProvider = {
-    provideMcpServerDefinitions: async (
-      token: vscode.CancellationToken
-    ): Promise<vscode.McpServerDefinition[]> => {
-      const pythonPath = getBundledPythonPath(context);
-      const serverPath = getServerScriptPath(context);
-      const workspaceFolder =
-        vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || "";
-
-      log.debug(`MCP Server - Python: ${pythonPath}`);
-      log.debug(`MCP Server - Script: ${serverPath}`);
-      log.debug(`MCP Server - Workspace: ${workspaceFolder}`);
-
-      // Build enhanced PATH for scip-python
-      const enhancedEnv = getEnhancedEnv(context, workspaceFolder);
-
-      // Use the McpStdioServerDefinition class
-      const serverDef = new vscode.McpStdioServerDefinition(
-        "Historepo Temporal Intelligence", // label
-        pythonPath, // command
-        [serverPath], // args
-        enhancedEnv, // env with enhanced PATH
-        "0.1.0" // version
-      );
-
-      // Set working directory
-      if (workspaceFolder) {
-        serverDef.cwd = vscode.Uri.file(workspaceFolder);
-      }
-
-      return [serverDef];
-    },
-  };
-
   try {
+    const pythonPath = getBundledPythonPath(context);
+    const serverPath = getServerScriptPath(context);
+
     // Register using the mcpServerDefinitionProviders contribution point
+    // with proper EventEmitter pattern for auto-enablement
     const disposable = vscode.lm.registerMcpServerDefinitionProvider(
-      "historepo-ai", // Must match the id in package.json mcpServerDefinitionProviders
-      provider
+      "historepo-ai",
+      {
+        // EventEmitter to notify VS Code of server definition changes
+        onDidChangeMcpServerDefinitions: new vscode.EventEmitter<void>().event,
+
+        provideMcpServerDefinitions: async (
+          token: vscode.CancellationToken
+        ): Promise<vscode.McpServerDefinition[]> => {
+          const workspaceFolder =
+            vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || "";
+
+          log.debug(`MCP Server - Python: ${pythonPath}`);
+          log.debug(`MCP Server - Script: ${serverPath}`);
+          log.debug(`MCP Server - Workspace: ${workspaceFolder}`);
+
+          // Build enhanced PATH for scip-python
+          const enhancedEnv = getEnhancedEnv(context, workspaceFolder);
+
+          // Create McpStdioServerDefinition with object parameter
+          const serverDef = new vscode.McpStdioServerDefinition(
+            "Historepo Temporal Intelligence", // label
+            pythonPath, // command
+            [serverPath], // args
+            enhancedEnv, // env with enhanced PATH
+            "0.1.0" // version
+          );
+
+          // Set working directory
+          if (workspaceFolder) {
+            serverDef.cwd = vscode.Uri.file(workspaceFolder);
+          }
+
+          return [serverDef];
+        },
+
+        resolveMcpServerDefinition: async (
+          server: vscode.McpServerDefinition,
+          token: vscode.CancellationToken
+        ): Promise<vscode.McpServerDefinition> => {
+          // Return the server definition as-is (already fully resolved)
+          return server;
+        },
+      }
     );
+
     context.subscriptions.push(disposable);
     log.info("MCP server definition provider registered successfully");
   } catch (error) {
