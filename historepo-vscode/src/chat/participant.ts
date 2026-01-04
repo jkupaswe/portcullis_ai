@@ -158,13 +158,20 @@ export function registerChatParticipant(
           break;
         }
 
-        case "stop": {
-          stream.markdown("🛑 Stopping Historepo backend...\n\n");
-          try {
-            await lifecycleManager.stop();
-            stream.markdown("✅ Backend stopped successfully.");
-          } catch (error) {
-            stream.markdown(`❌ Failed to stop backend: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        case "cancel": {
+          const activeJobs = jobManager.getActiveJobs();
+          if (activeJobs.length === 0) {
+            stream.markdown("ℹ️ No active analysis jobs to cancel.");
+          } else {
+            stream.markdown(`🛑 Cancelling ${activeJobs.length} active job(s)...\n\n`);
+            for (const job of activeJobs) {
+              try {
+                await jobManager.cancelJob(job.id);
+                stream.markdown(`✅ Cancelled job \`${job.id.slice(0, 8)}\` (${job.type})\n`);
+              } catch (error) {
+                stream.markdown(`❌ Failed to cancel job \`${job.id.slice(0, 8)}\`: ${error instanceof Error ? error.message : 'Unknown error'}\n`);
+              }
+            }
           }
           break;
         }
@@ -183,12 +190,12 @@ export function registerChatParticipant(
 | \`@historepo /analyze\` | Start full repository analysis |
 | \`@historepo /status\` | Check backend connection status |
 | \`@historepo /jobs\` | Refresh and show analysis job statuses |
-| \`@historepo /stop\` | Stop the Historepo backend server |
+| \`@historepo /cancel\` | Cancel running analysis job |
 
 **Examples:**
 - \`@historepo is it safe to remove this function?\`
 - \`@historepo /history processData\`
-- \`@historepo /jobs\`
+- \`@historepo /cancel\`
 `);
           } else {
             // Handle natural language queries

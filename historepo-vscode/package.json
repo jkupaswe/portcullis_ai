@@ -72,8 +72,8 @@
             "description": "Refresh and show analysis job statuses"
           },
           {
-            "name": "stop",
-            "description": "Stop the Historepo backend server"
+            "name": "cancel",
+            "description": "Cancel the currently running analysis job"
           }
         ]
       }
