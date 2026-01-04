@@ -27,14 +27,14 @@ export class JobManager implements vscode.Disposable {
         private logger: Logger
     ) {}
 
-    async startFullAnalysis(maxCommits: number = 100): Promise<string> {
+    async startFullAnalysis(maxCommits: number = 100, forceFull: boolean = false): Promise<string> {
         if (!this.client.isConnected()) {
             throw new Error('MCP server not connected. Please initialize Historepo first.');
         }
 
-        this.logger.info(`Starting full analysis with max_commits=${maxCommits}`);
+        this.logger.info(`Starting full analysis with max_commits=${maxCommits}, force_full=${forceFull}`);
 
-        const jobId = await this.client.startFullAnalysis(maxCommits);
+        const jobId = await this.client.startFullAnalysis(maxCommits, forceFull);
 
         const job: TrackedJob = {
             id: jobId,

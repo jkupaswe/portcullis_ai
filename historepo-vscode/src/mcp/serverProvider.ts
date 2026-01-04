@@ -300,7 +300,10 @@ Analysis includes:
 - Indexing all commits with SCIP
 - Building dependency graphs
 - Detecting breaking changes
-- Calculating stability metrics`,
+- Calculating stability metrics
+
+By default, uses incremental analysis (only new commits since last run).
+Set force_full=true to re-analyze all commits from scratch.`,
         inputSchema: {
           type: "object",
           properties: {
@@ -308,6 +311,12 @@ Analysis includes:
               type: "integer",
               description: "Maximum commits to analyze (default: 100)",
               default: 100,
+            },
+            force_full: {
+              type: "boolean",
+              description:
+                "Force full re-analysis (ignore cached results). Default: false",
+              default: false,
             },
           },
         },
