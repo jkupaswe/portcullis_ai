@@ -200,8 +200,9 @@ class SCIPStore(BaseStore):
             if temp_path.exists():
                 try:
                     temp_path.unlink()
-                except Exception:
-                    pass
+                except Exception as cleanup_err:
+                    # Best-effort cleanup; log but do not raise to avoid masking original error
+                    print(f"[SCIPStore] Failed to remove temporary index file {temp_path}: {cleanup_err}", file=sys.stderr)
             return False
     
     async def get_index(self, repo_id: str, commit_hash: str) -> Optional[Dict[str, Any]]:
