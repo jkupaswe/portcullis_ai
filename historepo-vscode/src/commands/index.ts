@@ -5,6 +5,7 @@ import { JobManager } from '../jobs/jobManager';
 import { Logger } from '../utils/logger';
 import { ContextManager } from '../utils/context';
 import { getConfig } from '../utils/config';
+import { getMCPServerConfig } from '../mcp/serverProvider';
 
 interface CommandServices {
     mcpClient: HistorepoMCPClient;
@@ -112,11 +113,11 @@ export function registerCommands(
         })
     );
 
-    // Cancel job command
+    // Cancel job command (via command palette / quick pick)
     context.subscriptions.push(
         vscode.commands.registerCommand('historepo.cancelJob', async () => {
             const activeJobs = jobManager.getActiveJobs();
-            
+
             if (activeJobs.length === 0) {
                 vscode.window.showInformationMessage('No active jobs to cancel.');
                 return;
@@ -141,6 +142,41 @@ export function registerCommands(
                     vscode.window.showInformationMessage('Job cancelled.');
                 }
             }
+        })
+    );
+
+    // Cancel job from tree view inline button
+    context.subscriptions.push(
+        vscode.commands.registerCommand('historepo.cancelJobFromTree', async (treeItem: { id?: string; job?: { id: string } }) => {
+            // The treeItem can be a JobTreeItem with job property or just have an id
+            const jobId = treeItem?.job?.id || treeItem?.id;
+
+            if (!jobId) {
+                logger.warn('Cancel from tree: No job ID found in tree item');
+                vscode.window.showWarningMessage('Unable to identify the job to cancel.');
+                return;
+            }
+
+            const job = jobManager.getJob(jobId);
+            if (!job) {
+                vscode.window.showWarningMessage(`Job ${jobId} not found.`);
+                return;
+            }
+
+            // Confirm if job has made significant progress
+            if (job.status.progress > 0.5) {
+                const confirm = await vscode.window.showWarningMessage(
+                    `This job is ${Math.round(job.status.progress * 100)}% complete. Cancel anyway?`,
+                    'Cancel Job',
+                    'Keep Running'
+                );
+                if (confirm !== 'Cancel Job') {
+                    return;
+                }
+            }
+
+            await jobManager.cancelJob(jobId);
+            logger.info(`Job ${jobId} cancelled from sidebar`);
         })
     );
 
@@ -170,6 +206,262 @@ export function registerCommands(
                 logger.error('Failed to restart server', error);
                 vscode.window.showErrorMessage(
                     `Failed to restart server: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
+
+    // Quick Safety Check command - works on current file/selection
+    context.subscriptions.push(
+        vscode.commands.registerCommand('historepo.quickSafetyCheck', async () => {
+            if (!mcpClient.isConnected()) {
+                vscode.window.showWarningMessage('Historepo is not initialized. Run "Historepo: Initialize" first.');
+                return;
+            }
+
+            const editor = vscode.window.activeTextEditor;
+            if (!editor) {
+                vscode.window.showWarningMessage('No active editor. Open a file to check.');
+                return;
+            }
+
+            const filePath = vscode.workspace.asRelativePath(editor.document.uri);
+            const selection = editor.selection;
+            const lineNumber = selection.isEmpty ? undefined : selection.start.line + 1;
+
+            try {
+                const result = await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: 'Running safety check...',
+                        cancellable: false
+                    },
+                    async () => {
+                        return await mcpClient.callTool('historepo_quick_safety_check', {
+                            file_path: filePath,
+                            line_number: lineNumber
+                        });
+                    }
+                );
+
+                // Show result in output channel
+                logger.info(`Safety Check Results:\n${JSON.stringify(result, null, 2)}`);
+                logger.show();
+            } catch (error) {
+                logger.error('Safety check failed', error);
+                vscode.window.showErrorMessage(
+                    `Safety check failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
+
+    // Why Does This Exist command - explains code purpose
+    context.subscriptions.push(
+        vscode.commands.registerCommand('historepo.whyDoesThisExist', async () => {
+            if (!mcpClient.isConnected()) {
+                vscode.window.showWarningMessage('Historepo is not initialized. Run "Historepo: Initialize" first.');
+                return;
+            }
+
+            const editor = vscode.window.activeTextEditor;
+            if (!editor) {
+                vscode.window.showWarningMessage('No active editor. Open a file to analyze.');
+                return;
+            }
+
+            const filePath = vscode.workspace.asRelativePath(editor.document.uri);
+            const selection = editor.selection;
+
+            // Try to get symbol name from selection or word at cursor
+            let symbolName: string | undefined;
+            if (!selection.isEmpty) {
+                symbolName = editor.document.getText(selection);
+            } else {
+                const wordRange = editor.document.getWordRangeAtPosition(selection.active);
+                if (wordRange) {
+                    symbolName = editor.document.getText(wordRange);
+                }
+            }
+
+            try {
+                const result = await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: 'Analyzing code origin...',
+                        cancellable: false
+                    },
+                    async () => {
+                        return await mcpClient.callTool('historepo_why_does_this_exist', {
+                            file_path: filePath,
+                            symbol_name: symbolName
+                        });
+                    }
+                );
+
+                logger.info(`Why Does This Exist:\n${JSON.stringify(result, null, 2)}`);
+                logger.show();
+            } catch (error) {
+                logger.error('Analysis failed', error);
+                vscode.window.showErrorMessage(
+                    `Analysis failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
+
+    // Show Symbol History command
+    context.subscriptions.push(
+        vscode.commands.registerCommand('historepo.showSymbolHistory', async () => {
+            if (!mcpClient.isConnected()) {
+                vscode.window.showWarningMessage('Historepo is not initialized. Run "Historepo: Initialize" first.');
+                return;
+            }
+
+            const editor = vscode.window.activeTextEditor;
+            if (!editor) {
+                vscode.window.showWarningMessage('No active editor. Open a file to see symbol history.');
+                return;
+            }
+
+            // Get symbol name from selection or word at cursor
+            const selection = editor.selection;
+            let symbolName: string | undefined;
+
+            if (!selection.isEmpty) {
+                symbolName = editor.document.getText(selection);
+            } else {
+                const wordRange = editor.document.getWordRangeAtPosition(selection.active);
+                if (wordRange) {
+                    symbolName = editor.document.getText(wordRange);
+                }
+            }
+
+            if (!symbolName) {
+                symbolName = await vscode.window.showInputBox({
+                    prompt: 'Enter symbol name to look up',
+                    placeHolder: 'e.g., MyClass, myFunction'
+                });
+            }
+
+            if (!symbolName) {
+                return;
+            }
+
+            try {
+                const result = await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: `Loading history for ${symbolName}...`,
+                        cancellable: false
+                    },
+                    async () => {
+                        return await mcpClient.callTool('get_symbol_evolution', {
+                            symbol_name: symbolName,
+                            include_usages: true
+                        });
+                    }
+                );
+
+                logger.info(`Symbol History for ${symbolName}:\n${JSON.stringify(result, null, 2)}`);
+                logger.show();
+            } catch (error) {
+                logger.error('Failed to get symbol history', error);
+                vscode.window.showErrorMessage(
+                    `Failed to get symbol history: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
+
+    // Refresh Jobs command
+    context.subscriptions.push(
+        vscode.commands.registerCommand('historepo.refreshJobs', async () => {
+            try {
+                await jobManager.refreshAllJobStatuses();
+                vscode.window.showInformationMessage('Job statuses refreshed.');
+            } catch (error) {
+                logger.error('Failed to refresh jobs', error);
+                vscode.window.showErrorMessage(
+                    `Failed to refresh jobs: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
+
+    // Show Jobs View command - reveals the jobs panel in sidebar
+    context.subscriptions.push(
+        vscode.commands.registerCommand('historepo.showJobsView', async () => {
+            // Reveal the Historepo view container and focus on jobs view
+            // VS Code auto-generates focus commands for tree views as {viewId}.focus
+            await vscode.commands.executeCommand('historepo.jobs.focus');
+        })
+    );
+
+    // Stop Backend command
+    context.subscriptions.push(
+        vscode.commands.registerCommand('historepo.stopBackend', async () => {
+            try {
+                await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: 'Stopping Historepo backend...',
+                        cancellable: false
+                    },
+                    async () => {
+                        await lifecycleManager.stop();
+                    }
+                );
+                vscode.window.showInformationMessage('Historepo backend stopped.');
+            } catch (error) {
+                logger.error('Failed to stop backend', error);
+                vscode.window.showErrorMessage(
+                    `Failed to stop backend: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
+
+    // Enable MCP Tools command - helps users configure MCP server for Copilot
+    context.subscriptions.push(
+        vscode.commands.registerCommand('historepo.enableMCPTools', async () => {
+            try {
+                const config = vscode.workspace.getConfiguration();
+                const mcpServerConfig = getMCPServerConfig(context);
+
+                // Get existing MCP servers config
+                const existingServers = config.get<Record<string, unknown>>('mcp.servers') || {};
+
+                // Merge in Historepo config
+                const updatedServers = {
+                    ...existingServers,
+                    ...mcpServerConfig
+                };
+
+                // Update global settings
+                await config.update('mcp.servers', updatedServers, vscode.ConfigurationTarget.Global);
+
+                // Remove from disabled list if present
+                const disabledServers = config.get<string[]>('mcp.disabledServers') || [];
+                if (disabledServers.includes('historepo-ai')) {
+                    const updatedDisabled = disabledServers.filter(s => s !== 'historepo-ai');
+                    await config.update('mcp.disabledServers', updatedDisabled, vscode.ConfigurationTarget.Global);
+                }
+
+                vscode.window.showInformationMessage(
+                    '✅ Historepo MCP tools enabled! Restart VS Code or reload the window for changes to take effect.',
+                    'Reload Window'
+                ).then(choice => {
+                    if (choice === 'Reload Window') {
+                        vscode.commands.executeCommand('workbench.action.reloadWindow');
+                    }
+                });
+
+                logger.info('MCP tools enabled via command');
+            } catch (error) {
+                logger.error('Failed to enable MCP tools', error);
+                vscode.window.showErrorMessage(
+                    `Failed to enable MCP tools: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })

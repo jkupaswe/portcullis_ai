@@ -11,22 +11,22 @@ import * as vscode from 'vscode';
 export interface HistorepoConfig {
     /** Maximum number of commits to analyze */
     maxCommitsToAnalyze: number;
-    
+
     /** Automatically start analysis when opening a repository */
     autoStartAnalysis: boolean;
-    
+
     /** Interval (ms) for polling job status */
     jobPollingInterval: number;
-    
+
     /** Path to Python interpreter (optional) */
     pythonPath?: string;
-    
+
     /** Enable debug logging */
     debugLogging: boolean;
-    
+
     /** Timeout for MCP operations (ms) */
     mcpTimeout: number;
-    
+
     /** Maximum parallel worktrees for indexing */
     maxParallelWorktrees: number;
 
@@ -34,6 +34,9 @@ export interface HistorepoConfig {
 
     /** Groq API key for LLM services */
     groqApiKey?: string;
+
+    /** Show progress notification popup during analysis (can obstruct UI) */
+    showProgressNotifications: boolean;
 }
 
 /**
@@ -49,6 +52,7 @@ const DEFAULT_CONFIG: HistorepoConfig = {
     maxParallelWorktrees: 4,
     serverTimeout: 30000,
     groqApiKey: undefined,
+    showProgressNotifications: false, // Disabled by default - use status bar instead
 };
 
 /**
@@ -56,7 +60,7 @@ const DEFAULT_CONFIG: HistorepoConfig = {
  */
 export function getConfig(): HistorepoConfig {
     const config = vscode.workspace.getConfiguration('historepo');
-    
+
     return {
         maxCommitsToAnalyze: config.get<number>('maxCommitsToAnalyze', DEFAULT_CONFIG.maxCommitsToAnalyze),
         autoStartAnalysis: config.get<boolean>('autoStartAnalysis', DEFAULT_CONFIG.autoStartAnalysis),
@@ -67,6 +71,7 @@ export function getConfig(): HistorepoConfig {
         maxParallelWorktrees: config.get<number>('maxParallelWorktrees', DEFAULT_CONFIG.maxParallelWorktrees),
         serverTimeout: config.get<number>('serverTimeout', DEFAULT_CONFIG.serverTimeout),
         groqApiKey: config.get<string>('groqApiKey') || DEFAULT_CONFIG.groqApiKey,
+        showProgressNotifications: config.get<boolean>('showProgressNotifications', DEFAULT_CONFIG.showProgressNotifications),
     };
 }
 

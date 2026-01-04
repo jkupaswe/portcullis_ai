@@ -264,6 +264,9 @@ For large repositories, this runs in the background:
 
 Returns a job_id to poll for status.
 Use historepo_check_job_status to monitor progress.
+
+Note: By default, uses incremental analysis (only new commits since last run).
+Set force_full=true to re-analyze all commits from scratch.
             """,
             inputSchema={
                 "type": "object",
@@ -277,6 +280,11 @@ Use historepo_check_job_status to monitor progress.
                         "type": "array",
                         "items": {"type": "string"},
                         "description": "Languages to analyze (auto-detect if empty)"
+                    },
+                    "force_full": {
+                        "type": "boolean",
+                        "description": "Force full re-analysis (ignore cached results)",
+                        "default": False
                     },
                     "repo_path": {
                         "type": "string",
@@ -372,10 +380,14 @@ async def handle_agentic_tool(
     
     if name == "historepo_quick_safety_check":
         result = await _handle_quick_safety_check(arguments, services)
-    
+
         return [TextContent(type="text", text=result)]
 
-    if name == "historepo_why_does_this_exist":
+    elif name == "historepo_search_then_impact":
+        result = await _handle_search_then_impact(arguments, services)
+        return [TextContent(type="text", text=result)]
+
+    elif name == "historepo_why_does_this_exist":
         file_path = arguments["file_path"]
         symbol_name = arguments.get("symbol_name")
         
@@ -395,7 +407,16 @@ async def handle_agentic_tool(
                 legend = await legend_service.get_or_create_legend(file_path)
                 output += f"## 📖 Living Legend\n\n{legend}\n\n"
             except Exception as e:
-                output += f"## 📖 Living Legend\n\n*Unable to generate: {e}*\n\n"
+                error_msg = str(e)
+                if "GROQ_API_KEY" in error_msg or "api_key" in error_msg.lower():
+                    output += "## 📖 Living Legend\n\n"
+                    output += "⚠️ *LLM service not configured. Set `GROQ_API_KEY` environment variable for AI-powered narrative summaries.*\n\n"
+                    output += "*The analysis below uses rule-based detection which still provides valuable insights.*\n\n"
+                else:
+                    output += f"## 📖 Living Legend\n\n*Unable to generate: {e}*\n\n"
+        else:
+            output += "## 📖 Living Legend\n\n"
+            output += "⚠️ *Legend service not available. Set `GROQ_API_KEY` environment variable for AI-powered narrative summaries.*\n\n"
         
         # Step 2: Check for Chesterton's Fences
         if sentinel_service:
@@ -404,10 +425,26 @@ async def handle_agentic_tool(
                 if fences:
                     output += "## 🚧 Chesterton's Fences Detected\n\n"
                     for fence in fences:
-                        output += f"### `{fence.get('symbol', 'Unknown')}`\n"
-                        output += f"- **Reason:** {fence.get('reason', 'Unknown')}\n"
-                        output += f"- **Added in:** `{fence.get('commit', 'Unknown')[:8]}`\n"
-                        output += f"- **Risk Level:** {fence.get('risk_level', 'Unknown')}\n\n"
+                        # Extract a short identifier from the code snippet
+                        code_snippet = fence.get('code', '')
+                        code_snippet_stripped = code_snippet.strip()
+                        code_preview = code_snippet_stripped[:50]
+                        if len(code_snippet_stripped) > 50:
+                            code_preview += '...'
+                        line_num = fence.get('line_number', '?')
+
+                        output += f"### Line {line_num}: `{code_preview}`\n"
+                        output += f"- **Insight:** {fence.get('insight', fence.get('reason', 'No insight available'))}\n"
+                        output += f"- **Added in:** `{fence.get('added_in_commit', fence.get('commit', 'Unknown'))}`"
+                        output += f" by {fence.get('added_by', 'Unknown')} ({fence.get('added_date', 'Unknown')})\n"
+                        output += f"- **Risk Level:** {fence.get('risk_level', 'unknown')}\n"
+                        if fence.get('is_bug_fix'):
+                            output += f"- **Bug Fix:** Yes - `{fence.get('commit_message', '')[:60]}...`\n"
+                        if fence.get('related_reverts'):
+                            output += f"- **Related Reverts:** {', '.join(fence.get('related_reverts', []))}\n"
+                        if fence.get('recommendation'):
+                            output += f"- **Recommendation:** {fence.get('recommendation')}\n"
+                        output += "\n"
                 else:
                     output += "## 🚧 Chesterton's Fences\n\n*No obvious fences detected.*\n\n"
             except Exception as e:
@@ -839,7 +876,11 @@ async def handle_agentic_tool(
     elif name == "historepo_start_full_analysis":
         max_commits = arguments.get("max_commits", 100)
         languages = arguments.get("languages")
-        
+        force_full = arguments.get("force_full", False)
+
+        # When force_full=True, use incremental=False to re-analyze all commits
+        incremental = not force_full
+
         if not services.get("temporal"):
             return [TextContent(
                 type="text",
@@ -848,21 +889,21 @@ async def handle_agentic_tool(
         router = get_agentic_router()
         # Create async job
         job_id = router.create_job("full_analysis")
-        
+
         # Create a progress callback that updates the job status
         def progress_callback(progress: float, message: str = ""):
             """Thread-safe callback to update job progress."""
             router.update_job_progress(job_id, progress, message)
-        
+
         # Define the work function with progress reporting
         async def do_analysis():
             return await services["temporal"].analyze_repository(
                 max_commits=max_commits,
                 languages=languages,
-                incremental=True,
+                incremental=incremental,
                 progress_callback=progress_callback  # Pass the callback!
             )
-        
+
         # Start in background (convert async to sync for executor)
         import asyncio
         def sync_wrapper():
@@ -871,16 +912,20 @@ async def handle_agentic_tool(
                 return loop.run_until_complete(do_analysis())
             finally:
                 loop.close()
-        
+
         router.start_job(job_id, sync_wrapper)
-        
+
+        analysis_mode = "incremental (new commits only)" if incremental else "full (re-analyzing all)"
         return [TextContent(
             type="text",
-            text=f"# 🚀 Full Analysis Started\n\n"
-                 f"**Job ID:** `{job_id}`\n\n"
-                 f"Analyzing up to {max_commits} commits.\n\n"
+            text=f"# 🚀 Analysis Started\n\n"
+                 f"**Job ID:** `{job_id}`\n"
+                 f"**Mode:** {analysis_mode}\n"
+                 f"**Max commits:** {max_commits}\n\n"
                  f"Poll status with:\n```\n/historepo_check_job_status job_id=\"{job_id}\"\n```\n\n"
-                 f"This may take several minutes for large repositories."
+                 f"This may take several minutes for large repositories.\n\n"
+                 f"*Tip: If analysis completes instantly, the repository may already be indexed. "
+                 f"Use `force_full=true` to re-analyze from scratch.*"
         )]
         
 
@@ -919,8 +964,13 @@ async def handle_agentic_tool(
             result = status["result"]
             output += "## ✅ Analysis Complete\n\n"
             if hasattr(result, 'commits_analyzed'):
-                output += f"- Commits analyzed: {result.commits_analyzed}\n"
-                output += f"- Symbols tracked: {result.symbols_tracked}\n"
+                commits = getattr(result, 'commits_analyzed', 0)
+                symbols = getattr(result, 'symbols_tracked', 0)
+                output += f"- Commits analyzed: {commits}\n"
+                output += f"- Symbols tracked: {symbols}\n"
+                if commits == 0:
+                    output += "\n⚠️ **No new commits to analyze.** Repository may already be indexed.\n"
+                    output += "Use `force_full=true` to re-analyze from scratch.\n"
         
         if state == "failed" and status.get("error"):
             output += f"## ❌ Error\n\n```\n{status['error']}\n```\n"
@@ -1295,11 +1345,32 @@ async def _handle_quick_safety_check(
     try:
         fences = await sentinel.find_chestertons_fences(file_path)
         if fences:
-            output += f"🚧 **Chesterton's Fences Found:** {len(fences)}\n"
-            for fence in fences[:3]:
+            output += f"🚧 **Chesterton's Fences Found:** {len(fences)}\n\n"
+            # Show top fences with rich information
+            for fence in fences[:5]:
                 line = fence.get('line_number', '?')
-                reasons = fence.get('detection_reasons', [])
-                output += f"  - Line {line}: {', '.join(reasons[:2])}\n"
+                full_code_snippet = fence.get('code', '').strip()
+                code_snippet = full_code_snippet[:40]
+                ellipsis = "..." if len(full_code_snippet) > 40 else ""
+                insight = fence.get('insight', '')
+                risk = fence.get('risk_level', 'unknown')
+                recommendation = fence.get('recommendation', '')
+
+                output += f"**Line {line}:** `{code_snippet}{ellipsis}`\n"
+                if insight:
+                    output += f"  - *{insight}*\n"
+                output += f"  - Risk: {risk}"
+                if fence.get('is_bug_fix'):
+                    output += " | Bug fix"
+                if fence.get('related_reverts'):
+                    output += f" | {len(fence.get('related_reverts', []))} revert(s)"
+                output += "\n"
+                if recommendation:
+                    output += f"  - 💡 {recommendation}\n"
+                output += "\n"
+
+            if len(fences) > 5:
+                output += f"*...and {len(fences) - 5} more fences detected*\n\n"
     except Exception as e:
         output += f"⚠️ Fence check error: {e}\n"
     

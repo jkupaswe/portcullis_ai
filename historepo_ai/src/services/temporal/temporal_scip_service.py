@@ -189,6 +189,7 @@ class TemporalSCIPService:
         self._commit_order: List[str] = []
         self._last_analysis_commit: Optional[str] = None
         self._nx_dependency_graph: Optional[NetworkXDependencyGraph] = None
+        self._breaking_change_alerts: List = []  # Initialize to empty list
         
         # Per-commit graph manager (NEW)
         self._commit_graph_manager: Optional[CommitGraphManager] = None
@@ -4368,13 +4369,18 @@ class TemporalSCIPService:
                 }
             
             # Restore breaking change alerts
-            if 'recent_breaking_changes' in context_dict:
+            recent_breaking_changes = context_dict.get('recent_breaking_changes')
+            if recent_breaking_changes is not None:
                 from models.temporal_schemas import BreakingChangeAlert
                 self._breaking_change_alerts = [
                     BreakingChangeAlert.from_dict(bc) if isinstance(bc, dict) else bc
-                    for bc in context_dict['recent_breaking_changes']
+                    for bc in recent_breaking_changes
                 ]
-            
+                print(f"[TemporalSCIP] Restored {len(self._breaking_change_alerts)} breaking change alerts", file=sys.stderr)
+            else:
+                self._breaking_change_alerts = []
+                print(f"[TemporalSCIP] No breaking change alerts in context", file=sys.stderr)
+
             # Restore timelines
             from models.temporal_schemas import (
                 SymbolTimeline, BreakingChangeAlert, TemporalInsight,

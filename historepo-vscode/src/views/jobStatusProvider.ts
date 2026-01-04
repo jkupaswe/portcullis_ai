@@ -25,13 +25,22 @@ class JobTreeItem extends vscode.TreeItem {
         );
 
         if (job) {
+            this.id = job.id; // Unique ID for this tree item
             this.description = JobTreeItem.formatDescription(job);
             this.tooltip = JobTreeItem.formatTooltip(job);
             this.iconPath = JobTreeItem.getIcon(job);
-            this.contextValue = `job-${job.status.state}`;
+
+            // Set contextValue for menu filtering - use 'cancellable' for running/pending jobs
+            // Note: Check both enum and string values as MCP protocol responses may serialize states as strings
+            const isActive = job.status.state === JobState.RUNNING ||
+                           job.status.state === JobState.PENDING ||
+                           job.status.state === 'running' ||
+                           job.status.state === 'pending';
+            this.contextValue = isActive ? 'job-cancellable' : `job-${job.status.state}`;
         } else {
             this.description = description;
             this.iconPath = new vscode.ThemeIcon('info');
+            this.contextValue = 'job-empty';
         }
     }
 

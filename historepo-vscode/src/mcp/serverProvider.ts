@@ -300,7 +300,10 @@ Analysis includes:
 - Indexing all commits with SCIP
 - Building dependency graphs
 - Detecting breaking changes
-- Calculating stability metrics`,
+- Calculating stability metrics
+
+By default, uses incremental analysis (only new commits since last run).
+Set force_full=true to re-analyze all commits from scratch.`,
         inputSchema: {
           type: "object",
           properties: {
@@ -308,6 +311,12 @@ Analysis includes:
               type: "integer",
               description: "Maximum commits to analyze (default: 100)",
               default: 100,
+            },
+            force_full: {
+              type: "boolean",
+              description:
+                "Force full re-analysis (ignore cached results). Default: false",
+              default: false,
             },
           },
         },
@@ -448,60 +457,82 @@ and should not be removed without understanding their purpose.`,
  *
  * This enables Copilot Chat and other AI agents to discover
  * and use Historepo tools via the MCP server definition provider.
+ *
+ * Key stability requirements (per VS Code MCP issues #275919, #280623):
+ * - Version must be stable (from package.json) to avoid "Update Tools" prompt
+ * - Extension must activate before Copilot Chat initializes (via onView:workbench.panel.chat)
  */
 export function registerMCPServerProvider(
   context: vscode.ExtensionContext
 ): void {
   log.info("Registering MCP server provider for Copilot integration");
 
-  // Register the MCP server definition provider (declared in package.json mcpServerDefinitionProviders)
-  // This is the standard way to expose MCP servers to VS Code/Copilot
-  const provider: vscode.McpServerDefinitionProvider = {
-    provideMcpServerDefinitions: async (
-      token: vscode.CancellationToken
-    ): Promise<vscode.McpServerDefinition[]> => {
-      const pythonPath = getBundledPythonPath(context);
-      const serverPath = getServerScriptPath(context);
-      const workspaceFolder =
-        vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || "";
-
-      log.debug(`MCP Server - Python: ${pythonPath}`);
-      log.debug(`MCP Server - Script: ${serverPath}`);
-      log.debug(`MCP Server - Workspace: ${workspaceFolder}`);
-
-      // Build enhanced PATH for scip-python
-      const enhancedEnv = getEnhancedEnv(context, workspaceFolder);
-
-      // Use the McpStdioServerDefinition class
-      const serverDef = new vscode.McpStdioServerDefinition(
-        "Historepo Temporal Intelligence", // label
-        pythonPath, // command
-        [serverPath], // args
-        enhancedEnv, // env with enhanced PATH
-        "0.1.0" // version
-      );
-
-      // Set working directory
-      if (workspaceFolder) {
-        serverDef.cwd = vscode.Uri.file(workspaceFolder);
-      }
-
-      return [serverDef];
-    },
-  };
-
   try {
+    const pythonPath = getBundledPythonPath(context);
+    const serverPath = getServerScriptPath(context);
+
+    // Use stable version from package.json - CRITICAL for avoiding "Update Tools" prompt
+    // VS Code caches this version and only prompts if it changes between extension versions
+    const extVersion: string =
+      context.extension.packageJSON.version || "0.1.0";
+
     // Register using the mcpServerDefinitionProviders contribution point
     const disposable = vscode.lm.registerMcpServerDefinitionProvider(
-      "historepo-ai", // Must match the id in package.json mcpServerDefinitionProviders
-      provider
+      "historepo-ai",
+      {
+        // Server definitions are static for extension lifetime, so no change events needed
+        // Using a no-op event since definitions never change dynamically
+        onDidChangeMcpServerDefinitions: new vscode.EventEmitter<void>().event,
+
+        provideMcpServerDefinitions: async (
+          token: vscode.CancellationToken
+        ): Promise<vscode.McpServerDefinition[]> => {
+          const workspaceFolder =
+            vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || "";
+
+          log.debug(`MCP Server - Python: ${pythonPath}`);
+          log.debug(`MCP Server - Script: ${serverPath}`);
+          log.debug(`MCP Server - Version: ${extVersion}`);
+          log.debug(`MCP Server - Workspace: ${workspaceFolder}`);
+
+          // Build enhanced PATH for scip-python
+          const enhancedEnv = getEnhancedEnv(context, workspaceFolder);
+
+          // Create McpStdioServerDefinition with stable version
+          const serverDef = new vscode.McpStdioServerDefinition(
+            "Historepo Temporal Intelligence", // label
+            pythonPath, // command (absolute path)
+            [serverPath], // args
+            enhancedEnv, // env with enhanced PATH
+            extVersion // STABLE version from package.json
+          );
+
+          // Set working directory
+          if (workspaceFolder) {
+            serverDef.cwd = vscode.Uri.file(workspaceFolder);
+          }
+
+          return [serverDef];
+        },
+
+        resolveMcpServerDefinition: async (
+          server: vscode.McpServerDefinition,
+          token: vscode.CancellationToken
+        ): Promise<vscode.McpServerDefinition> => {
+          // Return the server definition as-is (already fully resolved)
+          return server;
+        },
+      }
     );
+
     context.subscriptions.push(disposable);
-    log.info("MCP server definition provider registered successfully");
+    log.info(
+      `MCP server definition provider registered successfully (v${extVersion})`
+    );
   } catch (error) {
     log.warn("Failed to register MCP server definition provider:", error);
     log.info(
-      "MCP tools may need to be configured manually in VS Code settings"
+      "MCP tools may need to be configured manually via 'Historepo: Enable MCP Tools for Copilot' command"
     );
   }
 }

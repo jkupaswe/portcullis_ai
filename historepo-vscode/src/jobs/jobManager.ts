@@ -27,14 +27,14 @@ export class JobManager implements vscode.Disposable {
         private logger: Logger
     ) {}
 
-    async startFullAnalysis(maxCommits: number = 100): Promise<string> {
+    async startFullAnalysis(maxCommits: number = 100, forceFull: boolean = false): Promise<string> {
         if (!this.client.isConnected()) {
             throw new Error('MCP server not connected. Please initialize Historepo first.');
         }
 
-        this.logger.info(`Starting full analysis with max_commits=${maxCommits}`);
+        this.logger.info(`Starting full analysis with max_commits=${maxCommits}, force_full=${forceFull}`);
 
-        const jobId = await this.client.startFullAnalysis(maxCommits);
+        const jobId = await this.client.startFullAnalysis(maxCommits, forceFull);
 
         const job: TrackedJob = {
             id: jobId,
@@ -50,8 +50,12 @@ export class JobManager implements vscode.Disposable {
         this.jobs.set(jobId, job);
         this.startPolling(jobId);
 
-        // Show progress notification
-        this.showProgressNotification(job);
+        // Only show progress notification popup if user has enabled it
+        // By default, we use the non-obtrusive status bar indicator
+        const config = getConfig();
+        if (config.showProgressNotifications) {
+            this.showProgressNotification(job);
+        }
 
         this.logger.info(`Analysis job started: ${jobId}`);
         return jobId;
@@ -190,6 +194,24 @@ export class JobManager implements vscode.Disposable {
             .filter(j => this.isTerminalState(j.status.state))
             .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
             .slice(0, limit);
+    }
+
+    async refreshAllJobStatuses(): Promise<void> {
+        const activeJobs = this.getActiveJobs();
+        for (const job of activeJobs) {
+            try {
+                const status = await this.client.checkJobStatus(job.id);
+                job.status = status;
+                this._onJobUpdate.fire(job);
+
+                if (this.isTerminalState(status.state)) {
+                    this.stopPolling(job.id);
+                    this._onJobComplete.fire(job);
+                }
+            } catch (error) {
+                this.logger.error(`Failed to refresh job ${job.id}`, error);
+            }
+        }
     }
 
     dispose(): void {

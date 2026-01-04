@@ -126,6 +126,56 @@ export function registerChatParticipant(
           break;
         }
 
+        case "jobs": {
+          stream.markdown("🔄 Refreshing job statuses...\n\n");
+          await jobManager.refreshAllJobStatuses();
+          const allJobs = jobManager.getAllJobs();
+          const activeJobs = jobManager.getActiveJobs();
+
+          if (allJobs.length === 0) {
+            stream.markdown("No analysis jobs found. Use `/analyze` to start one.");
+          } else {
+            stream.markdown(`## Job Status\n\n`);
+            stream.markdown(`**Active Jobs:** ${activeJobs.length}\n`);
+            stream.markdown(`**Total Jobs:** ${allJobs.length}\n\n`);
+
+            if (activeJobs.length > 0) {
+              stream.markdown("### Active Jobs\n\n");
+              for (const job of activeJobs) {
+                const percent = Math.round(job.status.progress * 100);
+                stream.markdown(`- **${job.type}** (${job.id.slice(0, 8)}): ${percent}% - ${job.status.message || 'Running...'}\n`);
+              }
+            }
+
+            const recentJobs = jobManager.getRecentJobs(3);
+            if (recentJobs.length > 0) {
+              stream.markdown("\n### Recent Completed Jobs\n\n");
+              for (const job of recentJobs) {
+                stream.markdown(`- **${job.type}** (${job.id.slice(0, 8)}): ${job.status.state}\n`);
+              }
+            }
+          }
+          break;
+        }
+
+        case "cancel": {
+          const activeJobs = jobManager.getActiveJobs();
+          if (activeJobs.length === 0) {
+            stream.markdown("ℹ️ No active analysis jobs to cancel.");
+          } else {
+            stream.markdown(`🛑 Cancelling ${activeJobs.length} active job(s)...\n\n`);
+            for (const job of activeJobs) {
+              try {
+                await jobManager.cancelJob(job.id);
+                stream.markdown(`✅ Cancelled job \`${job.id.slice(0, 8)}\` (${job.type})\n`);
+              } catch (error) {
+                stream.markdown(`❌ Failed to cancel job \`${job.id.slice(0, 8)}\`: ${error instanceof Error ? error.message : 'Unknown error'}\n`);
+              }
+            }
+          }
+          break;
+        }
+
         default: {
           // No command - use the prompt for general questions
           const prompt = request.prompt.trim();
@@ -134,15 +184,18 @@ export function registerChatParticipant(
 
 | Command | Description |
 |---------|-------------|
-| \`@historepo /safety\` | Check if current code is safe to modify |
-| \`@historepo /why\` | Understand why code exists |
-| \`@historepo /history <symbol>\` | View symbol evolution |
-| \`@historepo /analyze\` | Start full analysis |
-| \`@historepo /status\` | Check backend status |
+| \`@historepo /safety\` | Check if current file is safe to modify |
+| \`@historepo /why\` | Understand why code exists (Chesterton's Fence) |
+| \`@historepo /history <symbol>\` | View symbol evolution history |
+| \`@historepo /analyze\` | Start full repository analysis |
+| \`@historepo /status\` | Check backend connection status |
+| \`@historepo /jobs\` | Refresh and show analysis job statuses |
+| \`@historepo /cancel\` | Cancel running analysis job |
 
 **Examples:**
 - \`@historepo is it safe to remove this function?\`
 - \`@historepo /history processData\`
+- \`@historepo /cancel\`
 `);
           } else {
             // Handle natural language queries

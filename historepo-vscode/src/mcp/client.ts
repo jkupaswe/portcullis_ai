@@ -457,11 +457,15 @@ export class HistorepoMCPClient extends EventEmitter {
 
   // ============== High-Level Tool Methods ==============
 
-  async startFullAnalysis(maxCommits: number = 100): Promise<string> {
+  async startFullAnalysis(
+    maxCommits: number = 100,
+    forceFull: boolean = false
+  ): Promise<string> {
     const result = await this.callTool(
       "historepo_start_full_analysis",
       {
         max_commits: maxCommits,
+        force_full: forceFull,
       },
       10000
     );

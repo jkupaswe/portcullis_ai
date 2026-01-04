@@ -121,22 +121,23 @@ class JavaExtractor(TreeSitterExtractor):
         return SymbolInfo(
             name=name,
             type=SymbolType.METHOD,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             parameters=parameters,
             return_type=return_type,
             modifiers=modifiers,
             is_exported='public' in modifiers
         )
-    
+
     def _extract_constructor(self, node, code: str) -> Optional[SymbolInfo]:
         """Extract constructor information."""
         name_node = self._find_child_by_type(node, 'identifier')
         if not name_node:
             return None
-        
+
         name = self._get_text(name_node, code)
         modifiers = self._extract_modifiers(node)
-        
+
         # Extract parameters
         parameters = []
         params_node = self._find_child_by_type(node, 'formal_parameters')
@@ -146,11 +147,12 @@ class JavaExtractor(TreeSitterExtractor):
                     param_name = self._find_child_by_type(param, 'identifier')
                     if param_name:
                         parameters.append(self._get_text(param_name, code))
-        
+
         return SymbolInfo(
             name=f"{name} (constructor)",
             type=SymbolType.METHOD,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             parameters=parameters,
             modifiers=modifiers,
             is_exported='public' in modifiers
@@ -182,40 +184,43 @@ class JavaExtractor(TreeSitterExtractor):
         return SymbolInfo(
             name=name,
             type=SymbolType.CLASS,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             parameters=bases,
             modifiers=modifiers,
             is_exported='public' in modifiers
         )
-    
+
     def _extract_interface(self, node, code: str) -> Optional[SymbolInfo]:
         """Extract interface information."""
         name_node = self._find_child_by_type(node, 'identifier')
         if not name_node:
             return None
-        
+
         modifiers = self._extract_modifiers(node)
-        
+
         return SymbolInfo(
             name=self._get_text(name_node, code),
             type=SymbolType.INTERFACE,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             modifiers=modifiers,
             is_exported='public' in modifiers
         )
-    
+
     def _extract_enum(self, node, code: str) -> Optional[SymbolInfo]:
         """Extract enum information."""
         name_node = self._find_child_by_type(node, 'identifier')
         if not name_node:
             return None
-        
+
         modifiers = self._extract_modifiers(node)
-        
+
         return SymbolInfo(
             name=self._get_text(name_node, code),
             type=SymbolType.ENUM,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             modifiers=modifiers,
             is_exported='public' in modifiers
         )
@@ -228,15 +233,16 @@ class JavaExtractor(TreeSitterExtractor):
             return SymbolInfo(
                 name=self._get_text(scoped_id, code),
                 type=SymbolType.IMPORT,
-                line_number=node.start_point[0] + 1
+                line_number=scoped_id.start_point[0] + 1,
+                column=scoped_id.start_point[1]
             )
         return None
-    
+
     def _extract_fields(self, node, code: str) -> List[SymbolInfo]:
         """Extract field declarations."""
         fields = []
         modifiers = self._extract_modifiers(node)
-        
+
         for child in node.children:
             if child.type == 'variable_declarator':
                 name_node = self._find_child_by_type(child, 'identifier')
@@ -244,8 +250,9 @@ class JavaExtractor(TreeSitterExtractor):
                     fields.append(SymbolInfo(
                         name=self._get_text(name_node, code),
                         type=SymbolType.VARIABLE,
-                        line_number=node.start_point[0] + 1,
+                        line_number=name_node.start_point[0] + 1,
+                        column=name_node.start_point[1],
                         modifiers=modifiers
                     ))
-        
+
         return fields

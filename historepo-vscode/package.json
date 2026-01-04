@@ -32,6 +32,7 @@
   },
   "activationEvents": [
     "onStartupFinished",
+    "onView:workbench.panel.chat",
     "workspaceContains:.git/config",
     "workspaceContains:**/.git/config",
     "onCommand:historepo.initialize",
@@ -48,12 +49,32 @@
         "isSticky": false,
         "commands": [
           {
-            "name": "status",
-            "description": "Check Historepo backend connection status"
+            "name": "safety",
+            "description": "Check if current file is safe to modify"
+          },
+          {
+            "name": "why",
+            "description": "Understand why code exists (Chesterton's Fence)"
+          },
+          {
+            "name": "history",
+            "description": "View symbol evolution history"
           },
           {
             "name": "analyze",
             "description": "Start full repository analysis"
+          },
+          {
+            "name": "status",
+            "description": "Check Historepo backend connection status"
+          },
+          {
+            "name": "jobs",
+            "description": "Refresh and show analysis job statuses"
+          },
+          {
+            "name": "cancel",
+            "description": "Cancel the currently running analysis job"
           }
         ]
       }
@@ -112,6 +133,30 @@
         "title": "Stop Backend",
         "category": "Historepo",
         "icon": "$(debug-stop)"
+      },
+      {
+        "command": "historepo.enableMCPTools",
+        "title": "Enable MCP Tools for Copilot",
+        "category": "Historepo",
+        "icon": "$(extensions)"
+      },
+      {
+        "command": "historepo.showJobsView",
+        "title": "Show Analysis Progress",
+        "category": "Historepo",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "historepo.cancelJob",
+        "title": "Cancel Analysis",
+        "category": "Historepo",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "historepo.cancelJobFromTree",
+        "title": "Cancel This Job",
+        "category": "Historepo",
+        "icon": "$(close)"
       }
     ],
     "viewsContainers": {
@@ -150,7 +195,7 @@
     "viewsWelcome": [
       {
         "view": "historepo.welcome",
-        "contents": "Welcome to Historepo!\n\nAnalyze your repository's code history to make safer changes.\n\n[Initialize Historepo](command:historepo.initialize)\n\nLearn more about [Historepo](https://github.com/jkupaswe/historepo_ai)."
+        "contents": "Welcome to Historepo!\n\nAnalyze your repository's code history to make safer changes.\n\n[Initialize Historepo](command:historepo.initialize)\n\n[Enable MCP Tools for Copilot](command:historepo.enableMCPTools)\n\nUse `@historepo` in Copilot Chat for temporal code intelligence.\n\nLearn more about [Historepo](https://github.com/jkupaswe/historepo_ai)."
       },
       {
         "view": "historepo.jobs",
@@ -186,6 +231,18 @@
           "command": "historepo.refreshJobs",
           "when": "view == historepo.jobs",
           "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "historepo.cancelJobFromTree",
+          "when": "view == historepo.jobs && viewItem == job-cancellable",
+          "group": "inline"
+        },
+        {
+          "command": "historepo.cancelJobFromTree",
+          "when": "view == historepo.jobs && viewItem == job-cancellable",
+          "group": "context@1"
         }
       ],
       "commandPalette": [
@@ -318,6 +375,11 @@
           "minimum": 1,
           "maximum": 8,
           "description": "Maximum parallel git worktrees for concurrent indexing"
+        },
+        "historepo.showProgressNotifications": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show a notification popup during analysis. When disabled (default), progress is shown only in the status bar which is less intrusive. Click the status bar to see detailed progress."
         }
       }
     },

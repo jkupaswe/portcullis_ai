@@ -27,29 +27,32 @@ class SymbolInfo:
     name: str
     type: SymbolType
     line_number: int
+    column: int = 0  # Column offset (0-indexed) for accurate source positions
     parameters: List[str] = field(default_factory=list)
     return_type: Optional[str] = None
     is_async: bool = False
     is_exported: bool = False
     docstring: Optional[str] = None
     modifiers: Set[str] = field(default_factory=set)
-    
+
     def __hash__(self):
-        return hash((self.name, self.type, self.line_number))
+        return hash((self.name, self.type, self.line_number, self.column))
     
     def __eq__(self, other):
         if not isinstance(other, SymbolInfo):
             return False
-        return (self.name == other.name and 
-                self.type == other.type and 
-                self.line_number == other.line_number)
-    
+        return (self.name == other.name and
+                self.type == other.type and
+                self.line_number == other.line_number and
+                self.column == other.column)
+
     def to_dict(self) -> dict:
         """Convert to dictionary for serialization."""
         return {
             "name": self.name,
             "type": self.type.value,
             "line_number": self.line_number,
+            "column": self.column,
             "parameters": self.parameters,
             "return_type": self.return_type,
             "is_async": self.is_async,
@@ -57,6 +60,22 @@ class SymbolInfo:
             "docstring": self.docstring,
             "modifiers": list(self.modifiers)
         }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "SymbolInfo":
+        """Create SymbolInfo from dictionary."""
+        return cls(
+            name=data["name"],
+            type=SymbolType(data["type"]),
+            line_number=data["line_number"],
+            column=data.get("column", 0),  # Default for backward compatibility
+            parameters=data.get("parameters", []),
+            return_type=data.get("return_type"),
+            is_async=data.get("is_async", False),
+            is_exported=data.get("is_exported", False),
+            docstring=data.get("docstring"),
+            modifiers=set(data.get("modifiers", []))
+        )
 
 
 class BaseExtractor(ABC):
