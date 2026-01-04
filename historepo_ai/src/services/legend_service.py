@@ -532,31 +532,38 @@ Example: `auth.py`: Added OAuth support, fixed token refresh bugs, refactored fo
         try:
             if commit.parents:
                 parent = commit.parents[0]
+                # Attempt 1: Direct file diff
                 try:
                     diff = self.git_service.repo.git.diff(
                         parent.hexsha, commit.hexsha, "--", file_path, unified=3
                     )
                     if diff:
                         return diff
-                except Exception:
-                    pass
-                
+                except Exception as e:
+                    print(f"[LegendService] Direct diff failed for {file_path} at {commit.hexsha[:8]}: {e}", file=sys.stderr)
+
+                # Attempt 2: Full diff, then extract
                 try:
                     full_diff = self.git_service.repo.git.diff(
                         parent.hexsha, commit.hexsha, unified=3
                     )
-                    return self._extract_file_from_diff(full_diff, file_path)
-                except Exception:
-                    pass
+                    result = self._extract_file_from_diff(full_diff, file_path)
+                    if result:
+                        return result
+                    print(f"[LegendService] File {file_path} not found in full diff at {commit.hexsha[:8]}", file=sys.stderr)
+                except Exception as e:
+                    print(f"[LegendService] Full diff extraction failed for {file_path} at {commit.hexsha[:8]}: {e}", file=sys.stderr)
             else:
+                # Initial commit - use git show
                 try:
                     diff = self.git_service.repo.git.show(
                         commit.hexsha, "--", file_path, format=""
                     )
                     return diff
-                except Exception:
-                    pass
-            
+                except Exception as e:
+                    print(f"[LegendService] git show failed for {file_path} at initial commit {commit.hexsha[:8]}: {e}", file=sys.stderr)
+
+            print(f"[LegendService] All diff retrieval methods failed for {file_path} at {commit.hexsha[:8]}", file=sys.stderr)
             return None
         except Exception as e:
             print(f"[LegendService] Error getting diff: {e}", file=sys.stderr)

@@ -3,8 +3,10 @@ Abstracted LLM Service with provider pattern.
 Supports Groq (free tier) by default, extensible to other providers.
 """
 import os
+import sys
 import json
 import httpx
+import asyncio
 from abc import ABC, abstractmethod
 from typing import Optional, Dict, Any
 from dataclasses import dataclass
@@ -24,6 +26,54 @@ class LLMResponse:
     model: str
     tokens_used: int
     provider: str
+
+
+async def retry_with_exponential_backoff(
+    func,
+    max_retries: int = 3,
+    initial_delay: float = 1.0,
+    max_delay: float = 32.0,
+    exponential_base: float = 2.0
+):
+    """Retry an async function with exponential backoff for transient errors."""
+    delay = initial_delay
+    last_exception = None
+
+    for attempt in range(max_retries + 1):
+        try:
+            return await func()
+        except httpx.HTTPStatusError as e:
+            last_exception = e
+            # Retry on 5xx errors (server errors) and 429 (rate limit)
+            if e.response.status_code >= 500 or e.response.status_code == 429:
+                if attempt < max_retries:
+                    wait_time = delay
+                    # For rate limiting, respect Retry-After header when present
+                    if e.response.status_code == 429:
+                        retry_after = e.response.headers.get("Retry-After")
+                        if retry_after is not None:
+                            try:
+                                wait_time = float(retry_after)
+                            except ValueError:
+                                # Fallback to exponential backoff delay on malformed header
+                                wait_time = delay
+                    print(f"[LLM] HTTP {e.response.status_code}, retrying in {wait_time}s (attempt {attempt + 1}/{max_retries})", file=sys.stderr)
+                    await asyncio.sleep(wait_time)
+                    delay = min(delay * exponential_base, max_delay)
+                    continue
+            # Don't retry on 4xx client errors (except 429)
+            raise
+        except (httpx.ConnectError, httpx.TimeoutException) as e:
+            last_exception = e
+            if attempt < max_retries:
+                print(f"[LLM] Network error, retrying in {delay}s (attempt {attempt + 1}/{max_retries}): {e}", file=sys.stderr)
+                await asyncio.sleep(delay)
+                delay = min(delay * exponential_base, max_delay)
+                continue
+            raise
+
+    # If all retries failed
+    raise last_exception
 
 
 class BaseLLMProvider(ABC):
@@ -51,30 +101,33 @@ class GroqProvider(BaseLLMProvider):
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": prompt})
-        
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(
-                self.base_url,
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": self.model,
-                    "messages": messages,
-                    "temperature": 0.3,
-                    "max_tokens": 1024
-                }
-            )
-            response.raise_for_status()
-            data = response.json()
-            
-            return LLMResponse(
-                content=data["choices"][0]["message"]["content"],
-                model=self.model,
-                tokens_used=data.get("usage", {}).get("total_tokens", 0),
-                provider="groq"
-            )
+
+        async def make_request():
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                response = await client.post(
+                    self.base_url,
+                    headers={
+                        "Authorization": f"Bearer {self.api_key}",
+                        "Content-Type": "application/json"
+                    },
+                    json={
+                        "model": self.model,
+                        "messages": messages,
+                        "temperature": 0.3,
+                        "max_tokens": 1024
+                    }
+                )
+                response.raise_for_status()
+                data = response.json()
+
+                return LLMResponse(
+                    content=data["choices"][0]["message"]["content"],
+                    model=self.model,
+                    tokens_used=data.get("usage", {}).get("total_tokens", 0),
+                    provider="groq"
+                )
+
+        return await retry_with_exponential_backoff(make_request)
     
     def get_model_name(self) -> str:
         return self.model
@@ -82,41 +135,44 @@ class GroqProvider(BaseLLMProvider):
 
 class OpenAIProvider(BaseLLMProvider):
     """OpenAI provider for future extensibility."""
-    
+
     def __init__(self, api_key: str, model: str = "gpt-4o-mini"):
         self.api_key = api_key
         self.model = model
         self.base_url = "https://api.openai.com/v1/chat/completions"
-    
+
     async def complete(self, prompt: str, system_prompt: Optional[str] = None) -> LLMResponse:
         messages = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": prompt})
-        
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(
-                self.base_url,
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": self.model,
-                    "messages": messages,
-                    "temperature": 0.3,
-                    "max_tokens": 1024
-                }
-            )
-            response.raise_for_status()
-            data = response.json()
-            
-            return LLMResponse(
-                content=data["choices"][0]["message"]["content"],
-                model=self.model,
-                tokens_used=data.get("usage", {}).get("total_tokens", 0),
-                provider="openai"
-            )
+
+        async def make_request():
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                response = await client.post(
+                    self.base_url,
+                    headers={
+                        "Authorization": f"Bearer {self.api_key}",
+                        "Content-Type": "application/json"
+                    },
+                    json={
+                        "model": self.model,
+                        "messages": messages,
+                        "temperature": 0.3,
+                        "max_tokens": 1024
+                    }
+                )
+                response.raise_for_status()
+                data = response.json()
+
+                return LLMResponse(
+                    content=data["choices"][0]["message"]["content"],
+                    model=self.model,
+                    tokens_used=data.get("usage", {}).get("total_tokens", 0),
+                    provider="openai"
+                )
+
+        return await retry_with_exponential_backoff(make_request)
     
     def get_model_name(self) -> str:
         return self.model

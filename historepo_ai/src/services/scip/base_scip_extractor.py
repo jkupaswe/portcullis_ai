@@ -542,7 +542,8 @@ class SCIPExtractor(ABC):
             version = result.stdout.strip().split()[-1]
             major_minor = '.'.join(version.split('.')[:2])
             return major_minor
-        except:
+        except (subprocess.TimeoutExpired, FileNotFoundError, subprocess.SubprocessError, IndexError, AttributeError, ValueError) as e:
+            print(f"[SCIP] Could not detect Python version: {e}, using default 3.10", file=sys.stderr)
             return "3.10"  # Safe default
 
     def _detect_venv(self) -> Optional[str]:
@@ -1130,12 +1131,19 @@ class SCIPExtractor(ABC):
             full_path = os.path.join(self.repo_path, file_path)
             with open(full_path, 'r') as f:
                 return f.read()
-        
+
         result = subprocess.run(
             ["git", "show", f"{commit_hash}:{file_path}"],
             capture_output=True,
-            cwd=self.repo_path
+            cwd=self.repo_path,
+            timeout=30
         )
+
+        if result.returncode != 0:
+            stderr_text = result.stderr.decode()[:200]
+            print(f"[SCIP] Failed to read {file_path} at {commit_hash[:8]}: {stderr_text}", file=sys.stderr)
+            return ""
+
         return result.stdout.decode()
     
     async def _index_single_file(self, file_path: str, content: str) -> Document:

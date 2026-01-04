@@ -85,19 +85,37 @@ class WorktreeManager:
         print(f"[WorktreeManager] Initialized with base_dir: {self.base_dir}", file=sys.stderr)
         print(f"[WorktreeManager] Max worktrees: {max_worktrees}", file=sys.stderr)
     
-    async def _run_git(self, *args, cwd: Optional[str] = None) -> subprocess.CompletedProcess:
-        """Run a git command asynchronously."""
+    async def _run_git(self, *args, cwd: Optional[str] = None, timeout: int = 30) -> subprocess.CompletedProcess:
+        """Run a git command asynchronously with timeout."""
         cmd = ["git"] + list(args)
         cwd = cwd or self.repo_path
-        
-        process = await asyncio.create_subprocess_exec(
-            *cmd,
-            cwd=cwd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        
+
+        try:
+            process = await asyncio.wait_for(
+                asyncio.create_subprocess_exec(
+                    *cmd,
+                    cwd=cwd,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE
+                ),
+                timeout=timeout,
+            )
+        except asyncio.TimeoutError:
+            raise WorktreeError(f"Git command failed to start within {timeout}s: {' '.join(cmd)}")
+        except FileNotFoundError as e:
+            raise WorktreeError(
+                "Git executable not found. Ensure Git is installed and available in PATH."
+            ) from e
+        except OSError as e:
+            raise WorktreeError(f"Failed to start git process: {e}") from e
+
+        try:
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
+        except asyncio.TimeoutError:
+            process.kill()
+            await process.wait()
+            raise WorktreeError(f"Git command timed out after {timeout}s: {' '.join(cmd)}")
+
         return subprocess.CompletedProcess(
             args=cmd,
             returncode=process.returncode,
@@ -160,47 +178,62 @@ class WorktreeManager:
     async def remove_worktree(self, worktree: Worktree, force: bool = False) -> bool:
         """
         Remove a worktree.
-        
+
         Args:
             worktree: The worktree to remove
             force: Force removal even if there are changes
-            
+
         Returns:
             True if successfully removed
         """
         path = worktree.path
         commit_hash = worktree.commit_hash
-        
+
         print(f"[WorktreeManager] Removing worktree for {commit_hash[:8]}", file=sys.stderr)
-        
+
         # Remove from git
         args = ["worktree", "remove"]
         if force:
             args.append("--force")
         args.append(path)
-        
+
         result = await self._run_git(*args)
-        
+
         if result.returncode != 0:
             # Fallback: try to remove directory directly
             print(f"[WorktreeManager] git worktree remove failed, trying rmtree", file=sys.stderr)
             try:
                 if os.path.exists(path):
-                    shutil.rmtree(path, ignore_errors=True)
+                    shutil.rmtree(path, ignore_errors=False)  # Don't ignore errors
             except Exception as e:
                 print(f"[WorktreeManager] rmtree failed: {e}", file=sys.stderr)
-                return False
-        
-        # Update tracking
-        async with self._lock:
-            if path in self._worktrees:
-                del self._worktrees[path]
-            if commit_hash in self._commit_worktrees:
-                if self._commit_worktrees[commit_hash] == path:
-                    del self._commit_worktrees[commit_hash]
-        
-        print(f"[WorktreeManager] ✓ Removed worktree for {commit_hash[:8]}", file=sys.stderr)
-        return True
+                # If the directory is still present, treat this as a failure and keep tracking
+                if os.path.exists(path):
+                    # Directory still exists - don't update tracking
+                    return False
+
+            # At this point git still tracks the worktree, but the directory may be gone.
+            # Prune stale worktree metadata to keep git's state consistent.
+            prune_result = await self._run_git("worktree", "prune")
+            if prune_result.returncode != 0:
+                print(
+                    f"[WorktreeManager] git worktree prune failed after manual removal for {commit_hash[:8]}",
+                    file=sys.stderr,
+                )
+        # Only update tracking if directory actually removed
+        if result.returncode == 0 or not os.path.exists(path):
+            async with self._lock:
+                if path in self._worktrees:
+                    del self._worktrees[path]
+                if commit_hash in self._commit_worktrees:
+                    if self._commit_worktrees[commit_hash] == path:
+                        del self._commit_worktrees[commit_hash]
+
+            print(f"[WorktreeManager] ✓ Removed worktree for {commit_hash[:8]}", file=sys.stderr)
+            return True
+        else:
+            print(f"[WorktreeManager] ✗ Failed to remove worktree, directory still exists: {path}", file=sys.stderr)
+            return False
     
     async def release_worktree(self, worktree: Worktree):
         """Mark a worktree as no longer in use (but don't remove it yet)."""

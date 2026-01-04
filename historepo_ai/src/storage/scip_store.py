@@ -173,24 +173,36 @@ class SCIPStore(BaseStore):
     # ============== SCIP Index Storage ==============
     
     async def save_index(
-        self, 
-        repo_id: str, 
-        commit_hash: str, 
+        self,
+        repo_id: str,
+        commit_hash: str,
         index_data: Dict[str, Any],
         metadata: SCIPIndexMetadata
     ) -> bool:
-        """Save a SCIP index for a specific commit."""
+        """Save a SCIP index for a specific commit with atomic write."""
         try:
             index_path = self._get_index_path(repo_id, commit_hash)
             index_path.parent.mkdir(parents=True, exist_ok=True)
-            
-            with gzip.open(index_path, 'wt', encoding='utf-8') as f:
+
+            # Write to temporary file first for atomic operation
+            temp_path = index_path.with_suffix('.tmp')
+            with gzip.open(temp_path, 'wt', encoding='utf-8') as f:
                 json.dump(index_data, f, default=str)
-            
+
+            # Atomic replace: overwrite existing file atomically on all supported platforms
+            os.replace(temp_path, index_path)
             await self._update_metadata(repo_id, commit_hash, metadata)
             return True
         except Exception as e:
-            print(f"[SCIPStore] Failed to save index: {e}")
+            print(f"[SCIPStore] Failed to save index: {e}", file=sys.stderr)
+            # Clean up temp file if it exists
+            temp_path = self._get_index_path(repo_id, commit_hash).with_suffix('.tmp')
+            if temp_path.exists():
+                try:
+                    temp_path.unlink()
+                except Exception as cleanup_err:
+                    # Best-effort cleanup; log but do not raise to avoid masking original error
+                    print(f"[SCIPStore] Failed to remove temporary index file {temp_path}: {cleanup_err}", file=sys.stderr)
             return False
     
     async def get_index(self, repo_id: str, commit_hash: str) -> Optional[Dict[str, Any]]:
