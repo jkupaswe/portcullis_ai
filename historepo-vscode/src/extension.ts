@@ -85,8 +85,7 @@ export async function activate(
     });
 
     jobManager.onJobComplete((job) => {
-      // Update the status bar to reflect the completed/cancelled/failed state
-      jobProgressStatusBar?.update(job);
+      // Handle completion notifications and context updates
 
       if (job.status.state === "completed") {
         vscode.window.showInformationMessage(
