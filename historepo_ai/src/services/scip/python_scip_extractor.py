@@ -443,11 +443,12 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
                 f"`{file_path}`/",
                 f"{func.name}()."
             )
-            
+            # Use column from symbol info for accurate source positions
+            col = getattr(func, 'column', 0)
             occurrences.append(Occurrence(
                 range=Range(
-                    start=Position(func.line_number - 1, 0),
-                    end=Position(func.line_number - 1, len(func.name))
+                    start=Position(func.line_number - 1, col),
+                    end=Position(func.line_number - 1, col + len(func.name))
                 ),
                 symbol=symbol_str,
                 symbol_roles=SymbolRole.DEFINITION
@@ -466,11 +467,12 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
                 f"`{file_path}`/",
                 f"`{cls.name}`#"
             )
-
+            # Use column from symbol info for accurate source positions
+            col = getattr(cls, 'column', 0)
             occurrences.append(Occurrence(
                 range=Range(
-                    start=Position(cls.line_number - 1, 0),
-                    end=Position(cls.line_number - 1, len(cls.name))
+                    start=Position(cls.line_number - 1, col),
+                    end=Position(cls.line_number - 1, col + len(cls.name))
                 ),
                 symbol=symbol_str,
                 symbol_roles=SymbolRole.DEFINITION
@@ -489,10 +491,12 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
                 module_name = imp.get("module", "")
                 imported_names = imp.get("names", [])
                 line_number = imp.get("line_number", 1)
+                column = imp.get("column", 0)
             else:
                 module_name = getattr(imp, "module", "")
                 imported_names = getattr(imp, "names", [])
                 line_number = getattr(imp, "line_number", 1)
+                column = getattr(imp, "column", 0)
 
             # Create occurrence for the import statement itself
             if module_name:
@@ -505,8 +509,8 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
 
                 occurrences.append(Occurrence(
                     range=Range(
-                        start=Position(line_number - 1, 0),
-                        end=Position(line_number - 1, len(module_name))
+                        start=Position(line_number - 1, column),
+                        end=Position(line_number - 1, column + len(module_name))
                     ),
                     symbol=import_symbol,
                     symbol_roles=SymbolRole.IMPORT | SymbolRole.READ_ACCESS
@@ -514,7 +518,12 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
 
             # Create occurrences for each imported name (from X import a, b, c)
             for imported_name in imported_names:
-                name = imported_name if isinstance(imported_name, str) else imported_name.get("name", "")
+                if isinstance(imported_name, str):
+                    name = imported_name
+                    name_col = column  # Use import column as fallback
+                else:
+                    name = imported_name.get("name", "")
+                    name_col = imported_name.get("column", column)
                 if name:
                     name_symbol = SCIPSymbol.create(
                         "scip-python",
@@ -525,8 +534,8 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
 
                     occurrences.append(Occurrence(
                         range=Range(
-                            start=Position(line_number - 1, 0),
-                            end=Position(line_number - 1, len(name))
+                            start=Position(line_number - 1, name_col),
+                            end=Position(line_number - 1, name_col + len(name))
                         ),
                         symbol=name_symbol,
                         symbol_roles=SymbolRole.IMPORT | SymbolRole.READ_ACCESS

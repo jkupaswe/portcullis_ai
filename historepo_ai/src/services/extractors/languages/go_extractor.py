@@ -93,7 +93,8 @@ class GoExtractor(TreeSitterExtractor):
         return SymbolInfo(
             name=name,
             type=SymbolType.FUNCTION,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             parameters=parameters,
             return_type=return_type,
             is_exported=self._is_exported(name)
@@ -144,7 +145,8 @@ class GoExtractor(TreeSitterExtractor):
         return SymbolInfo(
             name=full_name,
             type=SymbolType.METHOD,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             parameters=parameters,
             return_type=return_type,
             is_exported=self._is_exported(name)
@@ -175,7 +177,8 @@ class GoExtractor(TreeSitterExtractor):
                 types.append(SymbolInfo(
                     name=name,
                     type=type_kind,
-                    line_number=child.start_point[0] + 1,
+                    line_number=name_node.start_point[0] + 1,
+                    column=name_node.start_point[1],
                     is_exported=self._is_exported(name)
                 ))
         
@@ -201,7 +204,8 @@ class GoExtractor(TreeSitterExtractor):
                     imports.append(SymbolInfo(
                         name=name,
                         type=SymbolType.IMPORT,
-                        line_number=child.start_point[0] + 1
+                        line_number=path_node.start_point[0] + 1,
+                        column=path_node.start_point[1]
                     ))
             
             elif child.type == 'import_spec_list':
@@ -214,7 +218,8 @@ class GoExtractor(TreeSitterExtractor):
                             imports.append(SymbolInfo(
                                 name=path,
                                 type=SymbolType.IMPORT,
-                                line_number=spec.start_point[0] + 1
+                                line_number=path_node.start_point[0] + 1,
+                                column=path_node.start_point[1]
                             ))
         
         return imports
@@ -231,7 +236,8 @@ class GoExtractor(TreeSitterExtractor):
                         consts.append(SymbolInfo(
                             name=name,
                             type=SymbolType.CONSTANT,
-                            line_number=child.start_point[0] + 1,
+                            line_number=name_node.start_point[0] + 1,
+                            column=name_node.start_point[1],
                             is_exported=self._is_exported(name)
                         ))
         
@@ -249,7 +255,8 @@ class GoExtractor(TreeSitterExtractor):
                         variables.append(SymbolInfo(
                             name=name,
                             type=SymbolType.VARIABLE,
-                            line_number=child.start_point[0] + 1,
+                            line_number=name_node.start_point[0] + 1,
+                            column=name_node.start_point[1],
                             is_exported=self._is_exported(name)
                         ))
         

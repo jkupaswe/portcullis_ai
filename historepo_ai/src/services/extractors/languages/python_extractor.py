@@ -98,7 +98,8 @@ class PythonExtractor(TreeSitterExtractor):
         return SymbolInfo(
             name=name,
             type=SymbolType.FUNCTION,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             parameters=parameters,
             return_type=return_type,
             is_async=is_async,
@@ -124,7 +125,8 @@ class PythonExtractor(TreeSitterExtractor):
         return SymbolInfo(
             name=name,
             type=SymbolType.CLASS,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             parameters=bases
         )
     
@@ -138,13 +140,14 @@ class PythonExtractor(TreeSitterExtractor):
                     imports.append(SymbolInfo(
                         name=self._get_text(child, code),
                         type=SymbolType.IMPORT,
-                        line_number=node.start_point[0] + 1
+                        line_number=child.start_point[0] + 1,
+                        column=child.start_point[1]
                     ))
-        
+
         elif node.type == 'import_from_statement':
             module_node = self._find_child_by_type(node, 'dotted_name')
             module_name = self._get_text(module_node, code) if module_node else ""
-            
+
             for child in node.children:
                 if child.type == 'dotted_name' and child != module_node:
                     import_name = self._get_text(child, code)
@@ -152,7 +155,8 @@ class PythonExtractor(TreeSitterExtractor):
                     imports.append(SymbolInfo(
                         name=full_name,
                         type=SymbolType.IMPORT,
-                        line_number=node.start_point[0] + 1
+                        line_number=child.start_point[0] + 1,
+                        column=child.start_point[1]
                     ))
         
         return imports
@@ -162,9 +166,10 @@ class PythonExtractor(TreeSitterExtractor):
         left = self._find_child_by_type(node, 'identifier')
         if not left:
             return None
-        
+
         return SymbolInfo(
             name=self._get_text(left, code),
             type=SymbolType.VARIABLE,
-            line_number=node.start_point[0] + 1
+            line_number=left.start_point[0] + 1,
+            column=left.start_point[1]
         )

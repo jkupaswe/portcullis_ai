@@ -120,7 +120,8 @@ class TypeScriptExtractor(TreeSitterExtractor):
         return SymbolInfo(
             name=name,
             type=SymbolType.FUNCTION,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             parameters=parameters,
             return_type=return_type,
             is_async=is_async,
@@ -150,7 +151,8 @@ class TypeScriptExtractor(TreeSitterExtractor):
         return SymbolInfo(
             name=name,
             type=SymbolType.CLASS,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             parameters=bases,
             is_exported=is_exported
         )
@@ -166,7 +168,8 @@ class TypeScriptExtractor(TreeSitterExtractor):
         return SymbolInfo(
             name=self._get_text(name_node, code),
             type=SymbolType.INTERFACE,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             is_exported=is_exported
         )
     
@@ -175,13 +178,14 @@ class TypeScriptExtractor(TreeSitterExtractor):
         name_node = self._find_child_by_type(node, 'type_identifier')
         if not name_node:
             return None
-        
+
         is_exported = node.parent and node.parent.type == 'export_statement'
-        
+
         return SymbolInfo(
             name=self._get_text(name_node, code),
             type=SymbolType.TYPE,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             is_exported=is_exported
         )
     
@@ -190,13 +194,14 @@ class TypeScriptExtractor(TreeSitterExtractor):
         name_node = self._find_child_by_type(node, 'identifier')
         if not name_node:
             return None
-        
+
         is_exported = node.parent and node.parent.type == 'export_statement'
-        
+
         return SymbolInfo(
             name=self._get_text(name_node, code),
             type=SymbolType.ENUM,
-            line_number=node.start_point[0] + 1,
+            line_number=name_node.start_point[0] + 1,
+            column=name_node.start_point[1],
             is_exported=is_exported
         )
     
@@ -212,9 +217,10 @@ class TypeScriptExtractor(TreeSitterExtractor):
                 imports.append(SymbolInfo(
                     name=self._get_text(identifier, code),
                     type=SymbolType.IMPORT,
-                    line_number=node.start_point[0] + 1
+                    line_number=identifier.start_point[0] + 1,
+                    column=identifier.start_point[1]
                 ))
-            
+
             # Named imports
             named_imports = self._find_child_by_type(import_clause, 'named_imports')
             if named_imports:
@@ -224,7 +230,8 @@ class TypeScriptExtractor(TreeSitterExtractor):
                         imports.append(SymbolInfo(
                             name=self._get_text(name_node, code),
                             type=SymbolType.IMPORT,
-                            line_number=node.start_point[0] + 1
+                            line_number=name_node.start_point[0] + 1,
+                            column=name_node.start_point[1]
                         ))
         
         return imports
@@ -248,7 +255,8 @@ class TypeScriptExtractor(TreeSitterExtractor):
                 variables.append(SymbolInfo(
                     name=self._get_text(name_node, code),
                     type=SymbolType.CONSTANT if kind == 'const' else SymbolType.VARIABLE,
-                    line_number=node.start_point[0] + 1,
+                    line_number=name_node.start_point[0] + 1,
+                    column=name_node.start_point[1],
                     modifiers=modifiers,
                     is_exported=is_exported
                 ))
