@@ -408,10 +408,23 @@ async def handle_agentic_tool(
                 if fences:
                     output += "## 🚧 Chesterton's Fences Detected\n\n"
                     for fence in fences:
-                        output += f"### `{fence.get('symbol', 'Unknown')}`\n"
-                        output += f"- **Reason:** {fence.get('reason', 'Unknown')}\n"
-                        output += f"- **Added in:** `{fence.get('commit', 'Unknown')[:8]}`\n"
-                        output += f"- **Risk Level:** {fence.get('risk_level', 'Unknown')}\n\n"
+                        # Extract a short identifier from the code snippet
+                        code_snippet = fence.get('code', '')
+                        code_preview = code_snippet.strip()[:50] + ('...' if len(code_snippet) > 50 else '')
+                        line_num = fence.get('line_number', '?')
+
+                        output += f"### Line {line_num}: `{code_preview}`\n"
+                        output += f"- **Insight:** {fence.get('insight', fence.get('reason', 'No insight available'))}\n"
+                        output += f"- **Added in:** `{fence.get('added_in_commit', fence.get('commit', 'Unknown'))}`"
+                        output += f" by {fence.get('added_by', 'Unknown')} ({fence.get('added_date', 'Unknown')})\n"
+                        output += f"- **Risk Level:** {fence.get('risk_level', 'unknown')}\n"
+                        if fence.get('is_bug_fix'):
+                            output += f"- **Bug Fix:** Yes - `{fence.get('commit_message', '')[:60]}...`\n"
+                        if fence.get('related_reverts'):
+                            output += f"- **Related Reverts:** {', '.join(fence.get('related_reverts', []))}\n"
+                        if fence.get('recommendation'):
+                            output += f"- **Recommendation:** {fence.get('recommendation')}\n"
+                        output += "\n"
                 else:
                     output += "## 🚧 Chesterton's Fences\n\n*No obvious fences detected.*\n\n"
             except Exception as e:
