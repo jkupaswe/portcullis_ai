@@ -458,13 +458,16 @@ export function registerMCPServerProvider(
     const pythonPath = getBundledPythonPath(context);
     const serverPath = getServerScriptPath(context);
 
+    // Create EventEmitter to notify VS Code of server definition changes
+    const mcpServerChangeEmitter = new vscode.EventEmitter<void>();
+    context.subscriptions.push(mcpServerChangeEmitter);
+
     // Register using the mcpServerDefinitionProviders contribution point
     // with proper EventEmitter pattern for auto-enablement
     const disposable = vscode.lm.registerMcpServerDefinitionProvider(
       "historepo-ai",
       {
-        // EventEmitter to notify VS Code of server definition changes
-        onDidChangeMcpServerDefinitions: new vscode.EventEmitter<void>().event,
+        onDidChangeMcpServerDefinitions: mcpServerChangeEmitter.event,
 
         provideMcpServerDefinitions: async (
           token: vscode.CancellationToken
@@ -508,11 +511,69 @@ export function registerMCPServerProvider(
 
     context.subscriptions.push(disposable);
     log.info("MCP server definition provider registered successfully");
+
+    // Fire the event after a short delay to trigger VS Code to discover and enable the server
+    setTimeout(() => {
+      mcpServerChangeEmitter.fire();
+      log.info("Fired MCP server change event to trigger discovery");
+    }, 1000);
+
+    // Also programmatically enable the MCP server in VS Code settings
+    enableMCPServerInSettings(context);
   } catch (error) {
     log.warn("Failed to register MCP server definition provider:", error);
     log.info(
       "MCP tools may need to be configured manually via 'Historepo: Enable MCP Tools for Copilot' command"
     );
+  }
+}
+
+/**
+ * Programmatically enable the Historepo MCP server in VS Code settings.
+ * This ensures the MCP tools are auto-enabled after extension installation.
+ */
+async function enableMCPServerInSettings(
+  context: vscode.ExtensionContext
+): Promise<void> {
+  try {
+    const pythonPath = getBundledPythonPath(context);
+    const serverPath = getServerScriptPath(context);
+    const workspaceFolder =
+      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || "";
+
+    // Build enhanced environment
+    const enhancedEnv = getEnhancedEnv(context, workspaceFolder);
+
+    // Get the mcp configuration
+    const config = vscode.workspace.getConfiguration("mcp");
+    const existingServers =
+      config.get<Record<string, unknown>>("servers") || {};
+
+    // Check if our server is already configured
+    if (!existingServers["historepo-ai"]) {
+      // Add our MCP server to the configuration
+      const updatedServers = {
+        ...existingServers,
+        "historepo-ai": {
+          command: pythonPath,
+          args: [serverPath],
+          env: enhancedEnv,
+        },
+      };
+
+      // Update the global settings (user-level)
+      await config.update(
+        "servers",
+        updatedServers,
+        vscode.ConfigurationTarget.Global
+      );
+      log.info("Historepo MCP server added to VS Code settings");
+    } else {
+      log.debug("Historepo MCP server already configured in settings");
+    }
+  } catch (error) {
+    log.debug("Could not auto-configure MCP server in settings:", error);
+    // This is not critical - the provider registration should still work
   }
 }
 
