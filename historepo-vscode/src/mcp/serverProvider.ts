@@ -498,83 +498,11 @@ export function registerMCPServerProvider(
     );
     context.subscriptions.push(disposable);
     log.info("MCP server definition provider registered successfully");
-
-    // Auto-configure MCP server in VS Code settings for immediate availability
-    autoConfigureMCPServer(context);
   } catch (error) {
     log.warn("Failed to register MCP server definition provider:", error);
     log.info(
-      "MCP tools may need to be configured manually in VS Code settings"
+      "MCP tools may need to be configured manually via 'Historepo: Enable MCP Tools for Copilot' command"
     );
-    // Still try to auto-configure even if provider registration fails
-    autoConfigureMCPServer(context);
-  }
-}
-
-/**
- * Auto-configure the MCP server in VS Code settings.
- *
- * This ensures the Historepo MCP server is enabled without
- * requiring manual user configuration.
- */
-async function autoConfigureMCPServer(
-  context: vscode.ExtensionContext
-): Promise<void> {
-  try {
-    const pythonPath = getBundledPythonPath(context);
-    const serverPath = getServerScriptPath(context);
-    const workspaceFolder =
-      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || "";
-
-    const config = vscode.workspace.getConfiguration();
-
-    // Check if MCP servers configuration exists
-    const mcpServers = config.get<Record<string, unknown>>("mcp.servers") || {};
-
-    // Check if Historepo is already configured
-    if (!mcpServers["historepo-ai"]) {
-      const enhancedEnv = getEnhancedEnv(context, workspaceFolder);
-
-      const historepoConfig = {
-        command: pythonPath,
-        args: [serverPath],
-        env: enhancedEnv,
-      };
-
-      // Update the configuration
-      const updatedServers = {
-        ...mcpServers,
-        "historepo-ai": historepoConfig,
-      };
-
-      await config.update(
-        "mcp.servers",
-        updatedServers,
-        vscode.ConfigurationTarget.Global
-      );
-
-      log.info("Historepo MCP server auto-configured in VS Code settings");
-    } else {
-      log.debug("Historepo MCP server already configured in settings");
-    }
-
-    // Also ensure the server is enabled (not disabled)
-    const disabledServers =
-      config.get<string[]>("mcp.disabledServers") || [];
-    if (disabledServers.includes("historepo-ai")) {
-      const updatedDisabled = disabledServers.filter(
-        (s) => s !== "historepo-ai"
-      );
-      await config.update(
-        "mcp.disabledServers",
-        updatedDisabled,
-        vscode.ConfigurationTarget.Global
-      );
-      log.info("Historepo MCP server enabled (removed from disabled list)");
-    }
-  } catch (error) {
-    log.warn("Failed to auto-configure MCP server:", error);
-    // Non-fatal - user can still use the extension, just needs manual config
   }
 }
 
