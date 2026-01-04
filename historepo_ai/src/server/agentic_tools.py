@@ -427,7 +427,10 @@ async def handle_agentic_tool(
                     for fence in fences:
                         # Extract a short identifier from the code snippet
                         code_snippet = fence.get('code', '')
-                        code_preview = code_snippet.strip()[:50] + ('...' if len(code_snippet) > 50 else '')
+                        code_snippet_stripped = code_snippet.strip()
+                        code_preview = code_snippet_stripped[:50]
+                        if len(code_snippet_stripped) > 50:
+                            code_preview += '...'
                         line_num = fence.get('line_number', '?')
 
                         output += f"### Line {line_num}: `{code_preview}`\n"
