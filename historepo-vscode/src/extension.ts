@@ -85,6 +85,9 @@ export async function activate(
     });
 
     jobManager.onJobComplete((job) => {
+      // Update the status bar to reflect the completed/cancelled/failed state
+      jobProgressStatusBar?.update(job);
+
       if (job.status.state === "completed") {
         vscode.window.showInformationMessage(
           `✅ Historepo analysis complete! Analyzed ${
@@ -95,6 +98,10 @@ export async function activate(
       } else if (job.status.state === "failed") {
         vscode.window.showErrorMessage(
           `❌ Historepo analysis failed: ${job.status.error || "Unknown error"}`
+        );
+      } else if (job.status.state === "cancelled") {
+        vscode.window.showInformationMessage(
+          `🛑 Analysis job cancelled.`
         );
       }
       const hasActiveJobs = (jobManager?.getActiveJobs().length ?? 0) > 0;
