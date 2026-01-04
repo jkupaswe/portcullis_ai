@@ -189,15 +189,8 @@ class SCIPStore(BaseStore):
             with gzip.open(temp_path, 'wt', encoding='utf-8') as f:
                 json.dump(index_data, f, default=str)
 
-            # Atomic rename (overwrites existing file on POSIX, requires special handling on Windows)
-            try:
-                temp_path.rename(index_path)
-            except OSError:
-                # Windows doesn't allow rename over existing file
-                if index_path.exists():
-                    index_path.unlink()
-                temp_path.rename(index_path)
-
+            # Atomic replace: overwrite existing file atomically on all supported platforms
+            os.replace(temp_path, index_path)
             await self._update_metadata(repo_id, commit_hash, metadata)
             return True
         except Exception as e:
