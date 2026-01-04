@@ -82,6 +82,22 @@ export class HistorepoMCPClient extends EventEmitter {
           );
         }
 
+        // Validate Python path is executable and not a directory
+        try {
+          const pythonStat = fs.statSync(pythonPath);
+          if (!pythonStat.isFile()) {
+            throw new Error(
+              `Python path is not a file: ${pythonPath}. ` +
+                `Please check the 'historepo.pythonPath' setting.`
+            );
+          }
+          fs.accessSync(pythonPath, fs.constants.X_OK);
+        } catch (err) {
+          throw new Error(
+            `Python executable at '${pythonPath}' is not runnable. ` +
+              `Please ensure it has execute permissions and is a valid Python interpreter.`
+          );
+        }
         // Validate server path exists
         if (!fs.existsSync(serverPath)) {
           throw new Error(`MCP server not found at: ${serverPath}`);
