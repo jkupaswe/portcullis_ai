@@ -48,12 +48,32 @@
         "isSticky": false,
         "commands": [
           {
-            "name": "status",
-            "description": "Check Historepo backend connection status"
+            "name": "safety",
+            "description": "Check if current file is safe to modify"
+          },
+          {
+            "name": "why",
+            "description": "Understand why code exists (Chesterton's Fence)"
+          },
+          {
+            "name": "history",
+            "description": "View symbol evolution history"
           },
           {
             "name": "analyze",
             "description": "Start full repository analysis"
+          },
+          {
+            "name": "status",
+            "description": "Check Historepo backend connection status"
+          },
+          {
+            "name": "jobs",
+            "description": "Refresh and show analysis job statuses"
+          },
+          {
+            "name": "stop",
+            "description": "Stop the Historepo backend server"
           }
         ]
       }
