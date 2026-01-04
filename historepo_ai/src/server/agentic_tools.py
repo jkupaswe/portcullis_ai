@@ -399,7 +399,16 @@ async def handle_agentic_tool(
                 legend = await legend_service.get_or_create_legend(file_path)
                 output += f"## 📖 Living Legend\n\n{legend}\n\n"
             except Exception as e:
-                output += f"## 📖 Living Legend\n\n*Unable to generate: {e}*\n\n"
+                error_msg = str(e)
+                if "GROQ_API_KEY" in error_msg or "api_key" in error_msg.lower():
+                    output += "## 📖 Living Legend\n\n"
+                    output += "⚠️ *LLM service not configured. Set `GROQ_API_KEY` environment variable for AI-powered narrative summaries.*\n\n"
+                    output += "*The analysis below uses rule-based detection which still provides valuable insights.*\n\n"
+                else:
+                    output += f"## 📖 Living Legend\n\n*Unable to generate: {e}*\n\n"
+        else:
+            output += "## 📖 Living Legend\n\n"
+            output += "⚠️ *Legend service not available. Set `GROQ_API_KEY` environment variable for AI-powered narrative summaries.*\n\n"
         
         # Step 2: Check for Chesterton's Fences
         if sentinel_service:
@@ -1312,11 +1321,30 @@ async def _handle_quick_safety_check(
     try:
         fences = await sentinel.find_chestertons_fences(file_path)
         if fences:
-            output += f"🚧 **Chesterton's Fences Found:** {len(fences)}\n"
-            for fence in fences[:3]:
+            output += f"🚧 **Chesterton's Fences Found:** {len(fences)}\n\n"
+            # Show top fences with rich information
+            for fence in fences[:5]:
                 line = fence.get('line_number', '?')
-                reasons = fence.get('detection_reasons', [])
-                output += f"  - Line {line}: {', '.join(reasons[:2])}\n"
+                code_snippet = fence.get('code', '').strip()[:40]
+                insight = fence.get('insight', '')
+                risk = fence.get('risk_level', 'unknown')
+                recommendation = fence.get('recommendation', '')
+
+                output += f"**Line {line}:** `{code_snippet}...`\n"
+                if insight:
+                    output += f"  - *{insight}*\n"
+                output += f"  - Risk: {risk}"
+                if fence.get('is_bug_fix'):
+                    output += " | Bug fix"
+                if fence.get('related_reverts'):
+                    output += f" | {len(fence.get('related_reverts', []))} revert(s)"
+                output += "\n"
+                if recommendation:
+                    output += f"  - 💡 {recommendation}\n"
+                output += "\n"
+
+            if len(fences) > 5:
+                output += f"*...and {len(fences) - 5} more fences detected*\n\n"
     except Exception as e:
         output += f"⚠️ Fence check error: {e}\n"
     
