@@ -356,6 +356,15 @@ export function registerCommands(
         })
     );
 
+    // Show Jobs View command - reveals the jobs panel in sidebar
+    context.subscriptions.push(
+        vscode.commands.registerCommand('historepo.showJobsView', async () => {
+            // Reveal the Historepo view container and focus on jobs view
+            // VS Code auto-generates focus commands for tree views as {viewId}.focus
+            await vscode.commands.executeCommand('historepo.jobs.focus');
+        })
+    );
+
     // Stop Backend command
     context.subscriptions.push(
         vscode.commands.registerCommand('historepo.stopBackend', async () => {

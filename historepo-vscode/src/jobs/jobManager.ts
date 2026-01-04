@@ -50,8 +50,12 @@ export class JobManager implements vscode.Disposable {
         this.jobs.set(jobId, job);
         this.startPolling(jobId);
 
-        // Show progress notification
-        this.showProgressNotification(job);
+        // Only show progress notification popup if user has enabled it
+        // By default, we use the non-obtrusive status bar indicator
+        const config = getConfig();
+        if (config.showProgressNotifications) {
+            this.showProgressNotification(job);
+        }
 
         this.logger.info(`Analysis job started: ${jobId}`);
         return jobId;

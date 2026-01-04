@@ -139,6 +139,18 @@
         "title": "Enable MCP Tools for Copilot",
         "category": "Historepo",
         "icon": "$(extensions)"
+      },
+      {
+        "command": "historepo.showJobsView",
+        "title": "Show Analysis Progress",
+        "category": "Historepo",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "historepo.cancelJob",
+        "title": "Cancel Analysis",
+        "category": "Historepo",
+        "icon": "$(debug-stop)"
       }
     ],
     "viewsContainers": {
@@ -345,6 +357,11 @@
           "minimum": 1,
           "maximum": 8,
           "description": "Maximum parallel git worktrees for concurrent indexing"
+        },
+        "historepo.showProgressNotifications": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show a notification popup during analysis. When disabled (default), progress is shown only in the status bar which is less intrusive. Click the status bar to see detailed progress."
         }
       }
     },

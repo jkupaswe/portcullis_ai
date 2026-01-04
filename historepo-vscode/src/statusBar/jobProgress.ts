@@ -10,7 +10,9 @@ export class JobProgressStatusBar implements vscode.Disposable {
             vscode.StatusBarAlignment.Left,
             99
         );
-        this.statusBarItem.command = 'historepo.checkJobStatus';
+        // Click to reveal the Jobs view in the sidebar
+        this.statusBarItem.command = 'historepo.showJobsView';
+        this.statusBarItem.name = 'Historepo Analysis Progress';
     }
 
     update(job: TrackedJob | null): void {
@@ -81,6 +83,8 @@ export class JobProgressStatusBar implements vscode.Disposable {
         if (job.status.message) {
             lines.push(`Status: ${job.status.message}`);
         }
+
+        lines.push('', '$(info) Click to show details');
 
         return lines.join('\n');
     }
