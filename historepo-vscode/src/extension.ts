@@ -126,6 +126,26 @@ export async function activate(
         }
       } catch (error) {
         logger.error("Failed to start MCP server on activation", error);
+
+        const choice = await vscode.window.showErrorMessage(
+          "Historepo failed to start the analysis server. The extension will have limited functionality.",
+          "View Logs",
+          "Retry",
+          "Dismiss"
+        );
+
+        if (choice === "View Logs") {
+          logger.show();
+        } else if (choice === "Retry") {
+          try {
+            await lifecycleManager.start(workspaceRoot);
+          } catch (retryError) {
+            logger.error("Retry failed", retryError);
+            vscode.window.showErrorMessage(
+              "Retry failed. Check the Output panel for details."
+            );
+          }
+        }
         // Don't throw - extension should still work, just without MCP
       }
     }
@@ -134,8 +154,16 @@ export async function activate(
     vscode.window.showInformationMessage("🕰️ Historepo extension activated!");
   } catch (error) {
     console.error("🕰️ HISTOREPO: Activation failed!", error);
-    vscode.window.showErrorMessage(`Historepo activation failed: ${error}`);
-    throw error;
+    logger?.error("Extension activation failed, running in degraded mode", error);
+    vscode.window.showWarningMessage(
+      "Historepo loaded with limited functionality. Check the Output panel for details.",
+      "View Logs"
+    ).then((choice) => {
+      if (choice === "View Logs") {
+        logger?.show();
+      }
+    });
+    // Don't throw - let extension load in degraded mode
   }
 }
 

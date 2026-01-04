@@ -1,6 +1,7 @@
 from git import Repo
 from typing import List, Optional
 import os
+import sys
 
 
 class GitService:
@@ -13,10 +14,16 @@ class GitService:
         """Fetch commits from the specified branch."""
         try:
             commits = list(self.repo.iter_commits(branch, max_count=limit))
-        except Exception:
+            return commits
+        except Exception as e:
             # Try 'master' if 'main' doesn't exist
-            commits = list(self.repo.iter_commits('master', max_count=limit))
-        return commits
+            print(f"[GitService] Branch '{branch}' not found ({e}), trying 'master'", file=sys.stderr)
+            try:
+                commits = list(self.repo.iter_commits('master', max_count=limit))
+                return commits
+            except Exception as e2:
+                print(f"[GitService] Failed to fetch commits from 'master': {e2}", file=sys.stderr)
+                return []
 
     def get_diff(self, commit_a: str, commit_b: str) -> str:
         """Get the diff between two commits."""
@@ -25,19 +32,26 @@ class GitService:
     def get_file_commits(self, file_path: str, limit: int = 50) -> List:
         """Get commits that modified a specific file."""
         try:
-            return list(self.repo.iter_commits(paths=file_path, max_count=limit))
-        except Exception:
+            commits = list(self.repo.iter_commits(paths=file_path, max_count=limit))
+            if not commits:
+                print(f"[GitService] No commits found for file: {file_path}", file=sys.stderr)
+            return commits
+        except Exception as e:
+            print(f"[GitService] Error getting commits for {file_path}: {type(e).__name__}: {e}", file=sys.stderr)
             return []
 
     def get_commit_history(self, branch: Optional[str] = None, limit: int = 10) -> List:
         """Get the commit history for the specified branch."""
         try:
             if branch:
-                return list(self.repo.iter_commits(branch, max_count=limit))
+                commits = list(self.repo.iter_commits(branch, max_count=limit))
             else:
                 # Use HEAD if no branch specified
-                return list(self.repo.iter_commits(max_count=limit))
-        except Exception:
+                commits = list(self.repo.iter_commits(max_count=limit))
+            return commits
+        except Exception as e:
+            branch_info = f"branch '{branch}'" if branch else "HEAD"
+            print(f"[GitService] Error getting commit history for {branch_info}: {type(e).__name__}: {e}", file=sys.stderr)
             return []
 
     def get_commits_by_author(self, author_name: str, limit: int = 20) -> List:
@@ -105,7 +119,13 @@ class GitService:
 
     def get_current_branch(self) -> str:
         """Get the current active branch name."""
-        return self.repo.active_branch.name
+        try:
+            return self.repo.active_branch.name
+        except TypeError:
+            # Detached HEAD state
+            commit_hash = self.repo.head.commit.hexsha[:8]
+            print(f"[GitService] Detached HEAD state at {commit_hash}", file=sys.stderr)
+            return f"detached@{commit_hash}"
 
     def get_repo_info(self) -> dict:
         """Get basic repository information."""

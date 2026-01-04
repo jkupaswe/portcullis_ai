@@ -74,6 +74,19 @@ export class HistorepoMCPClient extends EventEmitter {
         this.logger.info(`Starting MCP server: ${pythonPath} ${serverPath}`);
         this.logger.debug(`Workspace root: ${workspaceRoot}`);
 
+        // Validate Python path exists
+        if (!fs.existsSync(pythonPath)) {
+          throw new Error(
+            `Python executable not found at: ${pythonPath}. ` +
+              `Please check the 'historepo.pythonPath' setting or install Python.`
+          );
+        }
+
+        // Validate server path exists
+        if (!fs.existsSync(serverPath)) {
+          throw new Error(`MCP server not found at: ${serverPath}`);
+        }
+
         // Build enhanced PATH that includes scip-python install locations
         const enhancedPath = this.getEnhancedPath();
 

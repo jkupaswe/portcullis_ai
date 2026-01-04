@@ -173,24 +173,42 @@ class SCIPStore(BaseStore):
     # ============== SCIP Index Storage ==============
     
     async def save_index(
-        self, 
-        repo_id: str, 
-        commit_hash: str, 
+        self,
+        repo_id: str,
+        commit_hash: str,
         index_data: Dict[str, Any],
         metadata: SCIPIndexMetadata
     ) -> bool:
-        """Save a SCIP index for a specific commit."""
+        """Save a SCIP index for a specific commit with atomic write."""
         try:
             index_path = self._get_index_path(repo_id, commit_hash)
             index_path.parent.mkdir(parents=True, exist_ok=True)
-            
-            with gzip.open(index_path, 'wt', encoding='utf-8') as f:
+
+            # Write to temporary file first for atomic operation
+            temp_path = index_path.with_suffix('.tmp')
+            with gzip.open(temp_path, 'wt', encoding='utf-8') as f:
                 json.dump(index_data, f, default=str)
-            
+
+            # Atomic rename (overwrites existing file on POSIX, requires special handling on Windows)
+            try:
+                temp_path.rename(index_path)
+            except OSError:
+                # Windows doesn't allow rename over existing file
+                if index_path.exists():
+                    index_path.unlink()
+                temp_path.rename(index_path)
+
             await self._update_metadata(repo_id, commit_hash, metadata)
             return True
         except Exception as e:
-            print(f"[SCIPStore] Failed to save index: {e}")
+            print(f"[SCIPStore] Failed to save index: {e}", file=sys.stderr)
+            # Clean up temp file if it exists
+            temp_path = self._get_index_path(repo_id, commit_hash).with_suffix('.tmp')
+            if temp_path.exists():
+                try:
+                    temp_path.unlink()
+                except Exception:
+                    pass
             return False
     
     async def get_index(self, repo_id: str, commit_hash: str) -> Optional[Dict[str, Any]]:

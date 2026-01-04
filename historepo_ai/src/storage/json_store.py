@@ -12,6 +12,7 @@ Storage structure:
 │       └── ...
 """
 import os
+import sys
 import json
 import hashlib
 import asyncio
@@ -75,7 +76,15 @@ class JSONStore(BaseStore):
         try:
             async with self._get_lock(str(path)):
                 return json.loads(path.read_text())
-        except (json.JSONDecodeError, IOError):
+        except json.JSONDecodeError as e:
+            print(f"[JSONStore] Corrupted JSON at {path}, removing: {e}", file=sys.stderr)
+            try:
+                path.unlink()  # Delete corrupted file
+            except Exception as unlink_err:
+                print(f"[JSONStore] Failed to delete corrupted file {path}: {unlink_err}", file=sys.stderr)
+            return None
+        except IOError as e:
+            print(f"[JSONStore] IO error reading {path}: {e}", file=sys.stderr)
             return None
     
     async def _write_json(self, path: Path, data: Dict[str, Any]) -> None:
