@@ -151,6 +151,12 @@
         "title": "Cancel Analysis",
         "category": "Historepo",
         "icon": "$(debug-stop)"
+      },
+      {
+        "command": "historepo.cancelJobFromTree",
+        "title": "Cancel This Job",
+        "category": "Historepo",
+        "icon": "$(close)"
       }
     ],
     "viewsContainers": {
@@ -225,6 +231,18 @@
           "command": "historepo.refreshJobs",
           "when": "view == historepo.jobs",
           "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "historepo.cancelJobFromTree",
+          "when": "view == historepo.jobs && viewItem == job-cancellable",
+          "group": "inline"
+        },
+        {
+          "command": "historepo.cancelJobFromTree",
+          "when": "view == historepo.jobs && viewItem == job-cancellable",
+          "group": "context@1"
         }
       ],
       "commandPalette": [
