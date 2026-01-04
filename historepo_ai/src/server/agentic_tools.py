@@ -1349,12 +1349,14 @@ async def _handle_quick_safety_check(
             # Show top fences with rich information
             for fence in fences[:5]:
                 line = fence.get('line_number', '?')
-                code_snippet = fence.get('code', '').strip()[:40]
+                full_code_snippet = fence.get('code', '').strip()
+                code_snippet = full_code_snippet[:40]
+                ellipsis = "..." if len(full_code_snippet) > 40 else ""
                 insight = fence.get('insight', '')
                 risk = fence.get('risk_level', 'unknown')
                 recommendation = fence.get('recommendation', '')
 
-                output += f"**Line {line}:** `{code_snippet}...`\n"
+                output += f"**Line {line}:** `{code_snippet}{ellipsis}`\n"
                 if insight:
                     output += f"  - *{insight}*\n"
                 output += f"  - Risk: {risk}"
