@@ -7,7 +7,7 @@ This test verifies that:
 3. The parameter is properly passed through the MCP tool chain
 """
 import pytest
-from unittest.mock import Mock, AsyncMock, patch, MagicMock
+from unittest.mock import Mock, AsyncMock, patch
 import sys
 import os
 
