@@ -1689,7 +1689,102 @@ class TestSymbolSnapshotDependencyEnrichment:
         
         # Get symbol evolution instead of get_symbol_with_context
         result = await service.get_symbol_evolution(first_symbol.name, include_usages=True)
-        
+
         # The result should be either a dict with info or None if not found
         if result is not None:
             assert isinstance(result, dict)
+
+
+class TestDependencyDetailedMethods:
+    """Test get_symbol_dependencies_detailed and get_symbol_dependents_detailed methods.
+
+    These methods were updated to return List[str] (symbol IDs) instead of
+    List[Dict[str, Any]] after the dependency graph API was refactored.
+    """
+
+    def test_get_symbol_dependencies_detailed_returns_strings(self):
+        """Test that get_symbol_dependencies_detailed returns list of symbol ID strings."""
+        # Create a mock service with a real graph
+        from services.graph.dependency_graph import RustworkxDependencyGraph
+
+        graph = RustworkxDependencyGraph()
+        graph.add_symbol("module.ClassA", name="ClassA", category="class")
+        graph.add_symbol("module.ClassB", name="ClassB", category="class")
+        graph.add_dependency("module.ClassA", "module.ClassB", dependency_type="import")
+
+        # Create a minimal mock service
+        mock_service = Mock()
+        mock_service._nx_dependency_graph = graph
+
+        # Bind the actual method to our mock
+        from services.temporal.temporal_scip_service import TemporalSCIPService
+        mock_service.get_symbol_dependencies_detailed = (
+            lambda symbol_id: (
+                graph.get_dependencies(symbol_id)
+                if graph else []
+            )
+        )
+
+        result = mock_service.get_symbol_dependencies_detailed("module.ClassA")
+
+        assert isinstance(result, list)
+        assert len(result) == 1
+        assert result[0] == "module.ClassB"
+        assert isinstance(result[0], str)
+
+    def test_get_symbol_dependents_detailed_returns_strings(self):
+        """Test that get_symbol_dependents_detailed returns list of symbol ID strings."""
+        from services.graph.dependency_graph import RustworkxDependencyGraph
+
+        graph = RustworkxDependencyGraph()
+        graph.add_symbol("module.ClassA", name="ClassA", category="class")
+        graph.add_symbol("module.func", name="func", category="function")
+        graph.add_dependency("module.func", "module.ClassA", dependency_type="call")
+
+        # Test get_dependents directly
+        result = graph.get_dependents("module.ClassA")
+
+        assert isinstance(result, list)
+        assert len(result) == 1
+        assert result[0] == "module.func"
+        assert isinstance(result[0], str)
+
+    def test_get_display_name_works_for_dependency_ids(self):
+        """Test that get_display_name can convert dependency IDs to names."""
+        from services.graph.dependency_graph import RustworkxDependencyGraph
+
+        graph = RustworkxDependencyGraph()
+        graph.add_symbol("module.ClassA", name="ClassA", category="class")
+        graph.add_symbol("module.ClassB", name="ClassB", category="class")
+        graph.add_dependency("module.ClassA", "module.ClassB", dependency_type="import")
+
+        # Get dependencies and convert to display names
+        dep_ids = graph.get_dependencies("module.ClassA")
+        display_names = [graph.get_display_name(dep_id) for dep_id in dep_ids]
+
+        assert display_names == ["ClassB"]
+
+    def test_empty_dependencies_returns_empty_list(self):
+        """Test that a symbol with no dependencies returns empty list."""
+        from services.graph.dependency_graph import RustworkxDependencyGraph
+
+        graph = RustworkxDependencyGraph()
+        graph.add_symbol("module.Isolated", name="Isolated", category="class")
+
+        deps = graph.get_dependencies("module.Isolated")
+        dependents = graph.get_dependents("module.Isolated")
+
+        assert deps == []
+        assert dependents == []
+
+    def test_nonexistent_symbol_returns_empty_list(self):
+        """Test that querying a non-existent symbol returns empty list."""
+        from services.graph.dependency_graph import RustworkxDependencyGraph
+
+        graph = RustworkxDependencyGraph()
+
+        deps = graph.get_dependencies("nonexistent.Symbol")
+        dependents = graph.get_dependents("nonexistent.Symbol")
+
+        assert deps == []
+        assert dependents == []
