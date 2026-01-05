@@ -71,7 +71,8 @@ export class MCPLifecycleManager implements vscode.Disposable {
     await new Promise(resolve => setTimeout(resolve, 2000));
 
     try {
-      await this.start(this.currentWorkspace);
+      // Use longer timeout for restarts (60s) since server may need to reinitialize
+      await this.start(this.currentWorkspace, 60000);
       this.logger.info("MCP server restarted successfully after crash");
       vscode.window.showInformationMessage(
         "Portcullis server restarted automatically after unexpected exit."
@@ -84,7 +85,7 @@ export class MCPLifecycleManager implements vscode.Disposable {
     }
   }
 
-  async start(workspaceRoot: string): Promise<void> {
+  async start(workspaceRoot: string, timeout: number = 30000): Promise<void> {
     if (this.isStarting) {
       this.logger.debug("Server start already in progress");
       return;
@@ -103,7 +104,7 @@ export class MCPLifecycleManager implements vscode.Disposable {
       // Note: Dependencies are installed by runtimeInstaller.ensurePython()
       // called in resolvePythonPath(). No need for separate verification.
 
-      await this.client.connect(pythonPath, serverPath, workspaceRoot);
+      await this.client.connect(pythonPath, serverPath, workspaceRoot, timeout);
       this.logger.info("MCP server started successfully");
     } catch (error) {
       this.logger.error("Failed to start MCP server", error);
