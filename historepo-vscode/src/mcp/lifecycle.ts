@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import * as path from "path";
 import * as fs from "fs";
-import { execSync, spawn } from "child_process";
+import { execSync } from "child_process";
 import { PortcullisMCPClient } from "./client";
 import { Logger } from "../utils/logger";
 import { getConfig } from "../utils/config";
@@ -36,7 +36,8 @@ export class MCPLifecycleManager implements vscode.Disposable {
       const pythonPath = await this.resolvePythonPath(serverPath);
       this.logger.info(`Python path: ${pythonPath}`);
 
-      await this.verifyDependencies(pythonPath, serverPath);
+      // Note: Dependencies are installed by runtimeInstaller.ensurePython()
+      // called in resolvePythonPath(). No need for separate verification.
 
       await this.client.connect(pythonPath, serverPath, workspaceRoot);
       this.logger.info("MCP server started successfully");
@@ -184,98 +185,6 @@ export class MCPLifecycleManager implements vscode.Disposable {
 
     return undefined;
   }
-
-  /**
-   * Verify that required dependencies are installed.
-   * If not, offer to install them automatically.
-   */
-  private async verifyDependencies(
-    pythonPath: string,
-    serverPath: string
-  ): Promise<void> {
-    const serverDir = path.dirname(serverPath);
-    const requirementsPath = path.join(serverDir, "requirements.txt");
-
-    // Quick check: try importing the mcp module
-    try {
-      execSync(`"${pythonPath}" -c "import mcp"`, {
-        cwd: serverDir,
-        stdio: "pipe",
-        timeout: 10000,
-      });
-      this.logger.debug("Dependencies verified successfully");
-      return;
-    } catch (error) {
-      this.logger.warn(
-        "MCP module not found, dependencies may need to be installed"
-      );
-    }
-
-    // Dependencies missing - offer to install
-    if (!fs.existsSync(requirementsPath)) {
-      throw new Error(
-        `Portcullis dependencies are not installed and requirements.txt not found at ${requirementsPath}`
-      );
-    }
-
-    const choice = await vscode.window.showWarningMessage(
-      "Portcullis dependencies are not installed. Would you like to install them now?",
-      "Install Dependencies",
-      "Cancel"
-    );
-
-    if (choice !== "Install Dependencies") {
-      throw new Error(
-        "Portcullis dependencies are required. Please install them manually."
-      );
-    }
-
-    // Install dependencies with progress
-    await vscode.window.withProgress(
-      {
-        location: vscode.ProgressLocation.Notification,
-        title: "Installing Portcullis dependencies...",
-        cancellable: false,
-      },
-      async (progress) => {
-        progress.report({ message: "This may take a minute..." });
-
-        return new Promise<void>((resolve, reject) => {
-          const installProcess = spawn(
-            pythonPath,
-            ["-m", "pip", "install", "-r", requirementsPath],
-            {
-              cwd: serverDir,
-              stdio: "pipe",
-            }
-          );
-
-          let stderr = "";
-          installProcess.stderr?.on("data", (data: Buffer) => {
-            stderr += data.toString();
-          });
-
-          installProcess.on("close", (code: number | null) => {
-            if (code === 0) {
-              this.logger.info("Dependencies installed successfully");
-              vscode.window.showInformationMessage(
-                "Portcullis dependencies installed successfully!"
-              );
-              resolve();
-            } else {
-              this.logger.error("Failed to install dependencies", stderr);
-              reject(new Error(`Failed to install dependencies: ${stderr}`));
-            }
-          });
-
-          installProcess.on("error", (err: Error) => {
-            reject(new Error(`Failed to run pip: ${err.message}`));
-          });
-        });
-      }
-    );
-  }
-
   private resolveServerPath(): string {
     // First, check for bundled server
     const bundledServer = path.join(
