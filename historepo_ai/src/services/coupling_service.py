@@ -359,7 +359,8 @@ class CouplingService:
         )
 
         # Identify warning files: highly coupled files (>= 80% coupling) that need attention
-        warning_threshold = 80.0
+        # Note: coupling_strength is a decimal (0.0-1.0), so 80% = 0.80
+        warning_threshold = 0.80
         warning_files = [
             cf["file"] for cf in coupled_files
             if cf.get("coupling_strength", 0) >= warning_threshold

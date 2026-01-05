@@ -772,8 +772,10 @@ async def call_tool(name: str, arguments: dict):
         if result.coupled_files:
             narrative += "## 🔗 Temporally Coupled Files\n\n"
             for cf in result.coupled_files:
-                emoji = "🔴" if cf["coupling_strength"] >= 70 else "🟡" if cf["coupling_strength"] >= 50 else "🟢"
-                narrative += f"- {emoji} `{cf['file']}` — **{cf['coupling_strength']}%** coupling\n"
+                # coupling_strength is decimal (0.0-1.0), convert to percentage for display
+                strength_pct = cf["coupling_strength"] * 100
+                emoji = "🔴" if strength_pct >= 70 else "🟡" if strength_pct >= 50 else "🟢"
+                narrative += f"- {emoji} `{cf['file']}` — **{strength_pct:.1f}%** coupling\n"
             
             if result.warning_files:
                 narrative += "\n## ⚠️ Warning: Unchecked Coupled Files\n\n"
