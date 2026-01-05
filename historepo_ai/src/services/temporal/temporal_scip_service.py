@@ -2289,12 +2289,12 @@ class TemporalSCIPService:
             
             # Get impact analysis
             impact = self._nx_dependency_graph.analyze_impact(symbol_id)
-            # Note: direct_dependents and transitive_dependents are now ints, not lists
-            total_affected = impact.direct_dependents + impact.transitive_dependents
+            # Note: transitive_dependents already includes direct dependents (BFS from root)
             result["impact"] = {
                 "risk_level": impact.risk_level,
                 "risk_score": impact.risk_score,
-                "total_affected": total_affected,
+                "total_affected": impact.transitive_dependents,
+                "direct_dependents": impact.direct_dependents,
                 "affected_files": impact.affected_files[:10]  # Limit for output
             }
         
