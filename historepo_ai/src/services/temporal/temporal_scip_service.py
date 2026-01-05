@@ -2061,7 +2061,7 @@ class TemporalSCIPService:
         if not self._nx_dependency_graph:
             return []
         
-        return self._nx_dependency_graph.get_dependencies_for_symbol(symbol_id)
+        return self._nx_dependency_graph.get_dependencies(symbol_id)
     
     def get_symbol_dependents_detailed(self, symbol_id: str) -> List[Dict[str, Any]]:
         """
@@ -2089,7 +2089,7 @@ class TemporalSCIPService:
         """
         if self._nx_dependency_graph:
             # Get dependency display names
-            deps = self._nx_dependency_graph.get_dependencies_for_symbol(snapshot.symbol_id)
+            deps = self._nx_dependency_graph.get_dependencies(snapshot.symbol_id)
             snapshot.dependencies = [
                 d.get("target_display_name") or d.get("target", "")
                 for d in deps
@@ -2165,7 +2165,7 @@ class TemporalSCIPService:
             return snapshot
         
         # Get dependency display names from graph
-        deps = self._nx_dependency_graph.get_dependencies_for_symbol(snapshot.symbol_id)
+        deps = self._nx_dependency_graph.get_dependencies(snapshot.symbol_id)
         snapshot.dependencies = [
             d.get("target_display_name") or d.get("target", "")
             for d in deps
@@ -2273,7 +2273,7 @@ class TemporalSCIPService:
         # Add usage/dependency information if requested
         if include_usages and self._nx_dependency_graph:
             # Get dependencies (what this symbol uses)
-            deps = self._nx_dependency_graph.get_dependencies_for_symbol(symbol_id)
+            deps = self._nx_dependency_graph.get_dependencies(symbol_id)
             result["dependencies"] = [
                 {
                     "symbol": d.get("target", ""),
