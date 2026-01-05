@@ -1,6 +1,6 @@
 /**
  * Extension configuration management.
- * 
+ *
  * Provides typed access to extension settings with defaults.
  */
 import * as vscode from 'vscode';
@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 /**
  * Extension configuration interface.
  */
-export interface HistorepoConfig {
+export interface PortcullisConfig {
     /** Maximum number of commits to analyze */
     maxCommitsToAnalyze: number;
 
@@ -42,7 +42,7 @@ export interface HistorepoConfig {
 /**
  * Default configuration values.
  */
-const DEFAULT_CONFIG: HistorepoConfig = {
+const DEFAULT_CONFIG: PortcullisConfig = {
     maxCommitsToAnalyze: 100,
     autoStartAnalysis: true,
     jobPollingInterval: 3000,
@@ -58,8 +58,8 @@ const DEFAULT_CONFIG: HistorepoConfig = {
 /**
  * Get the extension configuration.
  */
-export function getConfig(): HistorepoConfig {
-    const config = vscode.workspace.getConfiguration('historepo');
+export function getConfig(): PortcullisConfig {
+    const config = vscode.workspace.getConfiguration('portcullis');
 
     return {
         maxCommitsToAnalyze: config.get<number>('maxCommitsToAnalyze', DEFAULT_CONFIG.maxCommitsToAnalyze),
@@ -78,12 +78,12 @@ export function getConfig(): HistorepoConfig {
 /**
  * Update a configuration value.
  */
-export async function updateConfig<K extends keyof HistorepoConfig>(
+export async function updateConfig<K extends keyof PortcullisConfig>(
     key: K,
-    value: HistorepoConfig[K],
+    value: PortcullisConfig[K],
     target: vscode.ConfigurationTarget = vscode.ConfigurationTarget.Global
 ): Promise<void> {
-    const config = vscode.workspace.getConfiguration('historepo');
+    const config = vscode.workspace.getConfiguration('portcullis');
     await config.update(key, value, target);
 }
 
@@ -94,7 +94,7 @@ export function onConfigChange(
     callback: (e: vscode.ConfigurationChangeEvent) => void
 ): vscode.Disposable {
     return vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('historepo')) {
+        if (e.affectsConfiguration('portcullis')) {
             callback(e);
         }
     });

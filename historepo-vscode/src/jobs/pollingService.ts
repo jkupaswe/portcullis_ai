@@ -1,4 +1,4 @@
-import { HistorepoMCPClient } from '../mcp/client';
+import { PortcullisMCPClient } from '../mcp/client';
 import { JobStatus } from '../mcp/protocol';
 import { Logger } from '../utils/logger';
 
@@ -22,7 +22,7 @@ export class PollingService {
     private readonly MAX_RETRIES = 3;
 
     constructor(
-        private client: HistorepoMCPClient,
+        private client: PortcullisMCPClient,
         private logger: Logger
     ) {}
 

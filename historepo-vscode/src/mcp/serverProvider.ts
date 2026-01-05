@@ -1,7 +1,7 @@
 /**
  * MCP Server Provider for Copilot Chat integration.
  *
- * Registers Historepo as an MCP server that GitHub Copilot
+ * Registers Portcullis as an MCP server that GitHub Copilot
  * and other AI agents can discover and use for temporal
  * code intelligence queries.
  */
@@ -147,7 +147,7 @@ function getServerScriptPath(context: vscode.ExtensionContext): string {
   return path.join(
     context.extensionPath,
     "bundled",
-    "historepo_ai",
+    "portcullis_ai",
     "run_server.py"
   );
 }
@@ -182,8 +182,8 @@ function getEnhancedEnv(
   if (homeDir) {
     // Add paths where scip-python might be installed
     const potentialPaths = [
-      path.join(homeDir, ".historepo-npm", "lib", "node_modules", ".bin"),
-      path.join(homeDir, ".historepo-npm", "node_modules", ".bin"),
+      path.join(homeDir, ".portcullis-npm", "lib", "node_modules", ".bin"),
+      path.join(homeDir, ".portcullis-npm", "node_modules", ".bin"),
       path.join(homeDir, ".npm-global", "bin"),
       path.join(homeDir, ".local", "bin"),
     ];
@@ -201,9 +201,9 @@ function getEnhancedEnv(
       : existingPath;
 
   return {
-    HISTOREPO_AUTO_REPO: workspaceFolder,
+    PORTCULLIS_AUTO_REPO: workspaceFolder,
     PYTHONUNBUFFERED: "1",
-    HISTOREPO_EXTENSION_PATH: context.extensionPath,
+    PORTCULLIS_EXTENSION_PATH: context.extensionPath,
     PATH: enhancedPath,
   };
 }
@@ -215,8 +215,8 @@ function createServerDefinition(
   context: vscode.ExtensionContext
 ): MCPServerDefinition {
   return {
-    id: "historepo-ai",
-    displayName: "Historepo Temporal Intelligence",
+    id: "portcullis-ai",
+    displayName: "Portcullis Temporal Intelligence",
     description:
       "Provides temporal code intelligence, safety checks, and historical analysis for AI-assisted development",
     command: {
@@ -224,13 +224,13 @@ function createServerDefinition(
       args: [getServerScriptPath(context)],
       env: {
         // This will be replaced with actual workspace folder at runtime
-        HISTOREPO_AUTO_REPO: "${workspaceFolder}",
+        PORTCULLIS_AUTO_REPO: "${workspaceFolder}",
       },
     },
     tools: [
       // ============== Core Safety Tools ==============
       {
-        name: "historepo_quick_safety_check",
+        name: "portcullis_quick_safety_check",
         description: `Check if a code change is safe based on historical patterns.
 
 Use this BEFORE modifying any code to assess risk. Returns:
@@ -260,7 +260,7 @@ Use this BEFORE modifying any code to assess risk. Returns:
         },
       },
       {
-        name: "historepo_why_does_this_exist",
+        name: "portcullis_why_does_this_exist",
         description: `Chesterton's Fence - understand WHY code exists before removing it.
 
 ALWAYS use this before deleting or significantly modifying code that seems
@@ -291,11 +291,11 @@ ALWAYS use this before deleting or significantly modifying code that seems
 
       // ============== Analysis Tools ==============
       {
-        name: "historepo_start_full_analysis",
+        name: "portcullis_start_full_analysis",
         description: `Start a full repository analysis in the background.
 
 This runs asynchronously and returns a job_id for polling.
-Use historepo_check_job_status to monitor progress.
+Use portcullis_check_job_status to monitor progress.
 Analysis includes:
 - Indexing all commits with SCIP
 - Building dependency graphs
@@ -322,7 +322,7 @@ Set force_full=true to re-analyze all commits from scratch.`,
         },
       },
       {
-        name: "historepo_check_job_status",
+        name: "portcullis_check_job_status",
         description: `Check the status of a background analysis job.
 
 Returns:
@@ -336,7 +336,7 @@ Returns:
           properties: {
             job_id: {
               type: "string",
-              description: "Job ID returned by historepo_start_full_analysis",
+              description: "Job ID returned by portcullis_start_full_analysis",
             },
           },
           required: ["job_id"],
@@ -453,10 +453,10 @@ and should not be removed without understanding their purpose.`,
 }
 
 /**
- * Register the Historepo MCP server with VS Code.
+ * Register the Portcullis MCP server with VS Code.
  *
  * This enables Copilot Chat and other AI agents to discover
- * and use Historepo tools via the MCP server definition provider.
+ * and use Portcullis tools via the MCP server definition provider.
  *
  * Key stability requirements (per VS Code MCP issues #275919, #280623):
  * - Version must be stable (from package.json) to avoid "Update Tools" prompt
@@ -478,7 +478,7 @@ export function registerMCPServerProvider(
 
     // Register using the mcpServerDefinitionProviders contribution point
     const disposable = vscode.lm.registerMcpServerDefinitionProvider(
-      "historepo-ai",
+      "portcullis-ai",
       {
         // Server definitions are static for extension lifetime, so no change events needed
         // Using a no-op event since definitions never change dynamically
@@ -500,7 +500,7 @@ export function registerMCPServerProvider(
 
           // Create McpStdioServerDefinition with stable version
           const serverDef = new vscode.McpStdioServerDefinition(
-            "Historepo Temporal Intelligence", // label
+            "Portcullis Temporal Intelligence", // label
             pythonPath, // command (absolute path)
             [serverPath], // args
             enhancedEnv, // env with enhanced PATH
@@ -532,7 +532,7 @@ export function registerMCPServerProvider(
   } catch (error) {
     log.warn("Failed to register MCP server definition provider:", error);
     log.info(
-      "MCP tools may need to be configured manually via 'Historepo: Enable MCP Tools for Copilot' command"
+      "MCP tools may need to be configured manually via 'Portcullis: Enable MCP Tools for Copilot' command"
     );
   }
 }
@@ -547,13 +547,13 @@ export function getMCPServerConfig(
   context: vscode.ExtensionContext
 ): Record<string, unknown> {
   return {
-    "historepo-ai": {
+    "portcullis-ai": {
       command: getBundledPythonPath(context),
       args: [getServerScriptPath(context)],
       env: {
-        HISTOREPO_AUTO_REPO: "${workspaceFolder}",
+        PORTCULLIS_AUTO_REPO: "${workspaceFolder}",
         PYTHONUNBUFFERED: "1",
-        HISTOREPO_EXTENSION_PATH: context.extensionPath,
+        PORTCULLIS_EXTENSION_PATH: context.extensionPath,
       },
     },
   };

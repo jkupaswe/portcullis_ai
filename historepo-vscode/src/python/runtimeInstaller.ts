@@ -133,7 +133,7 @@ export class RuntimePythonInstaller {
     return vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
-        title: "Historepo: Installing dependencies",
+        title: "Portcullis: Installing dependencies",
         cancellable: false,
       },
       async (progress) => {
@@ -150,7 +150,7 @@ export class RuntimePythonInstaller {
             return this.setupBundledPython();
           }
           vscode.window.showErrorMessage(
-            `Failed to install Historepo dependencies: ${
+            `Failed to install Portcullis dependencies: ${
               error instanceof Error ? error.message : "Unknown error"
             }`
           );
@@ -291,7 +291,7 @@ export class RuntimePythonInstaller {
     if (!PLATFORM_URLS[platform]) {
       this.logger.warn(`No pre-built Python available for ${platform}`);
       vscode.window.showErrorMessage(
-        `Historepo requires Python 3.10+ but no suitable Python was found. ` +
+        `Portcullis requires Python 3.10+ but no suitable Python was found. ` +
           `Please install Python 3.10+ and restart VS Code.`
       );
       return undefined;
@@ -301,7 +301,7 @@ export class RuntimePythonInstaller {
     return vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
-        title: "Historepo: Setting up Python environment",
+        title: "Portcullis: Setting up Python environment",
         cancellable: false,
       },
       async (progress) => {
@@ -317,7 +317,7 @@ export class RuntimePythonInstaller {
             `Failed to set up Python: ${
               error instanceof Error ? error.message : "Unknown error"
             }. ` +
-              "Please install Python 3.10+ manually or configure historepo.pythonPath."
+              "Please install Python 3.10+ manually or configure portcullis.pythonPath."
           );
           return undefined;
         }
@@ -415,7 +415,7 @@ export class RuntimePythonInstaller {
   ): Promise<void> {
     progress.report({ message: "Installing dependencies...", increment: 75 });
 
-    const serverDir = path.join(this.bundledDir, "historepo_ai");
+    const serverDir = path.join(this.bundledDir, "portcullis_ai");
     const requirementsPath = path.join(serverDir, "requirements.txt");
 
     if (!fs.existsSync(requirementsPath)) {
@@ -458,7 +458,7 @@ export class RuntimePythonInstaller {
    * Used when dependencies appear to already be installed but we want to verify/update.
    */
   private async installDependenciesSilent(pythonPath: string): Promise<void> {
-    const serverDir = path.join(this.bundledDir, "historepo_ai");
+    const serverDir = path.join(this.bundledDir, "portcullis_ai");
     const requirementsPath = path.join(serverDir, "requirements.txt");
 
     if (!fs.existsSync(requirementsPath)) {
@@ -575,7 +575,7 @@ export class RuntimePythonInstaller {
       await vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
-          title: "Historepo: Installing SCIP indexer",
+          title: "Portcullis: Installing SCIP indexer",
           cancellable: false,
         },
         async (progress) => {
@@ -702,8 +702,8 @@ export class RuntimePythonInstaller {
 
     if (homeDir) {
       const candidates = [
-        path.join(homeDir, ".historepo-npm", "lib", "node_modules", ".bin"),
-        path.join(homeDir, ".historepo-npm", "node_modules", ".bin"),
+        path.join(homeDir, ".portcullis-npm", "lib", "node_modules", ".bin"),
+        path.join(homeDir, ".portcullis-npm", "node_modules", ".bin"),
         path.join(homeDir, ".npm-global", "bin"),
         path.join(homeDir, ".local", "bin"),
       ];
@@ -754,7 +754,7 @@ export class RuntimePythonInstaller {
         // npm --prefix installs to lib/node_modules/.bin, not node_modules/.bin
         path.join(
           homeDir,
-          ".historepo-npm",
+          ".portcullis-npm",
           "lib",
           "node_modules",
           ".bin",
@@ -762,7 +762,7 @@ export class RuntimePythonInstaller {
         ),
         path.join(
           homeDir,
-          ".historepo-npm",
+          ".portcullis-npm",
           "node_modules",
           ".bin",
           `scip-python${ext}`
@@ -831,7 +831,7 @@ export class RuntimePythonInstaller {
    */
   private getNpmPrefix(): string {
     const homeDir = process.env.HOME || process.env.USERPROFILE || "/tmp";
-    return path.join(homeDir, ".historepo-npm");
+    return path.join(homeDir, ".portcullis-npm");
   }
 
   /**

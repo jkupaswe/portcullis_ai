@@ -1,14 +1,14 @@
 /**
  * Chat Participant for GitHub Copilot integration.
- * Enables @historepo mentions in Copilot Chat.
+ * Enables @portcullis mentions in Copilot Chat.
  */
 import * as vscode from "vscode";
-import { HistorepoMCPClient } from "../mcp/client";
+import { PortcullisMCPClient } from "../mcp/client";
 import { MCPLifecycleManager } from "../mcp/lifecycle";
 import { Logger } from "../utils/logger";
 import { JobManager } from '../jobs/jobManager';
 
-const PARTICIPANT_ID = "historepo.participant";
+const PARTICIPANT_ID = "portcullis.participant";
 
 function getWorkspaceRoot(): string | undefined {
   const workspaceFolders = vscode.workspace.workspaceFolders;
@@ -20,7 +20,7 @@ function getWorkspaceRoot(): string | undefined {
 
 export function registerChatParticipant(
   context: vscode.ExtensionContext,
-  mcpClient: HistorepoMCPClient,
+  mcpClient: PortcullisMCPClient,
   lifecycleManager: MCPLifecycleManager,
   jobManager: JobManager,
   logger: Logger
@@ -41,7 +41,7 @@ export function registerChatParticipant(
         return { metadata: { command: "" } };
       }
 
-      stream.markdown("🔌 Connecting to Historepo backend...\n\n");
+      stream.markdown("🔌 Connecting to Portcullis backend...\n\n");
 
       try {
         await lifecycleManager.start(workspaceRoot);
@@ -50,7 +50,7 @@ export function registerChatParticipant(
         stream.markdown(
           `❌ Failed to connect: ${
             error instanceof Error ? error.message : "Unknown error"
-          }\n\nTry running \`Historepo: Initialize\` from the command palette.`
+          }\n\nTry running \`Portcullis: Initialize\` from the command palette.`
         );
         return { metadata: { command: "" } };
       }
@@ -58,7 +58,7 @@ export function registerChatParticipant(
       // Verify connection succeeded
       if (!mcpClient.isConnected()) {
         stream.markdown(
-          "❌ Failed to connect to Historepo backend. Try running `Historepo: Initialize` from the command palette."
+          "❌ Failed to connect to Portcullis backend. Try running `Portcullis: Initialize` from the command palette."
         );
         return { metadata: { command: "" } };
       }
@@ -102,7 +102,7 @@ export function registerChatParticipant(
           const symbolName = request.prompt.trim();
           if (!symbolName) {
             stream.markdown(
-              "Please provide a symbol name: `@historepo /history MyFunction`"
+              "Please provide a symbol name: `@portcullis /history MyFunction`"
             );
             break;
           }
@@ -115,7 +115,7 @@ export function registerChatParticipant(
         case "analyze": {
           stream.markdown('🚀 Starting full repository analysis...\n\n');
             const jobId = await jobManager.startFullAnalysis(100);
-            stream.markdown(`Analysis started! Job ID: \`${jobId}\`\n\nUse \`Historepo: Check Job Status\` to monitor progress.`);
+            stream.markdown(`Analysis started! Job ID: \`${jobId}\`\n\nUse \`Portcullis: Check Job Status\` to monitor progress.`);
             break;
         }
 
@@ -180,22 +180,22 @@ export function registerChatParticipant(
           // No command - use the prompt for general questions
           const prompt = request.prompt.trim();
           if (!prompt) {
-            stream.markdown(`## Historepo Commands
+            stream.markdown(`## Portcullis Commands
 
 | Command | Description |
 |---------|-------------|
-| \`@historepo /safety\` | Check if current file is safe to modify |
-| \`@historepo /why\` | Understand why code exists (Chesterton's Fence) |
-| \`@historepo /history <symbol>\` | View symbol evolution history |
-| \`@historepo /analyze\` | Start full repository analysis |
-| \`@historepo /status\` | Check backend connection status |
-| \`@historepo /jobs\` | Refresh and show analysis job statuses |
-| \`@historepo /cancel\` | Cancel running analysis job |
+| \`@portcullis /safety\` | Check if current file is safe to modify |
+| \`@portcullis /why\` | Understand why code exists (Chesterton's Fence) |
+| \`@portcullis /history <symbol>\` | View symbol evolution history |
+| \`@portcullis /analyze\` | Start full repository analysis |
+| \`@portcullis /status\` | Check backend connection status |
+| \`@portcullis /jobs\` | Refresh and show analysis job statuses |
+| \`@portcullis /cancel\` | Cancel running analysis job |
 
 **Examples:**
-- \`@historepo is it safe to remove this function?\`
-- \`@historepo /history processData\`
-- \`@historepo /cancel\`
+- \`@portcullis is it safe to remove this function?\`
+- \`@portcullis /history processData\`
+- \`@portcullis /cancel\`
 `);
           } else {
             // Handle natural language queries
@@ -249,7 +249,7 @@ export function registerChatParticipant(
                 stream.markdown(result);
               } else {
                 stream.markdown(
-                  "Please specify a symbol name: `@historepo /history MyFunction`"
+                  "Please specify a symbol name: `@portcullis /history MyFunction`"
                 );
               }
             } else {
@@ -283,7 +283,7 @@ Try being more specific or use a slash command.`);
     context.extensionUri,
     "resources",
     "icons",
-    "historepo.png"
+    "portcullis.png"
   );
 
   return participant;

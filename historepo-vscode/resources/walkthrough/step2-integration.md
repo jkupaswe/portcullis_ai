@@ -5,7 +5,7 @@ Before modifying any code, use the **Quick Safety Check** to assess risk.
 ## How to Use
 
 1. **Right-click** on any code in the editor
-2. Select **Historepo: Quick Safety Check**
+2. Select **Portcullis: Quick Safety Check**
 3. Review the risk assessment
 
 ## What It Checks

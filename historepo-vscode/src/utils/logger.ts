@@ -1,6 +1,6 @@
 /**
- * Logging utility for the Historepo extension.
- * 
+ * Logging utility for the Portcullis extension.
+ *
  * Provides structured logging to the VS Code Output channel
  * and optionally to the debug console.
  */
@@ -22,13 +22,13 @@ const LOG_LEVEL_NAMES: Record<LogLevel, string> = {
 };
 
 /**
- * Logger for the Historepo extension.
+ * Logger for the Portcullis extension.
  */
 export class Logger {
     private _outputChannel: vscode.OutputChannel;
     private _minLevel: LogLevel = LogLevel.INFO;
 
-    constructor(channelName: string = 'Historepo') {
+    constructor(channelName: string = 'Portcullis') {
         this._outputChannel = vscode.window.createOutputChannel(channelName);
     }
 
@@ -57,7 +57,7 @@ export class Logger {
 
         const timestamp = new Date().toISOString();
         const levelName = LOG_LEVEL_NAMES[level];
-        
+
         // Format additional arguments
         let formattedMessage = message;
         if (args.length > 0) {

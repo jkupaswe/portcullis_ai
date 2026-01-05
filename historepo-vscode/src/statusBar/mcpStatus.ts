@@ -9,7 +9,7 @@ export class MCPStatusBar implements vscode.Disposable {
             vscode.StatusBarAlignment.Left,
             100
         );
-        this.statusBarItem.command = 'historepo.showOutput';
+        this.statusBarItem.command = 'portcullis.showOutput';
         this.update('disconnected');
         this.statusBarItem.show();
     }
@@ -17,26 +17,26 @@ export class MCPStatusBar implements vscode.Disposable {
     update(status: MCPConnectionStatus): void {
         switch (status) {
             case 'connected':
-                this.statusBarItem.text = '$(check) Historepo';
-                this.statusBarItem.tooltip = 'Historepo: Connected and ready';
+                this.statusBarItem.text = '$(check) Portcullis';
+                this.statusBarItem.tooltip = 'Portcullis: Connected and ready';
                 this.statusBarItem.backgroundColor = undefined;
                 break;
             case 'connecting':
-                this.statusBarItem.text = '$(sync~spin) Historepo';
-                this.statusBarItem.tooltip = 'Historepo: Connecting to MCP server...';
+                this.statusBarItem.text = '$(sync~spin) Portcullis';
+                this.statusBarItem.tooltip = 'Portcullis: Connecting to MCP server...';
                 this.statusBarItem.backgroundColor = undefined;
                 break;
             case 'error':
-                this.statusBarItem.text = '$(error) Historepo';
-                this.statusBarItem.tooltip = 'Historepo: Error - Click to see details';
+                this.statusBarItem.text = '$(error) Portcullis';
+                this.statusBarItem.tooltip = 'Portcullis: Error - Click to see details';
                 this.statusBarItem.backgroundColor = new vscode.ThemeColor(
                     'statusBarItem.errorBackground'
                 );
                 break;
             case 'disconnected':
             default:
-                this.statusBarItem.text = '$(circle-slash) Historepo';
-                this.statusBarItem.tooltip = 'Historepo: Disconnected - Click to initialize';
+                this.statusBarItem.text = '$(circle-slash) Portcullis';
+                this.statusBarItem.tooltip = 'Portcullis: Disconnected - Click to initialize';
                 this.statusBarItem.backgroundColor = undefined;
                 break;
         }

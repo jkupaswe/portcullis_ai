@@ -1,8 +1,8 @@
 /**
- * MCP Protocol Types for Historepo
- * 
+ * MCP Protocol Types for Portcullis
+ *
  * Defines the message formats and types for JSON-RPC communication
- * with the Historepo MCP server.
+ * with the Portcullis MCP server.
  */
 
 // JSON-RPC 2.0 base types

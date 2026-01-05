@@ -21,7 +21,7 @@ interface PendingRequest {
   timeout: NodeJS.Timeout;
 }
 
-export class HistorepoMCPClient extends EventEmitter {
+export class PortcullisMCPClient extends EventEmitter {
   private process: ChildProcess | null = null;
   private requestId = 0;
   private pendingRequests: Map<number, PendingRequest> = new Map();
@@ -78,7 +78,7 @@ export class HistorepoMCPClient extends EventEmitter {
         if (!fs.existsSync(pythonPath)) {
           throw new Error(
             `Python executable not found at: ${pythonPath}. ` +
-              `Please check the 'historepo.pythonPath' setting or install Python.`
+              `Please check the 'portcullis.pythonPath' setting or install Python.`
           );
         }
 
@@ -88,7 +88,7 @@ export class HistorepoMCPClient extends EventEmitter {
           if (!pythonStat.isFile()) {
             throw new Error(
               `Python path is not a file: ${pythonPath}. ` +
-                `Please check the 'historepo.pythonPath' setting.`
+                `Please check the 'portcullis.pythonPath' setting.`
             );
           }
           fs.accessSync(pythonPath, fs.constants.X_OK);
@@ -106,7 +106,7 @@ export class HistorepoMCPClient extends EventEmitter {
         // Build enhanced PATH that includes scip-python install locations
         const enhancedPath = this.getEnhancedPath();
 
-        // Get extension path from server path (bundled/historepo_ai/run_server.py -> extension root)
+        // Get extension path from server path (bundled/portcullis_ai/run_server.py -> extension root)
         const extensionPath = path.dirname(
           path.dirname(path.dirname(serverPath))
         );
@@ -115,10 +115,10 @@ export class HistorepoMCPClient extends EventEmitter {
           cwd: workspaceRoot,
           env: {
             ...process.env,
-            HISTOREPO_AUTO_REPO: workspaceRoot,
+            PORTCULLIS_AUTO_REPO: workspaceRoot,
             PYTHONUNBUFFERED: "1",
             // Pass extension path so Python can find scip-python in node_modules
-            HISTOREPO_EXTENSION_PATH: extensionPath,
+            PORTCULLIS_EXTENSION_PATH: extensionPath,
             // Enhanced PATH with scip-python install locations
             PATH: enhancedPath,
             ...(getConfig().groqApiKey
@@ -202,7 +202,7 @@ export class HistorepoMCPClient extends EventEmitter {
                   },
                 },
                 clientInfo: {
-                  name: "historepo-vscode",
+                  name: "portcullis-vscode",
                   version: "0.1.0",
                 },
               },
@@ -316,8 +316,8 @@ export class HistorepoMCPClient extends EventEmitter {
       // Add paths where scip-python might be installed
       // Note: npm --prefix installs to lib/node_modules/.bin
       const potentialPaths = [
-        path.join(homeDir, ".historepo-npm", "lib", "node_modules", ".bin"),
-        path.join(homeDir, ".historepo-npm", "node_modules", ".bin"),
+        path.join(homeDir, ".portcullis-npm", "lib", "node_modules", ".bin"),
+        path.join(homeDir, ".portcullis-npm", "node_modules", ".bin"),
         path.join(homeDir, ".npm-global", "bin"),
         path.join(homeDir, ".local", "bin"),
       ];
@@ -462,7 +462,7 @@ export class HistorepoMCPClient extends EventEmitter {
     forceFull: boolean = false
   ): Promise<string> {
     const result = await this.callTool(
-      "historepo_start_full_analysis",
+      "portcullis_start_full_analysis",
       {
         max_commits: maxCommits,
         force_full: forceFull,
@@ -482,7 +482,7 @@ export class HistorepoMCPClient extends EventEmitter {
 
   async checkJobStatus(jobId: string): Promise<JobStatus> {
     const result = await this.callTool(
-      "historepo_check_job_status",
+      "portcullis_check_job_status",
       {
         job_id: jobId,
       },
@@ -506,7 +506,7 @@ export class HistorepoMCPClient extends EventEmitter {
     symbolName?: string
   ): Promise<string> {
     const result = await this.callTool(
-      "historepo_quick_safety_check",
+      "portcullis_quick_safety_check",
       {
         file_path: filePath,
         symbol_name: symbolName,
@@ -523,7 +523,7 @@ export class HistorepoMCPClient extends EventEmitter {
     symbolName?: string
   ): Promise<string> {
     const result = await this.callTool(
-      "historepo_why_does_this_exist",
+      "portcullis_why_does_this_exist",
       {
         file_path: filePath,
         symbol_name: symbolName,
@@ -562,7 +562,7 @@ export class HistorepoMCPClient extends EventEmitter {
   }
 
   async getServerStatus(): Promise<string> {
-    const result = await this.callTool("historepo_status", {}, 10000);
+    const result = await this.callTool("portcullis_status", {}, 10000);
     const text = (result.content ?? []).map((c) => c.text).join("\n");
     return text;
   }

@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import * as path from "path";
 import * as fs from "fs";
 import { execSync, spawn } from "child_process";
-import { HistorepoMCPClient } from "./client";
+import { PortcullisMCPClient } from "./client";
 import { Logger } from "../utils/logger";
 import { getConfig } from "../utils/config";
 import { RuntimePythonInstaller } from "../python/runtimeInstaller";
@@ -14,7 +14,7 @@ export class MCPLifecycleManager implements vscode.Disposable {
 
   constructor(
     private context: vscode.ExtensionContext,
-    private client: HistorepoMCPClient,
+    private client: PortcullisMCPClient,
     private logger: Logger
   ) {
     this.runtimeInstaller = new RuntimePythonInstaller(context, logger);
@@ -62,7 +62,7 @@ export class MCPLifecycleManager implements vscode.Disposable {
 
   /**
    * Resolve Python path with the following priority:
-   * 1. User-configured path (historepo.pythonPath)
+   * 1. User-configured path (portcullis.pythonPath)
    * 2. Bundled Python (installed at runtime if needed)
    * 3. .venv next to run_server.py (development)
    * 4. Python extension's active environment
@@ -214,19 +214,19 @@ export class MCPLifecycleManager implements vscode.Disposable {
     // Dependencies missing - offer to install
     if (!fs.existsSync(requirementsPath)) {
       throw new Error(
-        `Historepo dependencies are not installed and requirements.txt not found at ${requirementsPath}`
+        `Portcullis dependencies are not installed and requirements.txt not found at ${requirementsPath}`
       );
     }
 
     const choice = await vscode.window.showWarningMessage(
-      "Historepo dependencies are not installed. Would you like to install them now?",
+      "Portcullis dependencies are not installed. Would you like to install them now?",
       "Install Dependencies",
       "Cancel"
     );
 
     if (choice !== "Install Dependencies") {
       throw new Error(
-        "Historepo dependencies are required. Please install them manually."
+        "Portcullis dependencies are required. Please install them manually."
       );
     }
 
@@ -234,7 +234,7 @@ export class MCPLifecycleManager implements vscode.Disposable {
     await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
-        title: "Installing Historepo dependencies...",
+        title: "Installing Portcullis dependencies...",
         cancellable: false,
       },
       async (progress) => {
@@ -259,7 +259,7 @@ export class MCPLifecycleManager implements vscode.Disposable {
             if (code === 0) {
               this.logger.info("Dependencies installed successfully");
               vscode.window.showInformationMessage(
-                "Historepo dependencies installed successfully!"
+                "Portcullis dependencies installed successfully!"
               );
               resolve();
             } else {
@@ -281,7 +281,7 @@ export class MCPLifecycleManager implements vscode.Disposable {
     const bundledServer = path.join(
       this.context.extensionPath,
       "bundled",
-      "historepo_ai",
+      "portcullis_ai",
       "run_server.py"
     );
 
@@ -294,14 +294,14 @@ export class MCPLifecycleManager implements vscode.Disposable {
       path.join(
         this.context.extensionPath,
         "..",
-        "historepo_ai",
+        "portcullis_ai",
         "run_server.py"
       ),
       path.join(
         this.context.extensionPath,
         "..",
         "..",
-        "historepo_ai",
+        "portcullis_ai",
         "run_server.py"
       ),
     ];
@@ -314,7 +314,7 @@ export class MCPLifecycleManager implements vscode.Disposable {
     }
 
     throw new Error(
-      "Historepo MCP server not found. Please ensure the extension is properly installed."
+      "Portcullis MCP server not found. Please ensure the extension is properly installed."
     );
   }
 
