@@ -10,6 +10,9 @@ scip-python is the official SCIP indexer for Python, providing:
 from __future__ import annotations
 
 import os
+import sys
+import asyncio
+import tempfile
 from pathlib import Path
 from typing import Optional, List, Dict, TYPE_CHECKING
 from datetime import datetime

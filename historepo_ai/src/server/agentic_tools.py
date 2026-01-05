@@ -506,9 +506,9 @@ async def handle_agentic_tool(
         output += "| 🟢 Safely Removable | Low risk | Proceed with standard review |\n"
         
         return [TextContent(type="text", text=output)]
-    
+
     # ============== historepo_architecture_audit ==============
-    if name == "historepo_architecture_audit":
+    elif name == "historepo_architecture_audit":
         since_commit = arguments.get("since_commit", "HEAD~50")
         focus_directory = arguments.get("focus_directory", "")
         
