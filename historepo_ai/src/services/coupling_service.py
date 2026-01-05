@@ -40,6 +40,11 @@ class CouplingResult:
     coupled_files: List[Dict[str, any]]
     total_commits: int
     coupling_strength: float
+    warning_files: List[str] = None  # Files with high coupling that need attention
+
+    def __post_init__(self):
+        if self.warning_files is None:
+            self.warning_files = []
 
 
 class CouplingService:
@@ -346,16 +351,24 @@ class CouplingService:
     async def analyze_impact(self, file_path: str) -> CouplingResult:
         """Analyze the impact of changing a file based on temporal coupling."""
         coupled_files = await self.get_coupled_files(file_path)
-        
+
         total_commits = self._file_commit_count.get(file_path, 0)
         avg_coupling = (
             sum(f["coupling_strength"] for f in coupled_files) / len(coupled_files)
             if coupled_files else 0.0
         )
-        
+
+        # Identify warning files: highly coupled files (>= 80% coupling) that need attention
+        warning_threshold = 80.0
+        warning_files = [
+            cf["file"] for cf in coupled_files
+            if cf.get("coupling_strength", 0) >= warning_threshold
+        ]
+
         return CouplingResult(
             file_path=file_path,
             coupled_files=coupled_files,
             total_commits=total_commits,
-            coupling_strength=avg_coupling
+            coupling_strength=avg_coupling,
+            warning_files=warning_files
         )
