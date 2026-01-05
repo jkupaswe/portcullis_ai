@@ -225,6 +225,10 @@ class ProxyProvider(BaseLLMProvider):
     so pilot users don't need to configure credentials.
     """
 
+    # Max characters to send through proxy (conservative limit for Cloudflare Workers)
+    # ~32KB leaves room for JSON overhead and headers
+    MAX_PROMPT_CHARS = 32000
+
     def __init__(
         self,
         proxy_url: str = DEFAULT_PROXY_URL,
@@ -235,11 +239,23 @@ class ProxyProvider(BaseLLMProvider):
         self.model = model
         self.customer_id = customer_id
 
+    def _truncate_prompt(self, prompt: str, max_chars: int) -> str:
+        """Truncate prompt to fit within size limits."""
+        if len(prompt) <= max_chars:
+            return prompt
+        # Truncate and add indicator
+        truncated = prompt[:max_chars - 100]
+        return truncated + "\n\n[... content truncated due to size limits ...]"
+
     async def complete(self, prompt: str, system_prompt: Optional[str] = None) -> LLMResponse:
         messages = []
         if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
+            # System prompts are usually small, but truncate if needed
+            messages.append({"role": "system", "content": self._truncate_prompt(system_prompt, 4000)})
+
+        # Truncate user prompt to fit within proxy limits
+        truncated_prompt = self._truncate_prompt(prompt, self.MAX_PROMPT_CHARS)
+        messages.append({"role": "user", "content": truncated_prompt})
 
         async def make_request():
             async with httpx.AsyncClient(timeout=60.0) as client:
