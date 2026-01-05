@@ -118,12 +118,12 @@ async function bundlePython() {
 
     // Install dependencies
     const pipPath = path.join(pythonDir, "bin", "pip3");
-    const portcullisPath = path.join(__dirname, "..", "..", "portcullis_ai");
+    const historepoPath = path.join(__dirname, "..", "..", "historepo_ai");
 
-    if (fs.existsSync(portcullisPath)) {
+    if (fs.existsSync(historepoPath)) {
       console.log("Installing portcullis_ai dependencies...");
 
-      const requirementsPath = path.join(portcullisPath, "requirements.txt");
+      const requirementsPath = path.join(historepoPath, "requirements.txt");
       if (fs.existsSync(requirementsPath)) {
         execSync(`"${pipPath}" install -r "${requirementsPath}"`, {
           stdio: "inherit",
@@ -132,20 +132,20 @@ async function bundlePython() {
     }
   }
 
-  // Always copy portcullis_ai source
+  // Always copy historepo_ai source (bundled as portcullis_ai)
   const bundledDir = path.join(__dirname, "..", "bundled");
-  const portcullisPath = path.join(__dirname, "..", "..", "portcullis_ai");
+  const historepoSrcPath = path.join(__dirname, "..", "..", "historepo_ai");
   const portcullisDestDir = path.join(bundledDir, "portcullis_ai");
 
   await fs.ensureDir(bundledDir);
   await fs.remove(portcullisDestDir);
 
-  if (!fs.existsSync(portcullisPath)) {
-    throw new Error(`portcullis_ai source not found at ${portcullisPath}`);
+  if (!fs.existsSync(historepoSrcPath)) {
+    throw new Error(`historepo_ai source not found at ${historepoSrcPath}`);
   }
 
   console.log("Copying portcullis_ai server code...");
-  await fs.copy(portcullisPath, portcullisDestDir, {
+  await fs.copy(historepoSrcPath, portcullisDestDir, {
     filter: (src) => {
       const basename = path.basename(src);
       return (
