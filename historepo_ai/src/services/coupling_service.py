@@ -165,6 +165,9 @@ class CouplingService:
                         co_occurrences=edge["co_occurrences"]
                     )
             self._file_commit_count = cached.get("_file_counts", {})
+            # Restore analysis metadata from cache
+            self._analyzed_commits = cached.get("_analyzed_commits", 0)
+            self._skipped_large_commits = cached.get("_skipped_large_commits", 0)
             return self._graph
         
         # Build fresh graph
@@ -294,7 +297,9 @@ class CouplingService:
             {
                 "_nodes": nodes,
                 "_graph_edges": edges,
-                "_file_counts": dict(self._file_commit_count)
+                "_file_counts": dict(self._file_commit_count),
+                "_analyzed_commits": self._analyzed_commits,
+                "_skipped_large_commits": self._skipped_large_commits
             }
         )
     
