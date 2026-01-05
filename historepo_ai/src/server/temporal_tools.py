@@ -42,38 +42,6 @@ except ImportError:
     HAS_BREAKING_CHANGE_ENGINE = False
     BreakingChangeRiskEngine = None
     ZombieDetector = None
-    
-    
-async def _resolve_symbol_name(
-    symbol_name: str, 
-    graph: "RustworkxDependencyGraph"
-) -> Optional[str]:
-    """Resolve a human-friendly name to SCIP ID."""
-    # Try exact match on display name
-    for symbol_id, data in graph.iter_symbols():
-        if data.get("display_name") == symbol_name:
-            return symbol_id
-    
-    # Try case-insensitive match
-    symbol_name_lower = symbol_name.lower()
-    for symbol_id, data in graph.iter_symbols():
-        display = data.get("display_name", "").lower()
-        if display == symbol_name_lower:
-            return symbol_id
-    
-    # Try partial match
-    for symbol_id, data in graph.iter_symbols():
-        display = data.get("display_name", "").lower()
-        if symbol_name_lower in display:
-            return symbol_id
-    
-    # Try matching against qualified name
-    for symbol_id, data in graph.iter_symbols():
-        qualified = data.get("qualified_name", "").lower()
-        if symbol_name_lower in qualified:
-            return symbol_id
-    
-    return None
 
 
 def get_temporal_tools() -> List[Tool]:
