@@ -596,38 +596,56 @@ async def call_tool(name: str, arguments: dict):
         status = "# 🔍 Historepo.AI Status\n\n"
         status += f"**Repository:** {services['repo_path']}\n"
         status += f"**Branch:** {git_service.get_current_branch()}\n\n"
-        
+
         status += "## Services\n\n"
         status += f"- Git Service: ✅ Active\n"
         status += f"- Storage: ✅ {services['store'].base_path}\n"
-        
+
+        # LLM Service with proxy health check
         if services['llm']:
             info = services['llm'].get_provider_info()
-            status += f"- LLM Service: ✅ {info['provider']} ({info['model']})\n"
+            llm_service = services['llm']
+
+            # Check if using proxy and verify health
+            if llm_service.is_proxy_provider():
+                try:
+                    health = await llm_service.check_health()
+                    if health.get("status") == "healthy":
+                        status += f"- LLM Service: ✅ Proxy ({info['model']})\n"
+                        status += f"  - Proxy URL: {info.get('proxy_url', 'N/A')}\n"
+                    elif health.get("status") == "unhealthy":
+                        status += f"- LLM Service: ⚠️ Proxy unhealthy (HTTP {health.get('status_code', '?')})\n"
+                    else:
+                        status += f"- LLM Service: ❌ Proxy unreachable\n"
+                        status += f"  - Error: {health.get('error', 'Unknown')}\n"
+                except Exception as e:
+                    status += f"- LLM Service: ❌ Proxy check failed: {e}\n"
+            else:
+                status += f"- LLM Service: ✅ {info['provider']} ({info['model']})\n"
         else:
             status += f"- LLM Service: ❌ {services.get('llm_error', 'Not configured')}\n"
-        
+
         if services['coupling']:
             status += f"- Coupling Service: ✅ Active\n"
         else:
             status += f"- Coupling Service: ❌ NetworkX not installed\n"
-        
+
         if services['legend']:
             status += f"- Legend Service: ✅ Active\n"
         else:
             status += f"- Legend Service: ❌ {services.get('legend_error', 'Requires LLM')}\n"
-        
+
         if services.get('scip'):
             status += f"- Index Service: ✅ Active\n"
         else:
             status += f"- Index Service: ❌ Not available\n"
-        
-        # NEW: Temporal service status
+
+        # Temporal service status
         if services.get('temporal'):
             status += f"- Temporal Index Service: ✅ Active\n"
         else:
             status += f"- Temporal Index Service: ❌ Not available\n"
-        
+
         return [TextContent(type="text", text=status)]
     
     # === Original Tools ===
@@ -741,29 +759,47 @@ async def call_tool(name: str, arguments: dict):
                 type="text",
                 text="⚠️ Coupling analysis unavailable. Install networkx: `pip install networkx`"
             )]
-        
+
         file_path = arguments["file_path"]
         threshold = arguments.get("threshold", 50) / 100
-        
-        await coupling_service.build_coupling_graph()
+        force_rebuild = arguments.get("force_rebuild", False)
+
+        await coupling_service.build_coupling_graph(force_rebuild=force_rebuild)
         result = await coupling_service.analyze_impact(file_path)
-        
+
         narrative = f"# Impact Analysis for `{file_path}`\n\n"
         narrative += f"**Repository:** {services['repo_path']}\n\n"
-        
+
+        # Show analysis metadata
+        narrative += f"*Analysis based on {result.analyzed_commits} commits"
+        if result.skipped_large_commits > 0:
+            narrative += f" ({result.skipped_large_commits} bulk commits filtered out)"
+        narrative += f"*\n\n"
+
+        # Warn if file has insufficient history
+        if result.insufficient_history:
+            narrative += f"⚠️ **Note:** This file has only {result.total_commits} commit(s). "
+            narrative += "Coupling metrics may not be meaningful for files with limited history.\n\n"
+
         if result.coupled_files:
             narrative += "## 🔗 Temporally Coupled Files\n\n"
             for cf in result.coupled_files:
-                emoji = "🔴" if cf["coupling_strength"] >= 70 else "🟡" if cf["coupling_strength"] >= 50 else "🟢"
-                narrative += f"- {emoji} `{cf['file']}` — **{cf['coupling_strength']}%** coupling\n"
-            
+                # coupling_strength is decimal (0.0-1.0), convert to percentage for display
+                strength_pct = cf["coupling_strength"] * 100
+                emoji = "🔴" if strength_pct >= 70 else "🟡" if strength_pct >= 50 else "🟢"
+                commits_info = f" ({cf.get('neighbor_commits', '?')} commits)" if cf.get('neighbor_commits') else ""
+                narrative += f"- {emoji} `{cf['file']}` — **{strength_pct:.1f}%** coupling{commits_info}\n"
+
             if result.warning_files:
-                narrative += "\n## ⚠️ Warning: Unchecked Coupled Files\n\n"
+                narrative += "\n## ⚠️ High Coupling Alert\n\n"
+                narrative += "These files have **≥80% coupling** and should be reviewed when modifying the target file:\n\n"
                 for wf in result.warning_files:
                     narrative += f"- ❗ `{wf}`\n"
         else:
             narrative += "No significant temporal coupling detected.\n"
-        
+            if result.insufficient_history:
+                narrative += "\n*This may be because the file is new or has limited commit history.*\n"
+
         return [TextContent(type="text", text=narrative)]
     
     # === Living Legend ===
