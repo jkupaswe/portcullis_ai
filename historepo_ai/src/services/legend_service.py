@@ -817,24 +817,59 @@ Example: `auth.py`: Added OAuth support, fixed token refresh bugs, refactored fo
     def _build_epoch_context(self, commits: List, analyses: List[DiffAnalysis]) -> str:
         """Build context text for LLM summarization."""
         lines = []
-        
+
         for commit, analysis in zip(commits, analyses):
             date = commit.committed_datetime.strftime('%Y-%m-%d')
             lines.append(f"## {commit.hexsha[:8]} ({date})")
             lines.append(f"Author: {commit.author.name}")
-            lines.append(f"Message: {commit.message.strip()}")
+            lines.append(f"Message: {self._truncate_commit_message(commit.message)}")
             lines.append(f"Changes: +{analysis.additions}/-{analysis.deletions} lines")
-            
+
             if analysis.functions_added:
                 lines.append(f"New functions: {', '.join(analysis.functions_added)}")
             if analysis.functions_removed:
                 lines.append(f"Removed functions: {', '.join(analysis.functions_removed)}")
             if analysis.classes_added:
                 lines.append(f"New classes: {', '.join(analysis.classes_added)}")
-            
+
             lines.append("")
-        
+
         return "\n".join(lines)
+
+    def _truncate_commit_message(self, message: str, max_body_chars: int = 500) -> str:
+        """
+        Truncate commit message while preserving semantic value.
+
+        Strategy:
+        - Always keep the subject line (first line) - contains primary intent
+        - Truncate body to max_body_chars if needed
+        - Short messages pass through unchanged (no loss of fidelity)
+        """
+        message = message.strip()
+        if not message:
+            return ""
+
+        # Split into subject and body
+        parts = message.split('\n', 1)
+        subject = parts[0].strip()
+
+        if len(parts) == 1:
+            # No body, just subject - return as-is
+            return subject
+
+        body = parts[1].strip()
+
+        if not body:
+            # Empty body
+            return subject
+
+        if len(body) <= max_body_chars:
+            # Body fits within limit - preserve full message
+            return message
+
+        # Truncate body, keeping subject intact
+        truncated_body = body[:max_body_chars].rsplit(' ', 1)[0]  # Break at word boundary
+        return f"{subject}\n\n{truncated_body}..."
     
     def _get_file_snapshot(self, commit_hash: str, file_path: str) -> str:
         """Get a summary of file state at a commit."""
