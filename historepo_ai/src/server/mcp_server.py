@@ -596,38 +596,56 @@ async def call_tool(name: str, arguments: dict):
         status = "# 🔍 Historepo.AI Status\n\n"
         status += f"**Repository:** {services['repo_path']}\n"
         status += f"**Branch:** {git_service.get_current_branch()}\n\n"
-        
+
         status += "## Services\n\n"
         status += f"- Git Service: ✅ Active\n"
         status += f"- Storage: ✅ {services['store'].base_path}\n"
-        
+
+        # LLM Service with proxy health check
         if services['llm']:
             info = services['llm'].get_provider_info()
-            status += f"- LLM Service: ✅ {info['provider']} ({info['model']})\n"
+            llm_service = services['llm']
+
+            # Check if using proxy and verify health
+            if llm_service.is_proxy_provider():
+                try:
+                    health = await llm_service.check_health()
+                    if health.get("status") == "healthy":
+                        status += f"- LLM Service: ✅ Proxy ({info['model']})\n"
+                        status += f"  - Proxy URL: {info.get('proxy_url', 'N/A')}\n"
+                    elif health.get("status") == "unhealthy":
+                        status += f"- LLM Service: ⚠️ Proxy unhealthy (HTTP {health.get('status_code', '?')})\n"
+                    else:
+                        status += f"- LLM Service: ❌ Proxy unreachable\n"
+                        status += f"  - Error: {health.get('error', 'Unknown')}\n"
+                except Exception as e:
+                    status += f"- LLM Service: ❌ Proxy check failed: {e}\n"
+            else:
+                status += f"- LLM Service: ✅ {info['provider']} ({info['model']})\n"
         else:
             status += f"- LLM Service: ❌ {services.get('llm_error', 'Not configured')}\n"
-        
+
         if services['coupling']:
             status += f"- Coupling Service: ✅ Active\n"
         else:
             status += f"- Coupling Service: ❌ NetworkX not installed\n"
-        
+
         if services['legend']:
             status += f"- Legend Service: ✅ Active\n"
         else:
             status += f"- Legend Service: ❌ {services.get('legend_error', 'Requires LLM')}\n"
-        
+
         if services.get('scip'):
             status += f"- Index Service: ✅ Active\n"
         else:
             status += f"- Index Service: ❌ Not available\n"
-        
-        # NEW: Temporal service status
+
+        # Temporal service status
         if services.get('temporal'):
             status += f"- Temporal Index Service: ✅ Active\n"
         else:
             status += f"- Temporal Index Service: ❌ Not available\n"
-        
+
         return [TextContent(type="text", text=status)]
     
     # === Original Tools ===

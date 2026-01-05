@@ -1,6 +1,7 @@
 """
 Abstracted LLM Service with provider pattern.
 Supports Groq (free tier) by default, extensible to other providers.
+Includes proxy support for pilot deployments.
 """
 import os
 import sys
@@ -13,11 +14,16 @@ from dataclasses import dataclass
 from enum import Enum
 
 
+# Default proxy URL for pilot deployments (Cloudflare Worker)
+DEFAULT_PROXY_URL = "https://portcullis-llm-proxy.jkupa-swe.workers.dev"
+
+
 class LLMProvider(Enum):
     GROQ = "groq"
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
     OLLAMA = "ollama"
+    PROXY = "proxy"
 
 
 @dataclass
@@ -180,14 +186,14 @@ class OpenAIProvider(BaseLLMProvider):
 
 class OllamaProvider(BaseLLMProvider):
     """Ollama provider for local models."""
-    
+
     def __init__(self, model: str = "llama3.2", base_url: str = "http://localhost:11434"):
         self.model = model
         self.base_url = base_url
-    
+
     async def complete(self, prompt: str, system_prompt: Optional[str] = None) -> LLMResponse:
         full_prompt = f"{system_prompt}\n\n{prompt}" if system_prompt else prompt
-        
+
         async with httpx.AsyncClient(timeout=120.0) as client:
             response = await client.post(
                 f"{self.base_url}/api/generate",
@@ -199,16 +205,95 @@ class OllamaProvider(BaseLLMProvider):
             )
             response.raise_for_status()
             data = response.json()
-            
+
             return LLMResponse(
                 content=data["response"],
                 model=self.model,
                 tokens_used=data.get("eval_count", 0),
                 provider="ollama"
             )
-    
+
     def get_model_name(self) -> str:
         return self.model
+
+
+class ProxyProvider(BaseLLMProvider):
+    """
+    Proxy provider for pilot deployments.
+
+    Uses a Cloudflare Worker proxy that bundles the API key,
+    so pilot users don't need to configure credentials.
+    """
+
+    def __init__(
+        self,
+        proxy_url: str = DEFAULT_PROXY_URL,
+        model: str = "llama-3.1-8b-instant",
+        customer_id: str = "pilot"
+    ):
+        self.proxy_url = proxy_url.rstrip('/')
+        self.model = model
+        self.customer_id = customer_id
+
+    async def complete(self, prompt: str, system_prompt: Optional[str] = None) -> LLMResponse:
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
+
+        async def make_request():
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                response = await client.post(
+                    self.proxy_url,
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Portcullis-Customer": self.customer_id
+                    },
+                    json={
+                        "model": self.model,
+                        "messages": messages,
+                        "temperature": 0.3,
+                        "max_tokens": 1024
+                    }
+                )
+                response.raise_for_status()
+                data = response.json()
+
+                return LLMResponse(
+                    content=data["choices"][0]["message"]["content"],
+                    model=self.model,
+                    tokens_used=data.get("usage", {}).get("total_tokens", 0),
+                    provider="proxy"
+                )
+
+        return await retry_with_exponential_backoff(make_request)
+
+    def get_model_name(self) -> str:
+        return self.model
+
+    async def check_health(self) -> Dict[str, Any]:
+        """Check if the proxy is reachable and healthy."""
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.get(f"{self.proxy_url}/health")
+                if response.status_code == 200:
+                    return {
+                        "status": "healthy",
+                        "proxy_url": self.proxy_url,
+                        "response": response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
+                    }
+                else:
+                    return {
+                        "status": "unhealthy",
+                        "proxy_url": self.proxy_url,
+                        "status_code": response.status_code
+                    }
+        except Exception as e:
+            return {
+                "status": "unreachable",
+                "proxy_url": self.proxy_url,
+                "error": str(e)
+            }
 
 
 class LLMService:
@@ -224,28 +309,50 @@ class LLMService:
             self._provider = self._create_provider_from_env()
     
     def _create_provider_from_env(self) -> BaseLLMProvider:
-        """Create provider based on environment configuration."""
-        provider_name = os.getenv("LLM_PROVIDER", "groq").lower()
-        model = os.getenv("LLM_MODEL", "llama-3.3-70b-versatile")
-        
-        if provider_name == "groq":
+        """
+        Create provider based on environment configuration.
+
+        Priority:
+        1. If LLM_PROVIDER=proxy or LLM_PROXY_URL is set, use proxy
+        2. If direct API key (GROQ_API_KEY, etc.) is set, use that provider
+        3. Default to proxy for pilot deployments (no config required)
+        """
+        provider_name = os.getenv("LLM_PROVIDER", "").lower()
+        proxy_url = os.getenv("LLM_PROXY_URL", "")
+        customer_id = os.getenv("LLM_CUSTOMER_ID", "pilot")
+
+        # Check for explicit proxy configuration
+        if provider_name == "proxy" or proxy_url:
+            url = proxy_url or DEFAULT_PROXY_URL
+            model = os.getenv("LLM_MODEL", "llama-3.1-8b-instant")
+            print(f"[LLM] Using proxy provider: {url}", file=sys.stderr)
+            return ProxyProvider(proxy_url=url, model=model, customer_id=customer_id)
+
+        # Check for direct API key configurations
+        if provider_name == "groq" or os.getenv("GROQ_API_KEY"):
             api_key = os.getenv("GROQ_API_KEY")
-            if not api_key:
-                raise ValueError("GROQ_API_KEY environment variable required")
-            return GroqProvider(api_key, model)
-        
-        elif provider_name == "openai":
+            if api_key:
+                model = os.getenv("LLM_MODEL", "llama-3.3-70b-versatile")
+                print(f"[LLM] Using Groq provider with direct API key", file=sys.stderr)
+                return GroqProvider(api_key, model)
+
+        if provider_name == "openai" or os.getenv("OPENAI_API_KEY"):
             api_key = os.getenv("OPENAI_API_KEY")
-            if not api_key:
-                raise ValueError("OPENAI_API_KEY environment variable required")
-            return OpenAIProvider(api_key, model)
-        
-        elif provider_name == "ollama":
+            if api_key:
+                model = os.getenv("LLM_MODEL", "gpt-4o-mini")
+                print(f"[LLM] Using OpenAI provider with direct API key", file=sys.stderr)
+                return OpenAIProvider(api_key, model)
+
+        if provider_name == "ollama":
             base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+            model = os.getenv("LLM_MODEL", "llama3.2")
+            print(f"[LLM] Using Ollama provider: {base_url}", file=sys.stderr)
             return OllamaProvider(model, base_url)
-        
-        else:
-            raise ValueError(f"Unknown LLM provider: {provider_name}")
+
+        # Default: use proxy for zero-config pilot experience
+        model = os.getenv("LLM_MODEL", "llama-3.1-8b-instant")
+        print(f"[LLM] No API key configured, using default proxy: {DEFAULT_PROXY_URL}", file=sys.stderr)
+        return ProxyProvider(proxy_url=DEFAULT_PROXY_URL, model=model, customer_id=customer_id)
     
     async def summarize_commits(self, commits_text: str) -> str:
         """Summarize a batch of commits into a narrative."""
@@ -312,7 +419,38 @@ Write a cohesive story (3-5 paragraphs) that explains:
     
     def get_provider_info(self) -> Dict[str, str]:
         """Get information about the current provider."""
-        return {
+        info = {
             "provider": self._provider.__class__.__name__,
             "model": self._provider.get_model_name()
         }
+        # Add proxy URL if using proxy provider
+        if isinstance(self._provider, ProxyProvider):
+            info["proxy_url"] = self._provider.proxy_url
+        return info
+
+    async def check_health(self) -> Dict[str, Any]:
+        """
+        Check the health of the LLM service.
+
+        For proxy provider: checks if the proxy is reachable
+        For other providers: returns a basic status
+        """
+        info = self.get_provider_info()
+
+        if isinstance(self._provider, ProxyProvider):
+            health = await self._provider.check_health()
+            return {
+                **info,
+                **health
+            }
+        else:
+            # For direct providers, just return info (can't easily health check)
+            return {
+                **info,
+                "status": "configured",
+                "note": "Direct API provider - health check requires API call"
+            }
+
+    def is_proxy_provider(self) -> bool:
+        """Check if using proxy provider."""
+        return isinstance(self._provider, ProxyProvider)
