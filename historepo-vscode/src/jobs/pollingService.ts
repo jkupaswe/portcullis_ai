@@ -1,4 +1,4 @@
-import { HistorepoMCPClient } from '../mcp/client';
+import { PortcullisMCPClient } from '../mcp/client';
 import { JobStatus } from '../mcp/protocol';
 import { Logger } from '../utils/logger';
 
@@ -22,7 +22,7 @@ export class PollingService {
     private readonly MAX_RETRIES = 3;
 
     constructor(
-        private client: HistorepoMCPClient,
+        private client: PortcullisMCPClient,
         private logger: Logger
     ) {}
 
@@ -45,6 +45,17 @@ export class PollingService {
         callback: (status: JobStatus) => void,
         errorCallback?: (error: Error) => void
     ): Promise<void> {
+        // Don't poll if client is disconnected - wait for reconnection
+        if (!this.client.isConnected()) {
+            this.logger.debug(`Client disconnected, pausing poll for job ${jobId}`);
+            // Retry after a longer interval - the auto-restart should reconnect
+            const timeout = setTimeout(() => {
+                this.poll(jobId, callback, errorCallback);
+            }, 5000);
+            this.activePolls.set(jobId, timeout);
+            return;
+        }
+
         try {
             const status = await this.client.checkJobStatus(jobId);
             

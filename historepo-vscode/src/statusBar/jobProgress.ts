@@ -11,8 +11,8 @@ export class JobProgressStatusBar implements vscode.Disposable {
             99
         );
         // Click to reveal the Jobs view in the sidebar
-        this.statusBarItem.command = 'historepo.showJobsView';
-        this.statusBarItem.name = 'Historepo Analysis Progress';
+        this.statusBarItem.command = 'portcullis.showJobsView';
+        this.statusBarItem.name = 'Portcullis Analysis Progress';
     }
 
     update(job: TrackedJob | null): void {

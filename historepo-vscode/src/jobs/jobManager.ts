@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { HistorepoMCPClient } from '../mcp/client';
+import { PortcullisMCPClient } from '../mcp/client';
 import { JobStatus, JobState } from '../mcp/protocol';
 import { Logger } from '../utils/logger';
 import { getConfig } from '../utils/config';
@@ -23,13 +23,13 @@ export class JobManager implements vscode.Disposable {
     readonly onJobComplete = this._onJobComplete.event;
 
     constructor(
-        private client: HistorepoMCPClient,
+        private client: PortcullisMCPClient,
         private logger: Logger
     ) {}
 
     async startFullAnalysis(maxCommits: number = 100, forceFull: boolean = false): Promise<string> {
         if (!this.client.isConnected()) {
-            throw new Error('MCP server not connected. Please initialize Historepo first.');
+            throw new Error('MCP server not connected. Please initialize Portcullis first.');
         }
 
         this.logger.info(`Starting full analysis with max_commits=${maxCommits}, force_full=${forceFull}`);
@@ -65,7 +65,7 @@ export class JobManager implements vscode.Disposable {
         await vscode.window.withProgress(
             {
                 location: vscode.ProgressLocation.Notification,
-                title: 'Historepo Analysis',
+                title: 'Portcullis Analysis',
                 cancellable: true
             },
             async (progress, token) => {

@@ -16,5 +16,5 @@ scripts/**
 bundled/python/**
 bundled/.python-installed
 
-# DO include the historepo_ai server code
-!bundled/historepo_ai/**
+# DO include the portcullis_ai server code
+!bundled/portcullis_ai/**

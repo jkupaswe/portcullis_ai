@@ -1,8 +1,8 @@
 import * as vscode from "vscode";
 import * as path from "path";
 import * as fs from "fs";
-import { execSync, spawn } from "child_process";
-import { HistorepoMCPClient } from "./client";
+import { execSync } from "child_process";
+import { PortcullisMCPClient } from "./client";
 import { Logger } from "../utils/logger";
 import { getConfig } from "../utils/config";
 import { RuntimePythonInstaller } from "../python/runtimeInstaller";
@@ -11,16 +11,81 @@ export class MCPLifecycleManager implements vscode.Disposable {
   private isStarting = false;
   private currentWorkspace: string | undefined;
   private runtimeInstaller: RuntimePythonInstaller;
+  private restartCount = 0;
+  private lastRestartTime = 0;
+  private static readonly MAX_RESTARTS = 3;
+  private static readonly RESTART_WINDOW_MS = 60000; // 1 minute
 
   constructor(
     private context: vscode.ExtensionContext,
-    private client: HistorepoMCPClient,
+    private client: PortcullisMCPClient,
     private logger: Logger
   ) {
     this.runtimeInstaller = new RuntimePythonInstaller(context, logger);
+
+    // Listen for unexpected server exits and auto-restart
+    this.client.onUnexpectedExit((code, signal) => {
+      this.handleUnexpectedExit(code, signal);
+    });
   }
 
-  async start(workspaceRoot: string): Promise<void> {
+  private async handleUnexpectedExit(code: number | null, signal: string | null): Promise<void> {
+    if (!this.currentWorkspace) {
+      this.logger.debug("No workspace set, skipping auto-restart");
+      return;
+    }
+
+    const now = Date.now();
+
+    // Reset restart count if outside the window
+    if (now - this.lastRestartTime > MCPLifecycleManager.RESTART_WINDOW_MS) {
+      this.restartCount = 0;
+    }
+
+    this.restartCount++;
+    this.lastRestartTime = now;
+
+    if (this.restartCount > MCPLifecycleManager.MAX_RESTARTS) {
+      this.logger.error(
+        `MCP server crashed ${this.restartCount} times in the last minute. ` +
+        `Not restarting to prevent restart loop. Use "Portcullis: Restart Server" to try again.`
+      );
+      vscode.window.showErrorMessage(
+        `Portcullis server crashed repeatedly. Click "Restart" to try again.`,
+        "Restart"
+      ).then(choice => {
+        if (choice === "Restart") {
+          this.restartCount = 0;
+          this.restart();
+        }
+      });
+      return;
+    }
+
+    this.logger.info(
+      `MCP server exited unexpectedly (code=${code}, signal=${signal}). ` +
+      `Auto-restarting (attempt ${this.restartCount}/${MCPLifecycleManager.MAX_RESTARTS})...`
+    );
+
+    // Brief delay before restart to avoid rapid restart loops
+    await new Promise(resolve => setTimeout(resolve, 2000));
+
+    try {
+      // Use longer timeout for restarts (60s) since server may need to reinitialize
+      await this.start(this.currentWorkspace, 60000);
+      this.logger.info("MCP server restarted successfully after crash");
+      vscode.window.showInformationMessage(
+        "Portcullis server restarted automatically after unexpected exit."
+      );
+    } catch (error) {
+      this.logger.error("Failed to restart MCP server after crash", error);
+      vscode.window.showErrorMessage(
+        `Failed to restart Portcullis server: ${error instanceof Error ? error.message : 'Unknown error'}`
+      );
+    }
+  }
+
+  async start(workspaceRoot: string, timeout: number = 30000): Promise<void> {
     if (this.isStarting) {
       this.logger.debug("Server start already in progress");
       return;
@@ -36,9 +101,10 @@ export class MCPLifecycleManager implements vscode.Disposable {
       const pythonPath = await this.resolvePythonPath(serverPath);
       this.logger.info(`Python path: ${pythonPath}`);
 
-      await this.verifyDependencies(pythonPath, serverPath);
+      // Note: Dependencies are installed by runtimeInstaller.ensurePython()
+      // called in resolvePythonPath(). No need for separate verification.
 
-      await this.client.connect(pythonPath, serverPath, workspaceRoot);
+      await this.client.connect(pythonPath, serverPath, workspaceRoot, timeout);
       this.logger.info("MCP server started successfully");
     } catch (error) {
       this.logger.error("Failed to start MCP server", error);
@@ -62,7 +128,7 @@ export class MCPLifecycleManager implements vscode.Disposable {
 
   /**
    * Resolve Python path with the following priority:
-   * 1. User-configured path (historepo.pythonPath)
+   * 1. User-configured path (portcullis.pythonPath)
    * 2. Bundled Python (installed at runtime if needed)
    * 3. .venv next to run_server.py (development)
    * 4. Python extension's active environment
@@ -184,104 +250,12 @@ export class MCPLifecycleManager implements vscode.Disposable {
 
     return undefined;
   }
-
-  /**
-   * Verify that required dependencies are installed.
-   * If not, offer to install them automatically.
-   */
-  private async verifyDependencies(
-    pythonPath: string,
-    serverPath: string
-  ): Promise<void> {
-    const serverDir = path.dirname(serverPath);
-    const requirementsPath = path.join(serverDir, "requirements.txt");
-
-    // Quick check: try importing the mcp module
-    try {
-      execSync(`"${pythonPath}" -c "import mcp"`, {
-        cwd: serverDir,
-        stdio: "pipe",
-        timeout: 10000,
-      });
-      this.logger.debug("Dependencies verified successfully");
-      return;
-    } catch (error) {
-      this.logger.warn(
-        "MCP module not found, dependencies may need to be installed"
-      );
-    }
-
-    // Dependencies missing - offer to install
-    if (!fs.existsSync(requirementsPath)) {
-      throw new Error(
-        `Historepo dependencies are not installed and requirements.txt not found at ${requirementsPath}`
-      );
-    }
-
-    const choice = await vscode.window.showWarningMessage(
-      "Historepo dependencies are not installed. Would you like to install them now?",
-      "Install Dependencies",
-      "Cancel"
-    );
-
-    if (choice !== "Install Dependencies") {
-      throw new Error(
-        "Historepo dependencies are required. Please install them manually."
-      );
-    }
-
-    // Install dependencies with progress
-    await vscode.window.withProgress(
-      {
-        location: vscode.ProgressLocation.Notification,
-        title: "Installing Historepo dependencies...",
-        cancellable: false,
-      },
-      async (progress) => {
-        progress.report({ message: "This may take a minute..." });
-
-        return new Promise<void>((resolve, reject) => {
-          const installProcess = spawn(
-            pythonPath,
-            ["-m", "pip", "install", "-r", requirementsPath],
-            {
-              cwd: serverDir,
-              stdio: "pipe",
-            }
-          );
-
-          let stderr = "";
-          installProcess.stderr?.on("data", (data: Buffer) => {
-            stderr += data.toString();
-          });
-
-          installProcess.on("close", (code: number | null) => {
-            if (code === 0) {
-              this.logger.info("Dependencies installed successfully");
-              vscode.window.showInformationMessage(
-                "Historepo dependencies installed successfully!"
-              );
-              resolve();
-            } else {
-              this.logger.error("Failed to install dependencies", stderr);
-              reject(new Error(`Failed to install dependencies: ${stderr}`));
-            }
-          });
-
-          installProcess.on("error", (err: Error) => {
-            reject(new Error(`Failed to run pip: ${err.message}`));
-          });
-        });
-      }
-    );
-  }
-
   private resolveServerPath(): string {
     // First, check for bundled server
     const bundledServer = path.join(
       this.context.extensionPath,
       "bundled",
-      "historepo_ai",
+      "portcullis_ai",
       "run_server.py"
     );
 
@@ -294,14 +268,14 @@ export class MCPLifecycleManager implements vscode.Disposable {
       path.join(
         this.context.extensionPath,
         "..",
-        "historepo_ai",
+        "portcullis_ai",
         "run_server.py"
       ),
       path.join(
         this.context.extensionPath,
         "..",
         "..",
-        "historepo_ai",
+        "portcullis_ai",
         "run_server.py"
       ),
     ];
@@ -314,7 +288,7 @@ export class MCPLifecycleManager implements vscode.Disposable {
     }
 
     throw new Error(
-      "Historepo MCP server not found. Please ensure the extension is properly installed."
+      "Portcullis MCP server not found. Please ensure the extension is properly installed."
     );
   }
 

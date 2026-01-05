@@ -21,7 +21,7 @@ interface PendingRequest {
   timeout: NodeJS.Timeout;
 }
 
-export class HistorepoMCPClient extends EventEmitter {
+export class PortcullisMCPClient extends EventEmitter {
   private process: ChildProcess | null = null;
   private requestId = 0;
   private pendingRequests: Map<number, PendingRequest> = new Map();
@@ -29,6 +29,7 @@ export class HistorepoMCPClient extends EventEmitter {
   private workspaceRoot: string = "";
   private readline: readline.Interface | null = null;
   private buffer: string = "";
+  private intentionalDisconnect = false;
 
   constructor(private logger: Logger) {
     super();
@@ -41,6 +42,10 @@ export class HistorepoMCPClient extends EventEmitter {
 
   onNotification(listener: (method: string, params: unknown) => void): void {
     this.on("notification", listener);
+  }
+
+  onUnexpectedExit(listener: (code: number | null, signal: string | null) => void): void {
+    this.on("unexpectedExit", listener);
   }
 
   getConnectionStatus(): MCPConnectionStatus {
@@ -61,6 +66,7 @@ export class HistorepoMCPClient extends EventEmitter {
       await this.disconnect();
     }
 
+    this.intentionalDisconnect = false;
     this.workspaceRoot = workspaceRoot;
     this.setStatus("connecting");
 
@@ -78,7 +84,7 @@ export class HistorepoMCPClient extends EventEmitter {
         if (!fs.existsSync(pythonPath)) {
           throw new Error(
             `Python executable not found at: ${pythonPath}. ` +
-              `Please check the 'historepo.pythonPath' setting or install Python.`
+              `Please check the 'portcullis.pythonPath' setting or install Python.`
           );
         }
 
@@ -88,7 +94,7 @@ export class HistorepoMCPClient extends EventEmitter {
           if (!pythonStat.isFile()) {
             throw new Error(
               `Python path is not a file: ${pythonPath}. ` +
-                `Please check the 'historepo.pythonPath' setting.`
+                `Please check the 'portcullis.pythonPath' setting.`
             );
           }
           fs.accessSync(pythonPath, fs.constants.X_OK);
@@ -106,7 +112,7 @@ export class HistorepoMCPClient extends EventEmitter {
         // Build enhanced PATH that includes scip-python install locations
         const enhancedPath = this.getEnhancedPath();
 
-        // Get extension path from server path (bundled/historepo_ai/run_server.py -> extension root)
+        // Get extension path from server path (bundled/portcullis_ai/run_server.py -> extension root)
         const extensionPath = path.dirname(
           path.dirname(path.dirname(serverPath))
         );
@@ -115,10 +121,10 @@ export class HistorepoMCPClient extends EventEmitter {
           cwd: workspaceRoot,
           env: {
             ...process.env,
-            HISTOREPO_AUTO_REPO: workspaceRoot,
+            PORTCULLIS_AUTO_REPO: workspaceRoot,
             PYTHONUNBUFFERED: "1",
             // Pass extension path so Python can find scip-python in node_modules
-            HISTOREPO_EXTENSION_PATH: extensionPath,
+            PORTCULLIS_EXTENSION_PATH: extensionPath,
             // Enhanced PATH with scip-python install locations
             PATH: enhancedPath,
             ...(getConfig().groqApiKey
@@ -184,8 +190,15 @@ export class HistorepoMCPClient extends EventEmitter {
           this.logger.info(
             `MCP process exited: code=${code}, signal=${signal}`
           );
+          const wasUnexpected = !this.intentionalDisconnect;
           this.cleanup();
           this.setStatus("disconnected");
+
+          // Emit event for unexpected exits (crashes, SIGTERM from outside, etc.)
+          if (wasUnexpected) {
+            this.logger.warn("MCP server exited unexpectedly, emitting restart signal");
+            this.emit("unexpectedExit", code, signal);
+          }
         });
 
         // Give the server a moment to start, then try initialization
@@ -202,7 +215,7 @@ export class HistorepoMCPClient extends EventEmitter {
                   },
                 },
                 clientInfo: {
-                  name: "historepo-vscode",
+                  name: "portcullis-vscode",
                   version: "0.1.0",
                 },
               },
@@ -243,6 +256,9 @@ export class HistorepoMCPClient extends EventEmitter {
   async disconnect(): Promise<void> {
     if (this.process) {
       this.logger.info("Disconnecting MCP server...");
+
+      // Mark as intentional so we don't trigger auto-restart
+      this.intentionalDisconnect = true;
 
       // Give the process a chance to exit gracefully
       this.process.kill("SIGTERM");
@@ -316,8 +332,8 @@ export class HistorepoMCPClient extends EventEmitter {
       // Add paths where scip-python might be installed
       // Note: npm --prefix installs to lib/node_modules/.bin
       const potentialPaths = [
-        path.join(homeDir, ".historepo-npm", "lib", "node_modules", ".bin"),
-        path.join(homeDir, ".historepo-npm", "node_modules", ".bin"),
+        path.join(homeDir, ".portcullis-npm", "lib", "node_modules", ".bin"),
+        path.join(homeDir, ".portcullis-npm", "node_modules", ".bin"),
         path.join(homeDir, ".npm-global", "bin"),
         path.join(homeDir, ".local", "bin"),
       ];

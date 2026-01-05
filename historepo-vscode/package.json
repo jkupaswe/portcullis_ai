@@ -1,13 +1,13 @@
 {
-  "name": "historepo-vscode",
-  "displayName": "Historepo",
+  "name": "portcullis-vscode",
+  "displayName": "Portcullis",
   "description": "Temporal Code Intelligence - Understand code history before making changes",
   "version": "0.1.0-beta.1",
-  "publisher": "historepo",
+  "publisher": "portcullis",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
-    "url": "https://github.com/jkupaswe/historepo_ai"
+    "url": "https://github.com/jkupaswe/portcullis_ai"
   },
   "engines": {
     "vscode": "^1.90.0"
@@ -25,7 +25,7 @@
     "temporal",
     "safety"
   ],
-  "icon": "resources/icons/historepo.png",
+  "icon": "resources/icons/portcullis.png",
   "galleryBanner": {
     "color": "#1e1e1e",
     "theme": "dark"
@@ -35,16 +35,16 @@
     "onView:workbench.panel.chat",
     "workspaceContains:.git/config",
     "workspaceContains:**/.git/config",
-    "onCommand:historepo.initialize",
-    "onChatParticipant:historepo.participant"
+    "onCommand:portcullis.initialize",
+    "onChatParticipant:portcullis.participant"
   ],
   "main": "./dist/extension.js",
   "contributes": {
     "chatParticipants": [
       {
-        "id": "historepo.participant",
-        "fullName": "Historepo",
-        "name": "historepo",
+        "id": "portcullis.participant",
+        "fullName": "Portcullis",
+        "name": "portcullis",
         "description": "Temporal code intelligence - check safety before making changes",
         "isSticky": false,
         "commands": [
@@ -66,7 +66,7 @@
           },
           {
             "name": "status",
-            "description": "Check Historepo backend connection status"
+            "description": "Check Portcullis backend connection status"
           },
           {
             "name": "jobs",
@@ -81,203 +81,203 @@
     ],
     "commands": [
       {
-        "command": "historepo.initialize",
-        "title": "Initialize Historepo",
-        "category": "Historepo",
+        "command": "portcullis.initialize",
+        "title": "Initialize Portcullis",
+        "category": "Portcullis",
         "icon": "$(plug)"
       },
       {
-        "command": "historepo.startAnalysis",
+        "command": "portcullis.startAnalysis",
         "title": "Start Full Analysis (Background)",
-        "category": "Historepo",
+        "category": "Portcullis",
         "icon": "$(play)"
       },
       {
-        "command": "historepo.checkJobStatus",
+        "command": "portcullis.checkJobStatus",
         "title": "Check Job Status",
-        "category": "Historepo",
+        "category": "Portcullis",
         "icon": "$(sync)"
       },
       {
-        "command": "historepo.quickSafetyCheck",
+        "command": "portcullis.quickSafetyCheck",
         "title": "Quick Safety Check",
-        "category": "Historepo",
+        "category": "Portcullis",
         "icon": "$(shield)"
       },
       {
-        "command": "historepo.whyDoesThisExist",
+        "command": "portcullis.whyDoesThisExist",
         "title": "Why Does This Code Exist?",
-        "category": "Historepo",
+        "category": "Portcullis",
         "icon": "$(question)"
       },
       {
-        "command": "historepo.showSymbolHistory",
+        "command": "portcullis.showSymbolHistory",
         "title": "Show Symbol History",
-        "category": "Historepo",
+        "category": "Portcullis",
         "icon": "$(history)"
       },
       {
-        "command": "historepo.refreshJobs",
+        "command": "portcullis.refreshJobs",
         "title": "Refresh Jobs",
-        "category": "Historepo",
+        "category": "Portcullis",
         "icon": "$(refresh)"
       },
       {
-        "command": "historepo.showOutput",
+        "command": "portcullis.showOutput",
         "title": "Show Output",
-        "category": "Historepo",
+        "category": "Portcullis",
         "icon": "$(output)"
       },
       {
-        "command": "historepo.stopBackend",
+        "command": "portcullis.stopBackend",
         "title": "Stop Backend",
-        "category": "Historepo",
+        "category": "Portcullis",
         "icon": "$(debug-stop)"
       },
       {
-        "command": "historepo.enableMCPTools",
+        "command": "portcullis.enableMCPTools",
         "title": "Enable MCP Tools for Copilot",
-        "category": "Historepo",
+        "category": "Portcullis",
         "icon": "$(extensions)"
       },
       {
-        "command": "historepo.showJobsView",
+        "command": "portcullis.showJobsView",
         "title": "Show Analysis Progress",
-        "category": "Historepo",
+        "category": "Portcullis",
         "icon": "$(list-tree)"
       },
       {
-        "command": "historepo.cancelJob",
+        "command": "portcullis.cancelJob",
         "title": "Cancel Analysis",
-        "category": "Historepo",
+        "category": "Portcullis",
         "icon": "$(debug-stop)"
       },
       {
-        "command": "historepo.cancelJobFromTree",
+        "command": "portcullis.cancelJobFromTree",
         "title": "Cancel This Job",
-        "category": "Historepo",
+        "category": "Portcullis",
         "icon": "$(close)"
       }
     ],
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "historepo",
-          "title": "Historepo",
-          "icon": "resources/icons/historepo.png"
+          "id": "portcullis",
+          "title": "Portcullis",
+          "icon": "resources/icons/portcullis-activity.svg"
         }
       ]
     },
     "views": {
-      "historepo": [
+      "portcullis": [
         {
-          "id": "historepo.welcome",
+          "id": "portcullis.welcome",
           "name": "Welcome",
-          "when": "!historepo:initialized"
+          "when": "!portcullis:initialized"
         },
         {
-          "id": "historepo.jobs",
+          "id": "portcullis.jobs",
           "name": "Analysis Jobs",
-          "when": "historepo:initialized"
+          "when": "portcullis:initialized"
         },
         {
-          "id": "historepo.history",
+          "id": "portcullis.history",
           "name": "Symbol History",
-          "when": "historepo:hasAnalysis"
+          "when": "portcullis:hasAnalysis"
         },
         {
-          "id": "historepo.alerts",
+          "id": "portcullis.alerts",
           "name": "Safety Alerts",
-          "when": "historepo:hasAnalysis"
+          "when": "portcullis:hasAnalysis"
         }
       ]
     },
     "viewsWelcome": [
       {
-        "view": "historepo.welcome",
-        "contents": "Welcome to Historepo!\n\nAnalyze your repository's code history to make safer changes.\n\n[Initialize Historepo](command:historepo.initialize)\n\n[Enable MCP Tools for Copilot](command:historepo.enableMCPTools)\n\nUse `@historepo` in Copilot Chat for temporal code intelligence.\n\nLearn more about [Historepo](https://github.com/jkupaswe/historepo_ai)."
+        "view": "portcullis.welcome",
+        "contents": "Welcome to Portcullis!\n\nAnalyze your repository's code history to make safer changes.\n\n[Initialize Portcullis](command:portcullis.initialize)\n\n[Enable MCP Tools for Copilot](command:portcullis.enableMCPTools)\n\nUse `@portcullis` in Copilot Chat for temporal code intelligence.\n\nLearn more about [Portcullis](https://github.com/jkupaswe/portcullis_ai)."
       },
       {
-        "view": "historepo.jobs",
-        "contents": "No analysis jobs running.\n\n[Start Full Analysis](command:historepo.startAnalysis)",
-        "when": "historepo:initialized && !historepo:hasActiveJobs"
+        "view": "portcullis.jobs",
+        "contents": "No analysis jobs running.\n\n[Start Full Analysis](command:portcullis.startAnalysis)",
+        "when": "portcullis:initialized && !portcullis:hasActiveJobs"
       }
     ],
     "menus": {
       "editor/context": [
         {
-          "command": "historepo.quickSafetyCheck",
-          "group": "historepo@1",
-          "when": "editorTextFocus && historepo:initialized"
+          "command": "portcullis.quickSafetyCheck",
+          "group": "portcullis@1",
+          "when": "editorTextFocus && portcullis:initialized"
         },
         {
-          "command": "historepo.whyDoesThisExist",
-          "group": "historepo@2",
-          "when": "editorTextFocus && historepo:initialized"
+          "command": "portcullis.whyDoesThisExist",
+          "group": "portcullis@2",
+          "when": "editorTextFocus && portcullis:initialized"
         },
         {
-          "command": "historepo.showSymbolHistory",
-          "group": "historepo@3",
-          "when": "editorTextFocus && historepo:hasAnalysis"
+          "command": "portcullis.showSymbolHistory",
+          "group": "portcullis@3",
+          "when": "editorTextFocus && portcullis:hasAnalysis"
         }
       ],
       "view/title": [
         {
-          "command": "historepo.startAnalysis",
-          "when": "view == historepo.jobs && historepo:initialized",
+          "command": "portcullis.startAnalysis",
+          "when": "view == portcullis.jobs && portcullis:initialized",
           "group": "navigation@1"
         },
         {
-          "command": "historepo.refreshJobs",
-          "when": "view == historepo.jobs",
+          "command": "portcullis.refreshJobs",
+          "when": "view == portcullis.jobs",
           "group": "navigation@2"
         }
       ],
       "view/item/context": [
         {
-          "command": "historepo.cancelJobFromTree",
-          "when": "view == historepo.jobs && viewItem == job-cancellable",
+          "command": "portcullis.cancelJobFromTree",
+          "when": "view == portcullis.jobs && viewItem == job-cancellable",
           "group": "inline"
         },
         {
-          "command": "historepo.cancelJobFromTree",
-          "when": "view == historepo.jobs && viewItem == job-cancellable",
+          "command": "portcullis.cancelJobFromTree",
+          "when": "view == portcullis.jobs && viewItem == job-cancellable",
           "group": "context@1"
         }
       ],
       "commandPalette": [
         {
-          "command": "historepo.startAnalysis",
-          "when": "historepo:initialized"
+          "command": "portcullis.startAnalysis",
+          "when": "portcullis:initialized"
         },
         {
-          "command": "historepo.checkJobStatus",
-          "when": "historepo:initialized"
+          "command": "portcullis.checkJobStatus",
+          "when": "portcullis:initialized"
         },
         {
-          "command": "historepo.quickSafetyCheck",
-          "when": "historepo:initialized"
+          "command": "portcullis.quickSafetyCheck",
+          "when": "portcullis:initialized"
         },
         {
-          "command": "historepo.whyDoesThisExist",
-          "when": "historepo:initialized"
+          "command": "portcullis.whyDoesThisExist",
+          "when": "portcullis:initialized"
         },
         {
-          "command": "historepo.showSymbolHistory",
-          "when": "historepo:hasAnalysis"
+          "command": "portcullis.showSymbolHistory",
+          "when": "portcullis:hasAnalysis"
         }
       ]
     },
     "walkthroughs": [
       {
-        "id": "historepo.getStarted",
-        "title": "Get Started with Historepo",
+        "id": "portcullis.getStarted",
+        "title": "Get Started with Portcullis",
         "description": "Understand your code's history before making changes",
         "steps": [
           {
             "id": "welcome",
-            "title": "Welcome to Historepo",
-            "description": "Historepo provides temporal code intelligence - helping you understand why code exists and what might break if you change it.\n\nIt integrates with GitHub Copilot to provide historical context during AI-assisted development.",
+            "title": "Welcome to Portcullis",
+            "description": "Portcullis provides temporal code intelligence - helping you understand why code exists and what might break if you change it.\n\nIt integrates with GitHub Copilot to provide historical context during AI-assisted development.",
             "media": {
               "markdown": "resources/walkthrough/step1-welcome.md"
             }
@@ -285,31 +285,31 @@
           {
             "id": "initialize",
             "title": "Initialize the Engine",
-            "description": "Start the Historepo backend to enable temporal analysis.\n\n[Initialize Historepo](command:historepo.initialize)",
+            "description": "Start the Portcullis backend to enable temporal analysis.\n\n[Initialize Portcullis](command:portcullis.initialize)",
             "media": {
               "image": "resources/walkthrough/initialize.png",
-              "altText": "Initialize Historepo"
+              "altText": "Initialize Portcullis"
             },
             "completionEvents": [
-              "onCommand:historepo.initialize"
+              "onCommand:portcullis.initialize"
             ]
           },
           {
             "id": "analyze",
             "title": "Run Your First Analysis",
-            "description": "Start a background analysis to index your repository's history. This runs asynchronously so you can continue working.\n\n[Start Analysis](command:historepo.startAnalysis)",
+            "description": "Start a background analysis to index your repository's history. This runs asynchronously so you can continue working.\n\n[Start Analysis](command:portcullis.startAnalysis)",
             "media": {
               "image": "resources/walkthrough/analyze.png",
               "altText": "Start analysis"
             },
             "completionEvents": [
-              "onCommand:historepo.startAnalysis"
+              "onCommand:portcullis.startAnalysis"
             ]
           },
           {
             "id": "safety",
             "title": "Check Before You Change",
-            "description": "Right-click on any code and select **Quick Safety Check** to assess if changes might be risky.\n\nHistorepo will tell you:\n- If code has been reverted before\n- How many dependents would be affected\n- Whether the code was added after a bug fix",
+            "description": "Right-click on any code and select **Quick Safety Check** to assess if changes might be risky.\n\nPortcullis will tell you:\n- If code has been reverted before\n- How many dependents would be affected\n- Whether the code was added after a bug fix",
             "media": {
               "markdown": "resources/walkthrough/step4-safety.md"
             }
@@ -317,7 +317,7 @@
           {
             "id": "copilot",
             "title": "Use with Copilot",
-            "description": "Historepo tools are available in Copilot Chat. Try asking:\n\n- \"@historepo why does this function exist?\"\n- \"@historepo is it safe to remove this code?\"\n- \"@historepo what would break if I change this class?\"",
+            "description": "Portcullis tools are available in Copilot Chat. Try asking:\n\n- \"@portcullis why does this function exist?\"\n- \"@portcullis is it safe to remove this code?\"\n- \"@portcullis what would break if I change this class?\"",
             "media": {
               "markdown": "resources/walkthrough/step5-copilot.md"
             }
@@ -326,57 +326,57 @@
       }
     ],
     "configuration": {
-      "title": "Historepo",
+      "title": "Portcullis",
       "properties": {
-        "historepo.maxCommitsToAnalyze": {
+        "portcullis.maxCommitsToAnalyze": {
           "type": "integer",
           "default": 100,
           "minimum": 10,
           "maximum": 1000,
           "description": "Maximum number of commits to analyze during full repository analysis"
         },
-        "historepo.autoStartAnalysis": {
+        "portcullis.autoStartAnalysis": {
           "type": "boolean",
           "default": true,
           "description": "Automatically start analysis when opening a git repository"
         },
-        "historepo.jobPollingInterval": {
+        "portcullis.jobPollingInterval": {
           "type": "integer",
           "default": 3000,
           "minimum": 1000,
           "maximum": 10000,
           "description": "Interval (ms) for polling background job status"
         },
-        "historepo.pythonPath": {
+        "portcullis.pythonPath": {
           "type": "string",
           "default": "",
           "description": "Path to Python interpreter (leave empty to use bundled Python)"
         },
-        "historepo.groqApiKey": {
+        "portcullis.groqApiKey": {
           "type": "string",
           "default": "",
           "markdownDescription": "Groq API key for LLM/Legend services. Get a free key at [console.groq.com/keys](https://console.groq.com/keys)"
         },
-        "historepo.debugLogging": {
+        "portcullis.debugLogging": {
           "type": "boolean",
           "default": false,
           "description": "Enable verbose debug logging to the output channel"
         },
-        "historepo.mcpTimeout": {
+        "portcullis.mcpTimeout": {
           "type": "integer",
           "default": 30000,
           "minimum": 5000,
           "maximum": 120000,
           "description": "Timeout (ms) for MCP tool invocations"
         },
-        "historepo.maxParallelWorktrees": {
+        "portcullis.maxParallelWorktrees": {
           "type": "integer",
           "default": 4,
           "minimum": 1,
           "maximum": 8,
           "description": "Maximum parallel git worktrees for concurrent indexing"
         },
-        "historepo.showProgressNotifications": {
+        "portcullis.showProgressNotifications": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "Show a notification popup during analysis. When disabled (default), progress is shown only in the status bar which is less intrusive. Click the status bar to see detailed progress."
@@ -385,8 +385,8 @@
     },
     "mcpServerDefinitionProviders": [
       {
-        "id": "historepo-ai",
-        "label": "Historepo Temporal Intelligence"
+        "id": "portcullis-ai",
+        "label": "Portcullis Temporal Intelligence"
       }
     ]
   },

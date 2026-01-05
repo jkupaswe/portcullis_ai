@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Outer arch frame -->
+  <path 
+    fill="currentColor"
+    d="M32 4C18.745 4 8 14.745 8 28V58H14V28C14 18.059 22.059 10 32 10C41.941 10 50 18.059 50 28V58H56V28C56 14.745 45.255 4 32 4Z"
+  />
+  
+  <!-- Left vertical bar with pointed tip -->
+  <path fill="currentColor" d="M18 18H23V54L20.5 58L18 54V18Z"/>
+  
+  <!-- Center vertical bar with pointed tip -->
+  <path fill="currentColor" d="M29.5 14H34.5V54L32 58L29.5 54V14Z"/>
+  
+  <!-- Right vertical bar with pointed tip -->
+  <path fill="currentColor" d="M41 18H46V54L43.5 58L41 54V18Z"/>
+  
+  <!-- Top horizontal crossbar -->
+  <rect fill="currentColor" x="16" y="24" width="32" height="4" rx="0.5"/>
+  
+  <!-- Middle horizontal crossbar -->
+  <rect fill="currentColor" x="16" y="36" width="32" height="4" rx="0.5"/>
+  
+  <!-- Bottom horizontal crossbar -->
+  <rect fill="currentColor" x="16" y="48" width="32" height="4" rx="0.5"/>
+  
+  <!-- Base platforms -->
+  <rect fill="currentColor" x="4" y="56" width="14" height="4" rx="1"/>
+  <rect fill="currentColor" x="46" y="56" width="14" height="4" rx="1"/>
+  
+  <!-- Keystone at top -->
+  <path fill="currentColor" d="M32 2L27 8H37L32 2Z"/>
+</svg>

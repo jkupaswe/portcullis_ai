@@ -448,12 +448,16 @@ async def handle_temporal_tool(
                 'medium': '🟡',
                 'high': '🟠',
                 'critical': '🔴'
-            }.get(change.get('risk', 'none'), '⚪')
-            
-            output += f"### `{change['commit']}` — {change['date'][:10]}\n"
-            output += f"**Type:** {change['type']} {risk_emoji}\n"
-            output += f"**Author:** {change['author']}\n"
-            output += f"**Message:** {change['message']}\n"
+            }.get(change.get('breaking_risk', 'none'), '⚪')
+
+            # Handle both 'timestamp' (from get_symbol_evolution) and 'date' (legacy)
+            timestamp = change.get('timestamp') or change.get('date') or ''
+            date_str = timestamp[:10] if timestamp else 'unknown'
+
+            output += f"### `{change.get('commit', 'unknown')[:8]}` — {date_str}\n"
+            output += f"**Type:** {change.get('type', 'unknown')} {risk_emoji}\n"
+            output += f"**Author:** {change.get('author', 'unknown')}\n"
+            output += f"**Message:** {change.get('message', 'No message')}\n"
             
             if change.get('signature_diff'):
                 output += f"\n```diff\n{change['signature_diff']}\n```\n"

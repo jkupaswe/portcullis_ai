@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { HistorepoMCPClient } from '../mcp/client';
+import { PortcullisMCPClient } from '../mcp/client';
 import { MCPLifecycleManager } from '../mcp/lifecycle';
 import { JobManager } from '../jobs/jobManager';
 import { Logger } from '../utils/logger';
@@ -8,7 +8,7 @@ import { getConfig } from '../utils/config';
 import { getMCPServerConfig } from '../mcp/serverProvider';
 
 interface CommandServices {
-    mcpClient: HistorepoMCPClient;
+    mcpClient: PortcullisMCPClient;
     lifecycleManager: MCPLifecycleManager;
     jobManager: JobManager;
     logger: Logger;
@@ -23,11 +23,11 @@ export function registerCommands(
 
     // Initialize command
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.initialize', async () => {
+        vscode.commands.registerCommand('portcullis.initialize', async () => {
             const workspaceRoot = getWorkspaceRoot();
             if (!workspaceRoot) {
                 vscode.window.showErrorMessage(
-                    'Historepo requires an open workspace with a git repository.'
+                    'Portcullis requires an open workspace with a git repository.'
                 );
                 return;
             }
@@ -36,18 +36,18 @@ export function registerCommands(
                 await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Initializing Historepo...',
+                        title: 'Initializing Portcullis...',
                         cancellable: false
                     },
                     async () => {
                         await lifecycleManager.start(workspaceRoot);
                     }
                 );
-                vscode.window.showInformationMessage('Historepo initialized successfully!');
+                vscode.window.showInformationMessage('Portcullis initialized successfully!');
             } catch (error) {
-                logger.error('Failed to initialize Historepo', error);
+                logger.error('Failed to initialize Portcullis', error);
                 vscode.window.showErrorMessage(
-                    `Failed to initialize Historepo: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Failed to initialize Portcullis: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -55,15 +55,15 @@ export function registerCommands(
 
     // Start analysis command
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.startAnalysis', async () => {
+        vscode.commands.registerCommand('portcullis.startAnalysis', async () => {
             if (!mcpClient.isConnected()) {
                 const action = await vscode.window.showWarningMessage(
-                    'Historepo is not connected. Initialize now?',
+                    'Portcullis is not connected. Initialize now?',
                     'Initialize',
                     'Cancel'
                 );
                 if (action === 'Initialize') {
-                    await vscode.commands.executeCommand('historepo.initialize');
+                    await vscode.commands.executeCommand('portcullis.initialize');
                     if (!mcpClient.isConnected()) {
                         return;
                     }
@@ -86,9 +86,9 @@ export function registerCommands(
 
     // Check job status command
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.checkJobStatus', async () => {
+        vscode.commands.registerCommand('portcullis.checkJobStatus', async () => {
             const jobs = jobManager.getAllJobs();
-            
+
             if (jobs.length === 0) {
                 vscode.window.showInformationMessage('No analysis jobs found.');
                 return;
@@ -115,7 +115,7 @@ export function registerCommands(
 
     // Cancel job command (via command palette / quick pick)
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.cancelJob', async () => {
+        vscode.commands.registerCommand('portcullis.cancelJob', async () => {
             const activeJobs = jobManager.getActiveJobs();
 
             if (activeJobs.length === 0) {
@@ -147,7 +147,7 @@ export function registerCommands(
 
     // Cancel job from tree view inline button
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.cancelJobFromTree', async (treeItem: { id?: string; job?: { id: string } }) => {
+        vscode.commands.registerCommand('portcullis.cancelJobFromTree', async (treeItem: { id?: string; job?: { id: string } }) => {
             // The treeItem can be a JobTreeItem with job property or just have an id
             const jobId = treeItem?.job?.id || treeItem?.id;
 
@@ -182,26 +182,26 @@ export function registerCommands(
 
     // Show output command
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.showOutput', () => {
+        vscode.commands.registerCommand('portcullis.showOutput', () => {
             logger.show();
         })
     );
 
     // Restart server command
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.restartServer', async () => {
+        vscode.commands.registerCommand('portcullis.restartServer', async () => {
             try {
                 await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Restarting Historepo server...',
+                        title: 'Restarting Portcullis server...',
                         cancellable: false
                     },
                     async () => {
                         await lifecycleManager.restart();
                     }
                 );
-                vscode.window.showInformationMessage('Historepo server restarted.');
+                vscode.window.showInformationMessage('Portcullis server restarted.');
             } catch (error) {
                 logger.error('Failed to restart server', error);
                 vscode.window.showErrorMessage(
@@ -213,9 +213,9 @@ export function registerCommands(
 
     // Quick Safety Check command - works on current file/selection
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.quickSafetyCheck', async () => {
+        vscode.commands.registerCommand('portcullis.quickSafetyCheck', async () => {
             if (!mcpClient.isConnected()) {
-                vscode.window.showWarningMessage('Historepo is not initialized. Run "Historepo: Initialize" first.');
+                vscode.window.showWarningMessage('Portcullis is not initialized. Run "Portcullis: Initialize" first.');
                 return;
             }
 
@@ -258,9 +258,9 @@ export function registerCommands(
 
     // Why Does This Exist command - explains code purpose
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.whyDoesThisExist', async () => {
+        vscode.commands.registerCommand('portcullis.whyDoesThisExist', async () => {
             if (!mcpClient.isConnected()) {
-                vscode.window.showWarningMessage('Historepo is not initialized. Run "Historepo: Initialize" first.');
+                vscode.window.showWarningMessage('Portcullis is not initialized. Run "Portcullis: Initialize" first.');
                 return;
             }
 
@@ -312,9 +312,9 @@ export function registerCommands(
 
     // Show Symbol History command
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.showSymbolHistory', async () => {
+        vscode.commands.registerCommand('portcullis.showSymbolHistory', async () => {
             if (!mcpClient.isConnected()) {
-                vscode.window.showWarningMessage('Historepo is not initialized. Run "Historepo: Initialize" first.');
+                vscode.window.showWarningMessage('Portcullis is not initialized. Run "Portcullis: Initialize" first.');
                 return;
             }
 
@@ -376,7 +376,7 @@ export function registerCommands(
 
     // Refresh Jobs command
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.refreshJobs', async () => {
+        vscode.commands.registerCommand('portcullis.refreshJobs', async () => {
             try {
                 await jobManager.refreshAllJobStatuses();
                 vscode.window.showInformationMessage('Job statuses refreshed.');
@@ -391,28 +391,28 @@ export function registerCommands(
 
     // Show Jobs View command - reveals the jobs panel in sidebar
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.showJobsView', async () => {
-            // Reveal the Historepo view container and focus on jobs view
+        vscode.commands.registerCommand('portcullis.showJobsView', async () => {
+            // Reveal the Portcullis view container and focus on jobs view
             // VS Code auto-generates focus commands for tree views as {viewId}.focus
-            await vscode.commands.executeCommand('historepo.jobs.focus');
+            await vscode.commands.executeCommand('portcullis.jobs.focus');
         })
     );
 
     // Stop Backend command
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.stopBackend', async () => {
+        vscode.commands.registerCommand('portcullis.stopBackend', async () => {
             try {
                 await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Stopping Historepo backend...',
+                        title: 'Stopping Portcullis backend...',
                         cancellable: false
                     },
                     async () => {
                         await lifecycleManager.stop();
                     }
                 );
-                vscode.window.showInformationMessage('Historepo backend stopped.');
+                vscode.window.showInformationMessage('Portcullis backend stopped.');
             } catch (error) {
                 logger.error('Failed to stop backend', error);
                 vscode.window.showErrorMessage(
@@ -424,7 +424,7 @@ export function registerCommands(
 
     // Enable MCP Tools command - helps users configure MCP server for Copilot
     context.subscriptions.push(
-        vscode.commands.registerCommand('historepo.enableMCPTools', async () => {
+        vscode.commands.registerCommand('portcullis.enableMCPTools', async () => {
             try {
                 const config = vscode.workspace.getConfiguration();
                 const mcpServerConfig = getMCPServerConfig(context);
@@ -432,7 +432,7 @@ export function registerCommands(
                 // Get existing MCP servers config
                 const existingServers = config.get<Record<string, unknown>>('mcp.servers') || {};
 
-                // Merge in Historepo config
+                // Merge in Portcullis config
                 const updatedServers = {
                     ...existingServers,
                     ...mcpServerConfig
@@ -443,13 +443,13 @@ export function registerCommands(
 
                 // Remove from disabled list if present
                 const disabledServers = config.get<string[]>('mcp.disabledServers') || [];
-                if (disabledServers.includes('historepo-ai')) {
-                    const updatedDisabled = disabledServers.filter(s => s !== 'historepo-ai');
+                if (disabledServers.includes('portcullis-ai')) {
+                    const updatedDisabled = disabledServers.filter(s => s !== 'portcullis-ai');
                     await config.update('mcp.disabledServers', updatedDisabled, vscode.ConfigurationTarget.Global);
                 }
 
                 vscode.window.showInformationMessage(
-                    '✅ Historepo MCP tools enabled! Restart VS Code or reload the window for changes to take effect.',
+                    '✅ Portcullis MCP tools enabled! Restart VS Code or reload the window for changes to take effect.',
                     'Reload Window'
                 ).then(choice => {
                     if (choice === 'Reload Window') {

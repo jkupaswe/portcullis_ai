@@ -1,36 +1,36 @@
-# Using Historepo with Copilot
+# Using Portcullis with Copilot
 
-Historepo tools are available directly in GitHub Copilot Chat.
+Portcullis tools are available directly in GitHub Copilot Chat.
 
 ## Available Commands
 
 ### Safety & Risk
 
 ```
-@historepo is it safe to remove this function?
-@historepo what's the risk of changing this class?
-@historepo check this code for breaking changes
+@portcullis is it safe to remove this function?
+@portcullis what's the risk of changing this class?
+@portcullis check this code for breaking changes
 ```
 
 ### Historical Context
 
 ```
-@historepo why does this code exist?
-@historepo show me the history of processData()
-@historepo when was this function added?
+@portcullis why does this code exist?
+@portcullis show me the history of processData()
+@portcullis when was this function added?
 ```
 
 ### Impact Analysis
 
 ```
-@historepo what would break if I change this?
-@historepo who uses this class?
-@historepo show dependents of AuthService
+@portcullis what would break if I change this?
+@portcullis who uses this class?
+@portcullis show dependents of AuthService
 ```
 
 ## Automatic Safety Checks
 
-Historepo is configured to automatically check safety before suggesting code removal. If Copilot suggests deleting code, Historepo will:
+Portcullis is configured to automatically check safety before suggesting code removal. If Copilot suggests deleting code, Portcullis will:
 
 1. Check if the code has been reverted before
 2. Verify the code wasn't added after a bug fix
@@ -39,6 +39,6 @@ Historepo is configured to automatically check safety before suggesting code rem
 
 ## Pro Tips
 
-- Always run `historepo_quick_safety_check` before major refactors
-- Use `historepo_why_does_this_exist` before deleting "dead" code
-- Check `historepo_architecture_audit` before large changes
+- Always run `portcullis_quick_safety_check` before major refactors
+- Use `portcullis_why_does_this_exist` before deleting "dead" code
+- Check `portcullis_architecture_audit` before large changes

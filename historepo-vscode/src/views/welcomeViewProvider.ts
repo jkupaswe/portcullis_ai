@@ -1,6 +1,6 @@
 /**
  * Welcome view provider for initial onboarding.
- * 
+ *
  * Displayed when the extension is first installed or when
  * no analysis has been run. Guides users through setup.
  */
@@ -8,13 +8,13 @@ import * as vscode from 'vscode';
 
 /**
  * Webview provider for the welcome view.
- * 
+ *
  * Note: For V1, we use the built-in viewsWelcome contribution
  * in package.json instead of a custom webview. This class is
  * provided for future enhancement with richer welcome content.
  */
 export class WelcomeViewProvider implements vscode.WebviewViewProvider {
-    public static readonly viewType = 'historepo.welcome';
+    public static readonly viewType = 'portcullis.welcome';
 
     constructor(private readonly _extensionUri: vscode.Uri) {}
 
@@ -34,10 +34,10 @@ export class WelcomeViewProvider implements vscode.WebviewViewProvider {
         webviewView.webview.onDidReceiveMessage((message) => {
             switch (message.command) {
                 case 'startAnalysis':
-                    vscode.commands.executeCommand('historepo.startAnalysis');
+                    vscode.commands.executeCommand('portcullis.startAnalysis');
                     break;
                 case 'openDocs':
-                    vscode.env.openExternal(vscode.Uri.parse('https://github.com/historepo/historepo-ai'));
+                    vscode.env.openExternal(vscode.Uri.parse('https://github.com/jkupaswe/portcullis_ai'));
                     break;
             }
         });
@@ -49,7 +49,7 @@ export class WelcomeViewProvider implements vscode.WebviewViewProvider {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Welcome to Historepo</title>
+    <title>Welcome to Portcullis</title>
     <style>
         body {
             font-family: var(--vscode-font-family);
@@ -96,19 +96,19 @@ export class WelcomeViewProvider implements vscode.WebviewViewProvider {
     </style>
 </head>
 <body>
-    <h1>🕰️ Historepo - Temporal Code Intelligence</h1>
-    
+    <h1>🏰 Portcullis - Temporal Code Intelligence</h1>
+
     <p>Understand your code's history before making changes.</p>
-    
+
     <ul class="feature-list">
         <li><strong>Safety Checks:</strong> Assess risk before modifying code</li>
         <li><strong>Symbol History:</strong> See how code evolved over time</li>
         <li><strong>Breaking Changes:</strong> Detect potentially breaking modifications</li>
         <li><strong>Chesterton's Fence:</strong> Understand why code exists</li>
     </ul>
-    
+
     <p>Get started by running an analysis on your repository:</p>
-    
+
     <button class="cta-button" onclick="startAnalysis()">
         ▶️ Start Analysis
     </button>
@@ -118,11 +118,11 @@ export class WelcomeViewProvider implements vscode.WebviewViewProvider {
 
     <script>
         const vscode = acquireVsCodeApi();
-        
+
         function startAnalysis() {
             vscode.postMessage({ command: 'startAnalysis' });
         }
-        
+
         function openDocs() {
             vscode.postMessage({ command: 'openDocs' });
         }

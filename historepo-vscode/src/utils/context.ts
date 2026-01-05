@@ -1,25 +1,25 @@
 /**
  * Context key manager for when-clause visibility control.
- * 
+ *
  * Sets VS Code context keys that control UI element visibility:
- * - historepo:initialized - MCP backend is running
- * - historepo:hasAnalysis - Analysis has been completed
- * - historepo:hasActiveJobs - Background jobs are running
- * - historepo:authenticated - User is authenticated (future)
+ * - portcullis:initialized - MCP backend is running
+ * - portcullis:hasAnalysis - Analysis has been completed
+ * - portcullis:hasActiveJobs - Background jobs are running
+ * - portcullis:authenticated - User is authenticated (future)
  */
 import * as vscode from 'vscode';
 
 /**
- * All context keys used by the Historepo extension.
+ * All context keys used by the Portcullis extension.
  */
 export const CONTEXT_KEYS = {
-    INITIALIZED: 'historepo:initialized',
-    HAS_ANALYSIS: 'historepo:hasAnalysis',
-    HAS_ACTIVE_JOBS: 'historepo:hasActiveJobs',
-    HAS_ALERTS: 'historepo:hasAlerts',
-    AUTHENTICATED: 'historepo:authenticated',
-    MCP_CONNECTED: 'historepo:mcpConnected',
-    ANALYSIS_IN_PROGRESS: 'historepo:analysisInProgress',
+    INITIALIZED: 'portcullis:initialized',
+    HAS_ANALYSIS: 'portcullis:hasAnalysis',
+    HAS_ACTIVE_JOBS: 'portcullis:hasActiveJobs',
+    HAS_ALERTS: 'portcullis:hasAlerts',
+    AUTHENTICATED: 'portcullis:authenticated',
+    MCP_CONNECTED: 'portcullis:mcpConnected',
+    ANALYSIS_IN_PROGRESS: 'portcullis:analysisInProgress',
 } as const;
 
 export type ContextKey = typeof CONTEXT_KEYS[keyof typeof CONTEXT_KEYS];

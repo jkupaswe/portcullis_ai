@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { HistorepoMCPClient } from "./mcp/client";
+import { PortcullisMCPClient } from "./mcp/client";
 import { MCPLifecycleManager } from "./mcp/lifecycle";
 import { JobManager } from "./jobs/jobManager";
 import { MCPStatusBar } from "./statusBar/mcpStatus";
@@ -12,7 +12,7 @@ import { JobStatusTreeProvider } from "./views/jobStatusProvider";
 import { registerChatParticipant } from "./chat/participant";
 import { registerMCPServerProvider } from "./mcp/serverProvider";
 
-let mcpClient: HistorepoMCPClient | undefined;
+let mcpClient: PortcullisMCPClient | undefined;
 let lifecycleManager: MCPLifecycleManager | undefined;
 let jobManager: JobManager | undefined;
 let mcpStatusBar: MCPStatusBar | undefined;
@@ -23,11 +23,11 @@ export async function activate(
   context: vscode.ExtensionContext
 ): Promise<void> {
   // IMMEDIATE VISIBLE FEEDBACK
-  console.log("🕰️ HISTOREPO: activate() function called!");
+  console.log("🏰 PORTCULLIS: activate() function called!");
 
   try {
-    logger = new Logger("Historepo");
-    logger.info("Activating Historepo extension...");
+    logger = new Logger("Portcullis");
+    logger.info("Activating Portcullis extension...");
 
     const contextManager = new ContextManager();
     context.subscriptions.push(contextManager);
@@ -36,7 +36,7 @@ export async function activate(
     jobProgressStatusBar = new JobProgressStatusBar();
     context.subscriptions.push(mcpStatusBar, jobProgressStatusBar);
 
-    mcpClient = new HistorepoMCPClient(logger);
+    mcpClient = new PortcullisMCPClient(logger);
     lifecycleManager = new MCPLifecycleManager(context, mcpClient, logger);
     context.subscriptions.push(lifecycleManager);
 
@@ -59,7 +59,7 @@ export async function activate(
     const jobStatusProvider = new JobStatusTreeProvider(jobManager);
     context.subscriptions.push(
       vscode.window.registerTreeDataProvider(
-        "historepo.jobs",
+        "portcullis.jobs",
         jobStatusProvider
       )
     );
@@ -90,14 +90,14 @@ export async function activate(
 
       if (job.status.state === "completed") {
         vscode.window.showInformationMessage(
-          `✅ Historepo analysis complete! Analyzed ${
+          `✅ Portcullis analysis complete! Analyzed ${
             job.status.message || "repository"
           }.`
         );
         contextManager.setContext(CONTEXT_KEYS.HAS_ANALYSIS, true);
       } else if (job.status.state === "failed") {
         vscode.window.showErrorMessage(
-          `❌ Historepo analysis failed: ${job.status.error || "Unknown error"}`
+          `❌ Portcullis analysis failed: ${job.status.error || "Unknown error"}`
         );
       } else if (job.status.state === "cancelled") {
         vscode.window.showInformationMessage(
@@ -135,7 +135,7 @@ export async function activate(
         logger.error("Failed to start MCP server on activation", error);
 
         const choice = await vscode.window.showErrorMessage(
-          "Historepo failed to start the analysis server. The extension will have limited functionality.",
+          "Portcullis failed to start the analysis server. The extension will have limited functionality.",
           "View Logs",
           "Retry",
           "Dismiss"
@@ -157,13 +157,13 @@ export async function activate(
       }
     }
 
-    logger.info("Historepo extension activated successfully!");
-    vscode.window.showInformationMessage("🕰️ Historepo extension activated!");
+    logger.info("Portcullis extension activated successfully!");
+    vscode.window.showInformationMessage("🏰 Portcullis extension activated!");
   } catch (error) {
-    console.error("🕰️ HISTOREPO: Activation failed!", error);
+    console.error("🏰 PORTCULLIS: Activation failed!", error);
     logger?.error("Extension activation failed, running in degraded mode", error);
     vscode.window.showWarningMessage(
-      "Historepo loaded with limited functionality. Check the Output panel for details.",
+      "Portcullis loaded with limited functionality. Check the Output panel for details.",
       "View Logs"
     ).then((choice) => {
       if (choice === "View Logs") {
@@ -175,13 +175,13 @@ export async function activate(
 }
 
 export async function deactivate(): Promise<void> {
-  logger?.info("Deactivating Historepo extension...");
+  logger?.info("Deactivating Portcullis extension...");
 
   if (lifecycleManager) {
     await lifecycleManager.stop();
   }
 
-  logger?.info("Historepo extension deactivated");
+  logger?.info("Portcullis extension deactivated");
 }
 
 function getWorkspaceRoot(): string | undefined {
@@ -192,7 +192,7 @@ function getWorkspaceRoot(): string | undefined {
   return undefined;
 }
 
-export function getMCPClient(): HistorepoMCPClient | undefined {
+export function getMCPClient(): PortcullisMCPClient | undefined {
   return mcpClient;
 }
 

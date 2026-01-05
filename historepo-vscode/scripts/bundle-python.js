@@ -1,9 +1,9 @@
-// filepath: historepo-vscode/scripts/bundle-python.js
+// filepath: portcullis-vscode/scripts/bundle-python.js
 /**
- * Bundle Python runtime for the Historepo VS Code extension.
+ * Bundle Python runtime for the Portcullis VS Code extension.
  *
  * Downloads python-build-standalone for the current platform
- * and installs the historepo_ai package and dependencies.
+ * and installs the portcullis_ai package and dependencies.
  */
 const { execSync } = require("child_process");
 const fs = require("fs-extra");
@@ -64,10 +64,10 @@ async function bundlePython() {
 
   if (serverOnly) {
     console.log(
-      "📦 Bundling historepo_ai server code only (Python runtime installed at activation)..."
+      "📦 Bundling portcullis_ai server code only (Python runtime installed at activation)..."
     );
   } else {
-    console.log("📦 Bundling full Python runtime + historepo_ai server...");
+    console.log("📦 Bundling full Python runtime + portcullis_ai server...");
 
     const platform = `${process.platform}-${process.arch}`;
     const url = PLATFORM_URLS[platform];
@@ -121,7 +121,7 @@ async function bundlePython() {
     const historepoPath = path.join(__dirname, "..", "..", "historepo_ai");
 
     if (fs.existsSync(historepoPath)) {
-      console.log("Installing historepo_ai dependencies...");
+      console.log("Installing portcullis_ai dependencies...");
 
       const requirementsPath = path.join(historepoPath, "requirements.txt");
       if (fs.existsSync(requirementsPath)) {
@@ -132,20 +132,20 @@ async function bundlePython() {
     }
   }
 
-  // Always copy historepo_ai source
+  // Always copy historepo_ai source (bundled as portcullis_ai)
   const bundledDir = path.join(__dirname, "..", "bundled");
-  const historepoPath = path.join(__dirname, "..", "..", "historepo_ai");
-  const historepoDestDir = path.join(bundledDir, "historepo_ai");
+  const historepoSrcPath = path.join(__dirname, "..", "..", "historepo_ai");
+  const portcullisDestDir = path.join(bundledDir, "portcullis_ai");
 
   await fs.ensureDir(bundledDir);
-  await fs.remove(historepoDestDir);
+  await fs.remove(portcullisDestDir);
 
-  if (!fs.existsSync(historepoPath)) {
-    throw new Error(`historepo_ai source not found at ${historepoPath}`);
+  if (!fs.existsSync(historepoSrcPath)) {
+    throw new Error(`historepo_ai source not found at ${historepoSrcPath}`);
   }
 
-  console.log("Copying historepo_ai server code...");
-  await fs.copy(historepoPath, historepoDestDir, {
+  console.log("Copying portcullis_ai server code...");
+  await fs.copy(historepoSrcPath, portcullisDestDir, {
     filter: (src) => {
       const basename = path.basename(src);
       return (
