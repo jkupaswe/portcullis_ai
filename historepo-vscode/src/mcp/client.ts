@@ -462,7 +462,7 @@ export class PortcullisMCPClient extends EventEmitter {
     forceFull: boolean = false
   ): Promise<string> {
     const result = await this.callTool(
-      "portcullis_start_full_analysis",
+      "historepo_start_full_analysis",
       {
         max_commits: maxCommits,
         force_full: forceFull,
@@ -482,7 +482,7 @@ export class PortcullisMCPClient extends EventEmitter {
 
   async checkJobStatus(jobId: string): Promise<JobStatus> {
     const result = await this.callTool(
-      "portcullis_check_job_status",
+      "historepo_check_job_status",
       {
         job_id: jobId,
       },
@@ -506,7 +506,7 @@ export class PortcullisMCPClient extends EventEmitter {
     symbolName?: string
   ): Promise<string> {
     const result = await this.callTool(
-      "portcullis_quick_safety_check",
+      "historepo_quick_safety_check",
       {
         file_path: filePath,
         symbol_name: symbolName,
@@ -523,7 +523,7 @@ export class PortcullisMCPClient extends EventEmitter {
     symbolName?: string
   ): Promise<string> {
     const result = await this.callTool(
-      "portcullis_why_does_this_exist",
+      "historepo_why_does_this_exist",
       {
         file_path: filePath,
         symbol_name: symbolName,
@@ -562,7 +562,7 @@ export class PortcullisMCPClient extends EventEmitter {
   }
 
   async getServerStatus(): Promise<string> {
-    const result = await this.callTool("portcullis_status", {}, 10000);
+    const result = await this.callTool("historepo_status", {}, 10000);
     const text = (result.content ?? []).map((c) => c.text).join("\n");
     return text;
   }

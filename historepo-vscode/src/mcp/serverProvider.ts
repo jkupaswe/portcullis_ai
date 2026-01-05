@@ -230,7 +230,7 @@ function createServerDefinition(
     tools: [
       // ============== Core Safety Tools ==============
       {
-        name: "portcullis_quick_safety_check",
+        name: "historepo_quick_safety_check",
         description: `Check if a code change is safe based on historical patterns.
 
 Use this BEFORE modifying any code to assess risk. Returns:
@@ -260,7 +260,7 @@ Use this BEFORE modifying any code to assess risk. Returns:
         },
       },
       {
-        name: "portcullis_why_does_this_exist",
+        name: "historepo_why_does_this_exist",
         description: `Chesterton's Fence - understand WHY code exists before removing it.
 
 ALWAYS use this before deleting or significantly modifying code that seems
@@ -291,11 +291,11 @@ ALWAYS use this before deleting or significantly modifying code that seems
 
       // ============== Analysis Tools ==============
       {
-        name: "portcullis_start_full_analysis",
+        name: "historepo_start_full_analysis",
         description: `Start a full repository analysis in the background.
 
 This runs asynchronously and returns a job_id for polling.
-Use portcullis_check_job_status to monitor progress.
+Use historepo_check_job_status to monitor progress.
 Analysis includes:
 - Indexing all commits with SCIP
 - Building dependency graphs
@@ -322,7 +322,7 @@ Set force_full=true to re-analyze all commits from scratch.`,
         },
       },
       {
-        name: "portcullis_check_job_status",
+        name: "historepo_check_job_status",
         description: `Check the status of a background analysis job.
 
 Returns:
@@ -336,7 +336,7 @@ Returns:
           properties: {
             job_id: {
               type: "string",
-              description: "Job ID returned by portcullis_start_full_analysis",
+              description: "Job ID returned by historepo_start_full_analysis",
             },
           },
           required: ["job_id"],

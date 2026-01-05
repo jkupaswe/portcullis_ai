@@ -237,7 +237,7 @@ export function registerCommands(
                         cancellable: false
                     },
                     async () => {
-                        return await mcpClient.callTool('portcullis_quick_safety_check', {
+                        return await mcpClient.callTool('historepo_quick_safety_check', {
                             file_path: filePath,
                             line_number: lineNumber
                         });
@@ -292,7 +292,7 @@ export function registerCommands(
                         cancellable: false
                     },
                     async () => {
-                        return await mcpClient.callTool('portcullis_why_does_this_exist', {
+                        return await mcpClient.callTool('historepo_why_does_this_exist', {
                             file_path: filePath,
                             symbol_name: symbolName
                         });
