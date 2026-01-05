@@ -29,6 +29,7 @@ export class PortcullisMCPClient extends EventEmitter {
   private workspaceRoot: string = "";
   private readline: readline.Interface | null = null;
   private buffer: string = "";
+  private intentionalDisconnect = false;
 
   constructor(private logger: Logger) {
     super();
@@ -41,6 +42,10 @@ export class PortcullisMCPClient extends EventEmitter {
 
   onNotification(listener: (method: string, params: unknown) => void): void {
     this.on("notification", listener);
+  }
+
+  onUnexpectedExit(listener: (code: number | null, signal: string | null) => void): void {
+    this.on("unexpectedExit", listener);
   }
 
   getConnectionStatus(): MCPConnectionStatus {
@@ -61,6 +66,7 @@ export class PortcullisMCPClient extends EventEmitter {
       await this.disconnect();
     }
 
+    this.intentionalDisconnect = false;
     this.workspaceRoot = workspaceRoot;
     this.setStatus("connecting");
 
@@ -184,8 +190,15 @@ export class PortcullisMCPClient extends EventEmitter {
           this.logger.info(
             `MCP process exited: code=${code}, signal=${signal}`
           );
+          const wasUnexpected = !this.intentionalDisconnect;
           this.cleanup();
           this.setStatus("disconnected");
+
+          // Emit event for unexpected exits (crashes, SIGTERM from outside, etc.)
+          if (wasUnexpected) {
+            this.logger.warn("MCP server exited unexpectedly, emitting restart signal");
+            this.emit("unexpectedExit", code, signal);
+          }
         });
 
         // Give the server a moment to start, then try initialization
@@ -243,6 +256,9 @@ export class PortcullisMCPClient extends EventEmitter {
   async disconnect(): Promise<void> {
     if (this.process) {
       this.logger.info("Disconnecting MCP server...");
+
+      // Mark as intentional so we don't trigger auto-restart
+      this.intentionalDisconnect = true;
 
       // Give the process a chance to exit gracefully
       this.process.kill("SIGTERM");

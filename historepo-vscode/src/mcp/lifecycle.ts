@@ -11,6 +11,10 @@ export class MCPLifecycleManager implements vscode.Disposable {
   private isStarting = false;
   private currentWorkspace: string | undefined;
   private runtimeInstaller: RuntimePythonInstaller;
+  private restartCount = 0;
+  private lastRestartTime = 0;
+  private static readonly MAX_RESTARTS = 3;
+  private static readonly RESTART_WINDOW_MS = 60000; // 1 minute
 
   constructor(
     private context: vscode.ExtensionContext,
@@ -18,6 +22,66 @@ export class MCPLifecycleManager implements vscode.Disposable {
     private logger: Logger
   ) {
     this.runtimeInstaller = new RuntimePythonInstaller(context, logger);
+
+    // Listen for unexpected server exits and auto-restart
+    this.client.onUnexpectedExit((code, signal) => {
+      this.handleUnexpectedExit(code, signal);
+    });
+  }
+
+  private async handleUnexpectedExit(code: number | null, signal: string | null): Promise<void> {
+    if (!this.currentWorkspace) {
+      this.logger.debug("No workspace set, skipping auto-restart");
+      return;
+    }
+
+    const now = Date.now();
+
+    // Reset restart count if outside the window
+    if (now - this.lastRestartTime > MCPLifecycleManager.RESTART_WINDOW_MS) {
+      this.restartCount = 0;
+    }
+
+    this.restartCount++;
+    this.lastRestartTime = now;
+
+    if (this.restartCount > MCPLifecycleManager.MAX_RESTARTS) {
+      this.logger.error(
+        `MCP server crashed ${this.restartCount} times in the last minute. ` +
+        `Not restarting to prevent restart loop. Use "Portcullis: Restart Server" to try again.`
+      );
+      vscode.window.showErrorMessage(
+        `Portcullis server crashed repeatedly. Click "Restart" to try again.`,
+        "Restart"
+      ).then(choice => {
+        if (choice === "Restart") {
+          this.restartCount = 0;
+          this.restart();
+        }
+      });
+      return;
+    }
+
+    this.logger.info(
+      `MCP server exited unexpectedly (code=${code}, signal=${signal}). ` +
+      `Auto-restarting (attempt ${this.restartCount}/${MCPLifecycleManager.MAX_RESTARTS})...`
+    );
+
+    // Brief delay before restart to avoid rapid restart loops
+    await new Promise(resolve => setTimeout(resolve, 2000));
+
+    try {
+      await this.start(this.currentWorkspace);
+      this.logger.info("MCP server restarted successfully after crash");
+      vscode.window.showInformationMessage(
+        "Portcullis server restarted automatically after unexpected exit."
+      );
+    } catch (error) {
+      this.logger.error("Failed to restart MCP server after crash", error);
+      vscode.window.showErrorMessage(
+        `Failed to restart Portcullis server: ${error instanceof Error ? error.message : 'Unknown error'}`
+      );
+    }
   }
 
   async start(workspaceRoot: string): Promise<void> {
