@@ -759,31 +759,47 @@ async def call_tool(name: str, arguments: dict):
                 type="text",
                 text="⚠️ Coupling analysis unavailable. Install networkx: `pip install networkx`"
             )]
-        
+
         file_path = arguments["file_path"]
         threshold = arguments.get("threshold", 50) / 100
-        
-        await coupling_service.build_coupling_graph()
+        force_rebuild = arguments.get("force_rebuild", False)
+
+        await coupling_service.build_coupling_graph(force_rebuild=force_rebuild)
         result = await coupling_service.analyze_impact(file_path)
-        
+
         narrative = f"# Impact Analysis for `{file_path}`\n\n"
         narrative += f"**Repository:** {services['repo_path']}\n\n"
-        
+
+        # Show analysis metadata
+        narrative += f"*Analysis based on {result.analyzed_commits} commits"
+        if result.skipped_large_commits > 0:
+            narrative += f" ({result.skipped_large_commits} bulk commits filtered out)"
+        narrative += f"*\n\n"
+
+        # Warn if file has insufficient history
+        if result.insufficient_history:
+            narrative += f"⚠️ **Note:** This file has only {result.total_commits} commit(s). "
+            narrative += "Coupling metrics may not be meaningful for files with limited history.\n\n"
+
         if result.coupled_files:
             narrative += "## 🔗 Temporally Coupled Files\n\n"
             for cf in result.coupled_files:
                 # coupling_strength is decimal (0.0-1.0), convert to percentage for display
                 strength_pct = cf["coupling_strength"] * 100
                 emoji = "🔴" if strength_pct >= 70 else "🟡" if strength_pct >= 50 else "🟢"
-                narrative += f"- {emoji} `{cf['file']}` — **{strength_pct:.1f}%** coupling\n"
-            
+                commits_info = f" ({cf.get('neighbor_commits', '?')} commits)" if cf.get('neighbor_commits') else ""
+                narrative += f"- {emoji} `{cf['file']}` — **{strength_pct:.1f}%** coupling{commits_info}\n"
+
             if result.warning_files:
-                narrative += "\n## ⚠️ Warning: Unchecked Coupled Files\n\n"
+                narrative += "\n## ⚠️ High Coupling Alert\n\n"
+                narrative += "These files have **≥80% coupling** and should be reviewed when modifying the target file:\n\n"
                 for wf in result.warning_files:
                     narrative += f"- ❗ `{wf}`\n"
         else:
             narrative += "No significant temporal coupling detected.\n"
-        
+            if result.insufficient_history:
+                narrative += "\n*This may be because the file is new or has limited commit history.*\n"
+
         return [TextContent(type="text", text=narrative)]
     
     # === Living Legend ===
