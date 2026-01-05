@@ -164,7 +164,7 @@
         {
           "id": "portcullis",
           "title": "Portcullis",
-          "icon": "resources/icons/portcullis.png"
+          "icon": "resources/icons/portcullis-activity.svg"
         }
       ]
     },
