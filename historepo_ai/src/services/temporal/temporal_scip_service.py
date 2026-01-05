@@ -2048,34 +2048,27 @@ class TemporalSCIPService:
         
         return self._nx_dependency_graph.get_dependents(symbol_id)
     
-    def get_symbol_dependencies_detailed(self, symbol_id: str) -> List[Dict[str, Any]]:
+    def get_symbol_dependencies_detailed(self, symbol_id: str) -> List[str]:
         """
-        Get detailed dependency info for a symbol from the graph.
-        
-        Returns list of dicts with:
-        - target: target symbol ID
-        - target_display_name: human-friendly name
-        - dependency_type: import, call, etc.
-        - source_file: where the dependency occurs
+        Get dependencies for a symbol from the graph.
+
+        Returns list of symbol IDs that this symbol depends on.
         """
         if not self._nx_dependency_graph:
             return []
-        
+
         return self._nx_dependency_graph.get_dependencies(symbol_id)
-    
-    def get_symbol_dependents_detailed(self, symbol_id: str) -> List[Dict[str, Any]]:
+
+    def get_symbol_dependents_detailed(self, symbol_id: str) -> List[str]:
         """
-        Get detailed dependent info for a symbol from the graph.
-        
-        Returns list of dicts with:
-        - source: source symbol ID
-        - source_display_name: human-friendly name
-        - dependency_type: import, call, etc.
+        Get dependents for a symbol from the graph.
+
+        Returns list of symbol IDs that depend on this symbol.
         """
         if not self._nx_dependency_graph:
             return []
-        
-        return self._nx_dependency_graph.get_dependents_for_symbol(symbol_id)
+
+        return self._nx_dependency_graph.get_dependents(symbol_id)
     
     def enrich_snapshot_with_dependencies(
         self,
@@ -2088,18 +2081,18 @@ class TemporalSCIPService:
         rather than storing it redundantly in every snapshot.
         """
         if self._nx_dependency_graph:
-            # Get dependency display names
-            deps = self._nx_dependency_graph.get_dependencies(snapshot.symbol_id)
+            # Get dependency display names (get_dependencies returns list of symbol IDs)
+            dep_ids = self._nx_dependency_graph.get_dependencies(snapshot.symbol_id)
             snapshot.dependencies = [
-                d.get("target_display_name") or d.get("target", "")
-                for d in deps
+                self._nx_dependency_graph.get_display_name(dep_id) or dep_id
+                for dep_id in dep_ids
             ]
-            
-            # Get dependent display names
-            dependents = self._nx_dependency_graph.get_dependents_for_symbol(snapshot.symbol_id)
+
+            # Get dependent display names (get_dependents returns list of symbol IDs)
+            dependent_ids = self._nx_dependency_graph.get_dependents(snapshot.symbol_id)
             snapshot.dependents = [
-                d.get("source_display_name") or d.get("source", "")
-                for d in dependents
+                self._nx_dependency_graph.get_display_name(dep_id) or dep_id
+                for dep_id in dependent_ids
             ]
         
         return snapshot
@@ -2163,21 +2156,21 @@ class TemporalSCIPService:
         """
         if not self._nx_dependency_graph:
             return snapshot
-        
-        # Get dependency display names from graph
-        deps = self._nx_dependency_graph.get_dependencies(snapshot.symbol_id)
+
+        # Get dependency display names from graph (get_dependencies returns list of symbol IDs)
+        dep_ids = self._nx_dependency_graph.get_dependencies(snapshot.symbol_id)
         snapshot.dependencies = [
-            d.get("target_display_name") or d.get("target", "")
-            for d in deps
+            self._nx_dependency_graph.get_display_name(dep_id) or dep_id
+            for dep_id in dep_ids
         ]
-        
-        # Get dependent display names from graph
-        dependents = self._nx_dependency_graph.get_dependents_for_symbol(snapshot.symbol_id)
+
+        # Get dependent display names from graph (get_dependents returns list of symbol IDs)
+        dependent_ids = self._nx_dependency_graph.get_dependents(snapshot.symbol_id)
         snapshot.dependents = [
-            d.get("source_display_name") or d.get("source", "")
-            for d in dependents
+            self._nx_dependency_graph.get_display_name(dep_id) or dep_id
+            for dep_id in dependent_ids
         ]
-        
+
         return snapshot
     
     def get_enriched_timeline(
@@ -2272,26 +2265,26 @@ class TemporalSCIPService:
         
         # Add usage/dependency information if requested
         if include_usages and self._nx_dependency_graph:
-            # Get dependencies (what this symbol uses)
-            deps = self._nx_dependency_graph.get_dependencies(symbol_id)
+            # Get dependencies (what this symbol uses) - returns list of symbol IDs
+            dep_ids = self._nx_dependency_graph.get_dependencies(symbol_id)
             result["dependencies"] = [
                 {
-                    "symbol": d.get("target", ""),
-                    "name": d.get("target_display_name", ""),
-                    "type": d.get("dependency_type", "unknown")
+                    "symbol": dep_id,
+                    "name": self._nx_dependency_graph.get_display_name(dep_id) or dep_id,
+                    "type": "dependency"
                 }
-                for d in deps
+                for dep_id in dep_ids
             ]
-            
-            # Get dependents (what uses this symbol)
-            dependents = self._nx_dependency_graph.get_dependents_for_symbol(symbol_id)
+
+            # Get dependents (what uses this symbol) - returns list of symbol IDs
+            dependent_ids = self._nx_dependency_graph.get_dependents(symbol_id)
             result["usages"] = [
                 {
-                    "symbol": d.get("source", ""),
-                    "name": d.get("source_display_name", ""),
-                    "type": d.get("dependency_type", "unknown")
+                    "symbol": dep_id,
+                    "name": self._nx_dependency_graph.get_display_name(dep_id) or dep_id,
+                    "type": "usage"
                 }
-                for d in dependents
+                for dep_id in dependent_ids
             ]
             
             # Get impact analysis
