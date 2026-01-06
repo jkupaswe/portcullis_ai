@@ -638,26 +638,53 @@ def _format_revert_history(reverts: List[RevertEvent], file_path: str, symbol_na
 
 def _format_chestertons_fences(fences: List[Dict[str, Any]], file_path: str) -> str:
     """Format Chesterton's Fences report."""
-    
+
     output = f"# 🚧 Chesterton's Fences in `{file_path}`\n\n"
     output += "The following code may exist for non-obvious historical reasons:\n\n"
-    
+
     for fence in fences:
-        output += f"## Line {fence['line_number']}: `{fence['code_snippet'][:50]}...`\n\n"
-        output += f"**Reason for flag:** {fence['reason']}\n\n"
-        
-        if fence.get('related_commit'):
-            output += f"- **Related commit:** `{fence['related_commit'][:8]}`\n"
-        
+        # Get code snippet - service returns 'code' key
+        code = fence.get('code', '')
+        code_preview = code[:50] + "..." if len(code) > 50 else code
+        output += f"## Line {fence['line_number']}: `{code_preview}`\n\n"
+
+        # Risk level
+        risk_level = fence.get('risk_level', 'unknown')
+        risk_emoji = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "🟢"}.get(risk_level, "⚪")
+        output += f"**Risk Level:** {risk_emoji} {risk_level.upper()}\n\n"
+
+        # Detection reasons
+        reasons = fence.get('detection_reasons', [])
+        if reasons:
+            output += f"**Why flagged:** {', '.join(reasons)}\n\n"
+
+        # Commit context
+        if fence.get('added_in_commit'):
+            output += f"- **Added in commit:** `{fence['added_in_commit']}`\n"
+        if fence.get('added_by'):
+            output += f"- **Author:** {fence['added_by']}\n"
+        if fence.get('added_date'):
+            output += f"- **Date:** {fence['added_date']}\n"
         if fence.get('commit_message'):
-            output += f"- **Context:** {fence['commit_message'][:100]}...\n"
-        
-        if fence.get('bug_keywords'):
-            output += f"- **Bug keywords:** {', '.join(fence['bug_keywords'])}\n"
-        
-        output += "\n⚠️ **Caution:** Removing this code may reintroduce historical bugs.\n\n"
-        output += "---\n\n"
-    
+            msg = fence['commit_message'][:100]
+            output += f"- **Commit message:** {msg}{'...' if len(fence['commit_message']) > 100 else ''}\n"
+
+        # Bug fix indicators
+        if fence.get('is_bug_fix'):
+            output += f"- ⚠️ **This was a bug fix commit**\n"
+        if fence.get('is_post_revert_fix'):
+            output += f"- ⚠️ **Added after a revert**\n"
+        if fence.get('related_reverts'):
+            output += f"- **Related reverts:** {', '.join(fence['related_reverts'])}\n"
+
+        # Insight and recommendation
+        if fence.get('insight'):
+            output += f"\n**Analysis:** {fence['insight']}\n"
+        if fence.get('recommendation'):
+            output += f"\n**Recommendation:** {fence['recommendation']}\n"
+
+        output += "\n---\n\n"
+
     return output
 
 
