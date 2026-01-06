@@ -766,10 +766,16 @@ async def _handle_predict_change_impact(
     
     if not symbol_name:
         return "Error: symbol_name is required"
-    
-    # Get dependency graph
+
+    # Get dependency graph - try loading from cache if not in memory
     graph = getattr(temporal_service, '_nx_dependency_graph', None)
-    
+
+    if not graph:
+        # Try to restore from cache before giving up
+        if hasattr(temporal_service, '_load_analysis_state') and hasattr(temporal_service, 'store') and temporal_service.store:
+            await temporal_service._load_analysis_state()
+            graph = getattr(temporal_service, '_nx_dependency_graph', None)
+
     if not graph:
         return _format_no_graph_response(symbol_name)
     
