@@ -163,6 +163,12 @@
         "title": "Setup Repository for Copilot Agent",
         "category": "Portcullis",
         "icon": "$(robot)"
+      },
+      {
+        "command": "portcullis.setupAgent",
+        "title": "Setup Agent",
+        "category": "Portcullis",
+        "icon": "$(hubot)"
       }
     ],
     "viewsContainers": {

@@ -179,24 +179,29 @@ export async function markAsPrompted(
 
 /**
  * Setup the agent file in the workspace.
- * Creates .github/agents/historepo-agent.md
+ * Creates or overwrites .github/agents/historepo-agent.md
  */
 export async function setupAgentFile(workspaceRoot: string): Promise<{ success: boolean; message: string }> {
     try {
         const agentsDir = path.join(workspaceRoot, AGENTS_DIR);
         const agentFilePath = path.join(agentsDir, AGENT_FILE_NAME);
 
+        // Check if file already exists (for messaging)
+        const existed = fs.existsSync(agentFilePath);
+
         // Create .github/agents directory if it doesn't exist
         if (!fs.existsSync(agentsDir)) {
             fs.mkdirSync(agentsDir, { recursive: true });
         }
 
-        // Write the agent file
+        // Write the agent file (creates or overwrites)
         fs.writeFileSync(agentFilePath, HISTOREPO_AGENT_TEMPLATE, 'utf8');
 
         return {
             success: true,
-            message: `Created ${AGENTS_DIR}/${AGENT_FILE_NAME}`
+            message: existed
+                ? `Overwrote ${AGENTS_DIR}/${AGENT_FILE_NAME}`
+                : `Created ${AGENTS_DIR}/${AGENT_FILE_NAME}`
         };
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error';

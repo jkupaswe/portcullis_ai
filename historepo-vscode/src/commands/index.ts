@@ -523,6 +523,50 @@ export function registerCommands(
             }
         })
     );
+
+    // Setup Agent command - forcefully creates/overwrites the agent file
+    // Use this if the agent.md file is deleted, corrupted, or manipulated incorrectly
+    context.subscriptions.push(
+        vscode.commands.registerCommand('portcullis.setupAgent', async () => {
+            const workspaceRoot = getWorkspaceRoot();
+            if (!workspaceRoot) {
+                vscode.window.showErrorMessage(
+                    'Portcullis requires an open workspace to setup the agent.'
+                );
+                return;
+            }
+
+            try {
+                const result = await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: 'Setting up Historepo Agent...',
+                        cancellable: false
+                    },
+                    async () => {
+                        return await setupAgentFile(workspaceRoot);
+                    }
+                );
+
+                if (result.success) {
+                    const existed = result.message.includes('Overwrote');
+                    logger.info(`Agent file ${existed ? 'overwritten' : 'created'}: ${result.message}`);
+                    vscode.window.showInformationMessage(
+                        existed
+                            ? '✅ Historepo Agent file has been restored!'
+                            : '✅ Historepo Agent is now available in GitHub Copilot.'
+                    );
+                } else {
+                    throw new Error(result.message);
+                }
+            } catch (error) {
+                logger.error('Failed to setup agent', error);
+                vscode.window.showErrorMessage(
+                    `Failed to setup agent: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
 }
 
 function getWorkspaceRoot(): string | undefined {
