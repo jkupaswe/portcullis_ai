@@ -6,7 +6,7 @@ import { Logger } from '../utils/logger';
 import { ContextManager } from '../utils/context';
 import { getConfig } from '../utils/config';
 import { getMCPServerConfig } from '../mcp/serverProvider';
-import { setupAgentFile, agentFileExists } from '../utils/agentSetup';
+import { setupAgentFile, agentFileExists, refreshCopilotAgents } from '../utils/agentSetup';
 
 interface CommandServices {
     mcpClient: PortcullisMCPClient;
@@ -44,6 +44,12 @@ export function registerCommands(
                         await lifecycleManager.start(workspaceRoot);
                     }
                 );
+
+                // If agent file exists, refresh Copilot to ensure it's recognized
+                if (agentFileExists(workspaceRoot)) {
+                    await refreshCopilotAgents();
+                }
+
                 vscode.window.showInformationMessage('Portcullis initialized successfully!');
             } catch (error) {
                 logger.error('Failed to initialize Portcullis', error);
@@ -505,6 +511,10 @@ export function registerCommands(
 
                 if (result.success) {
                     logger.info(`Agent file created: ${result.message}`);
+
+                    // Refresh Copilot to recognize the new agent
+                    await refreshCopilotAgents();
+
                     const action = await vscode.window.showInformationMessage(
                         '✅ Historepo Agent enabled! You can now use @historepo-agent in GitHub Copilot.',
                         'Open Copilot Chat'
@@ -551,6 +561,10 @@ export function registerCommands(
                 if (result.success) {
                     const existed = result.message.includes('Overwrote');
                     logger.info(`Agent file ${existed ? 'overwritten' : 'created'}: ${result.message}`);
+
+                    // Refresh Copilot to recognize the agent
+                    await refreshCopilotAgents();
+
                     vscode.window.showInformationMessage(
                         existed
                             ? '✅ Historepo Agent file has been restored!'

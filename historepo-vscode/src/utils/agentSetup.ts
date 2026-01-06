@@ -11,6 +11,54 @@ const AGENT_FILE_NAME = 'historepo-agent.md';
 const AGENTS_DIR = '.github/agents';
 
 /**
+ * Attempt to refresh GitHub Copilot so it recognizes new agent definitions.
+ * Tries multiple approaches since there's no official "refresh agents" API.
+ */
+export async function refreshCopilotAgents(): Promise<void> {
+    try {
+        // Method 1: Try to trigger Copilot's internal refresh via workspace file watcher
+        // Opening and focusing the chat panel often triggers a refresh
+        await vscode.commands.executeCommand('workbench.panel.chat.view.copilot.focus');
+
+        // Small delay to let Copilot process
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        // Method 2: Try known Copilot refresh commands (these may or may not exist)
+        const refreshCommands = [
+            'github.copilot.chat.agents.refresh',
+            'github.copilot.refreshAgents',
+            'github.copilot.chat.refresh',
+            'workbench.action.chat.refresh'
+        ];
+
+        for (const cmd of refreshCommands) {
+            try {
+                await vscode.commands.executeCommand(cmd);
+            } catch {
+                // Command doesn't exist, continue to next
+            }
+        }
+
+        // Method 3: Trigger a file system event that Copilot might be watching
+        // by touching the agents directory
+        const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+        if (workspaceRoot) {
+            const agentsDir = path.join(workspaceRoot, AGENTS_DIR);
+            if (fs.existsSync(agentsDir)) {
+                // Read and immediately re-write to trigger file watchers
+                const agentFile = path.join(agentsDir, AGENT_FILE_NAME);
+                if (fs.existsSync(agentFile)) {
+                    const content = fs.readFileSync(agentFile, 'utf8');
+                    fs.writeFileSync(agentFile, content, 'utf8');
+                }
+            }
+        }
+    } catch {
+        // Silently fail - refresh is best-effort
+    }
+}
+
+/**
  * The embedded agent definition template.
  * This is bundled with the extension to avoid external file dependencies.
  */
