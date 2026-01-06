@@ -18,10 +18,13 @@ export async function refreshCopilotAgents(): Promise<void> {
     try {
         // Method 1: Try to trigger Copilot's internal refresh via workspace file watcher
         // Opening and focusing the chat panel often triggers a refresh
-        await vscode.commands.executeCommand('workbench.panel.chat.view.copilot.focus');
-
-        // Small delay to let Copilot process
-        await new Promise(resolve => setTimeout(resolve, 500));
+        try {
+            await vscode.commands.executeCommand('workbench.panel.chat.view.copilot.focus');
+            // Small delay to let Copilot process
+            await new Promise(resolve => setTimeout(resolve, 500));
+        } catch {
+            // Command doesn't exist on this VS Code/Copilot version, continue to fallbacks
+        }
 
         // Method 2: Try known Copilot refresh commands (these may or may not exist)
         const refreshCommands = [
