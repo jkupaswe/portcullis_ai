@@ -291,6 +291,34 @@ class AgenticRouter:
                 if message:
                     self._jobs[job_id].message = message
     
+    def get_active_analysis_progress(self) -> Optional[Dict[str, Any]]:
+        """Get the progress of any active analysis job.
+
+        Returns the most recent running 'full_analysis' job's progress,
+        or None if no analysis is running.
+        """
+        with self._job_lock:
+            # Find any running full_analysis jobs
+            for job in self._jobs.values():
+                if job.state == JobState.RUNNING:
+                    return {
+                        "job_id": job.job_id,
+                        "progress": job.progress,
+                        "message": job.message
+                    }
+            # Check for recently completed jobs (within last 5 seconds)
+            from datetime import timedelta
+            now = datetime.now(timezone.utc)
+            for job in self._jobs.values():
+                if job.state == JobState.COMPLETED and job.completed_at:
+                    if (now - job.completed_at) < timedelta(seconds=5):
+                        return {
+                            "job_id": job.job_id,
+                            "progress": 1.0,
+                            "message": "Complete"
+                        }
+        return None
+
     def cleanup_old_jobs(self, max_age_seconds: int = 3600):
         """Remove completed/failed jobs older than max_age."""
         now = datetime.now(timezone.utc)
