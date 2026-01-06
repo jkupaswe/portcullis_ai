@@ -16,6 +16,85 @@ from mcp.types import Tool, TextContent
 from .agentic_router import get_agentic_router, JobState
 
 
+# =============================================================================
+# Git-Based Risk Verdict Helper (for graceful degradation during indexing)
+# =============================================================================
+
+async def _get_git_risk_verdict(file_path: str, git_service) -> Dict[str, Any]:
+    """
+    Returns a VERDICT with supporting evidence, not raw stats.
+    Used for graceful degradation when SCIP index isn't ready.
+
+    Returns:
+        {
+            "risk": "low" | "medium" | "high" | "critical",
+            "evidence": ["signal 1", "signal 2", ...],
+            "commit_count": int,
+            "author_count": int,
+            "revert_count": int
+        }
+    """
+    from datetime import datetime, timedelta, timezone
+    from collections import Counter
+
+    if not git_service:
+        return {"risk": "unknown", "evidence": ["Git service unavailable"], "commit_count": 0, "author_count": 0, "revert_count": 0}
+
+    try:
+        commits = git_service.get_file_commits(file_path, limit=50)
+    except Exception as e:
+        return {"risk": "unknown", "evidence": [f"Git error: {e}"], "commit_count": 0, "author_count": 0, "revert_count": 0}
+
+    if not commits:
+        return {"risk": "unknown", "evidence": ["No git history found"], "commit_count": 0, "author_count": 0, "revert_count": 0}
+
+    now = datetime.now(timezone.utc)
+    authors = Counter(c.author.name for c in commits)
+    recent = [c for c in commits if c.committed_datetime.replace(tzinfo=timezone.utc) > now - timedelta(days=30)]
+    reverts = [c for c in commits if 'revert' in c.message.lower()]
+    age_days = (now - commits[-1].committed_datetime.replace(tzinfo=timezone.utc)).days
+
+    # Compute verdict
+    evidence = []
+    risk_score = 0
+
+    if reverts:
+        risk_score += 3
+        for r in reverts[:2]:  # Only show top 2 reverts
+            msg = r.message.split('\n')[0][:50]
+            evidence.append(f"Revert `{r.hexsha[:7]}`: {msg}")
+
+    if len(recent) > 5:
+        risk_score += 2
+        evidence.append(f"Hotspot: {len(recent)} changes in 30 days")
+
+    if len(authors) == 1:
+        risk_score += 1
+        evidence.append(f"Single author: {list(authors.keys())[0]}")
+
+    if age_days > 730:
+        risk_score += 1
+        evidence.append(f"Legacy: {age_days // 365}+ years old")
+
+    # Map to verdict
+    if risk_score >= 4:
+        risk = "critical"
+    elif risk_score >= 3:
+        risk = "high"
+    elif risk_score >= 2:
+        risk = "medium"
+    else:
+        risk = "low"
+
+    return {
+        "risk": risk,
+        "evidence": evidence,
+        "commit_count": len(commits),
+        "author_count": len(authors),
+        "revert_count": len(reverts)
+    }
+
+
 def get_agentic_tools() -> List[Tool]:
     """Return list of high-level agentic MCP tools."""
     return [
@@ -390,121 +469,139 @@ async def handle_agentic_tool(
     elif name == "historepo_why_does_this_exist":
         file_path = arguments["file_path"]
         symbol_name = arguments.get("symbol_name")
-        
+
+        git_service = services.get("git")
         sentinel_service = services.get("sentinel")
         temporal_service = services.get("temporal")
         legend_service = services.get("legend")
-        
-        output = f"# 🔍 Chesterton's Fence Investigation\n\n"
-        output += f"**File:** `{file_path}`\n"
-        if symbol_name:
-            output += f"**Symbol:** `{symbol_name}`\n"
-        output += "\n"
-        
-        # Step 1: Get living legend (narrative history)
-        if legend_service:
-            try:
-                legend = await legend_service.get_or_create_legend(file_path)
-                output += f"## 📖 Living Legend\n\n{legend}\n\n"
-            except Exception as e:
-                error_msg = str(e)
-                if "GROQ_API_KEY" in error_msg or "api_key" in error_msg.lower():
-                    output += "## 📖 Living Legend\n\n"
-                    output += "⚠️ *LLM service not configured. Set `GROQ_API_KEY` environment variable for AI-powered narrative summaries.*\n\n"
-                    output += "*The analysis below uses rule-based detection which still provides valuable insights.*\n\n"
-                else:
-                    output += f"## 📖 Living Legend\n\n*Unable to generate: {e}*\n\n"
-        else:
-            output += "## 📖 Living Legend\n\n"
-            output += "⚠️ *Legend service not available. Set `GROQ_API_KEY` environment variable for AI-powered narrative summaries.*\n\n"
-        
-        # Step 2: Check for Chesterton's Fences
+
+        # Import indexing status
+        from services.indexing_status import get_indexing_status
+        status = get_indexing_status()
+
+        # ALWAYS get git-based verdict first (instant)
+        verdict = await _get_git_risk_verdict(file_path, git_service)
+        risk_emoji = {"low": "🟢", "medium": "🟡", "high": "🟠", "critical": "🔴"}.get(verdict["risk"], "⚪")
+
+        # ========== QUICK MODE (indexing not ready) ==========
+        if not status.is_ready:
+            output = f"# 🔍 `{file_path}` — Quick Analysis\n\n"
+            output += f"> ⏳ Semantic indexing {status.progress_percent:.0f}% complete\n\n"
+            output += f"## Risk: {risk_emoji} {verdict['risk'].upper()}\n\n"
+
+            if verdict["evidence"]:
+                # Lead with primary signal
+                output += f"**{verdict['evidence'][0]}**"
+                if len(verdict["evidence"]) > 1:
+                    output += f" + {len(verdict['evidence'])-1} more signal(s)"
+                output += "\n\n"
+
+                output += "### Evidence\n"
+                for e in verdict["evidence"]:
+                    output += f"- {e}\n"
+                output += "\n"
+            else:
+                output += f"*{verdict['commit_count']} commits, {verdict['author_count']} authors*\n\n"
+
+            output += "### Recommendation\n"
+            if verdict["risk"] in ("high", "critical"):
+                output += "Treat as Chesterton's Fence. Review revert history before any changes.\n"
+            elif verdict["risk"] == "medium":
+                output += "Proceed with caution. Add tests before modifying.\n"
+            else:
+                output += "Standard review process.\n"
+
+            output += "\n---\n*Full dependency analysis available after indexing.*"
+            return [TextContent(type="text", text=output)]
+
+        # ========== FULL MODE (indexing ready) ==========
+        output = f"# 🔍 `{file_path}` — Full Analysis\n\n"
+        output += f"## Risk: {risk_emoji} {verdict['risk'].upper()}\n\n"
+
+        # Collect additional signals from full analysis
+        additional_signals = []
+        fences = []
+
+        # Get Chesterton's Fences
         if sentinel_service:
             try:
                 fences = await sentinel_service.find_chestertons_fences(file_path)
                 if fences:
-                    output += "## 🚧 Chesterton's Fences Detected\n\n"
-                    for fence in fences:
-                        # Extract a short identifier from the code snippet
-                        code_snippet = fence.get('code', '')
-                        code_snippet_stripped = code_snippet.strip()
-                        code_preview = code_snippet_stripped[:50]
-                        if len(code_snippet_stripped) > 50:
-                            code_preview += '...'
-                        line_num = fence.get('line_number', '?')
+                    additional_signals.append(f"{len(fences)} Chesterton's Fence(s)")
+            except Exception:
+                pass
 
-                        output += f"### Line {line_num}: `{code_preview}`\n"
-                        output += f"- **Insight:** {fence.get('insight', fence.get('reason', 'No insight available'))}\n"
-                        output += f"- **Added in:** `{fence.get('added_in_commit', fence.get('commit', 'Unknown'))}`"
-                        output += f" by {fence.get('added_by', 'Unknown')} ({fence.get('added_date', 'Unknown')})\n"
-                        output += f"- **Risk Level:** {fence.get('risk_level', 'unknown')}\n"
-                        if fence.get('is_bug_fix'):
-                            output += f"- **Bug Fix:** Yes - `{fence.get('commit_message', '')[:60]}...`\n"
-                        if fence.get('related_reverts'):
-                            output += f"- **Related Reverts:** {', '.join(fence.get('related_reverts', []))}\n"
-                        if fence.get('recommendation'):
-                            output += f"- **Recommendation:** {fence.get('recommendation')}\n"
-                        output += "\n"
-                else:
-                    output += "## 🚧 Chesterton's Fences\n\n*No obvious fences detected.*\n\n"
-            except Exception as e:
-                output += f"## 🚧 Chesterton's Fences\n\n*Check failed: {e}*\n\n"
-        
-        # Step 3: Get symbol evolution if specific symbol provided
-        if symbol_name and temporal_service:
+        # Get dependent count if temporal service available
+        dependent_count = 0
+        if temporal_service and symbol_name:
             try:
-                evolution = await temporal_service.get_symbol_evolution(symbol_name)
-                if evolution:
-                    output += f"## 📈 Symbol Evolution: `{symbol_name}`\n\n"
-                    output += f"- **First seen:** `{evolution.get('first_seen', 'Unknown')[:8]}`\n"
-                    output += f"- **Last modified:** `{evolution.get('last_modified', 'Unknown')[:8]}`\n"
-                    output += f"- **Total modifications:** {evolution.get('total_modifications', 0)}\n"
-                    output += f"- **Stability score:** {evolution.get('stability_score', 'N/A')}\n\n"
-            except Exception as e:
-                output += f"## 📈 Symbol Evolution\n\n*Unable to retrieve: {e}*\n\n"
-        
-        # Step 4: Get risk profile
-        if symbol_name and sentinel_service:
+                graph = getattr(temporal_service, '_nx_dependency_graph', None)
+                if not graph and hasattr(temporal_service, '_load_analysis_state'):
+                    await temporal_service._load_analysis_state()
+                    graph = getattr(temporal_service, '_nx_dependency_graph', None)
+                if graph:
+                    # Try to find dependents
+                    for sym_id, _ in graph.iter_symbols():
+                        if symbol_name.lower() in sym_id.lower():
+                            deps = graph.get_dependents(sym_id)
+                            dependent_count = len(deps)
+                            break
+                    if dependent_count > 0:
+                        additional_signals.append(f"{dependent_count} dependents")
+            except Exception:
+                pass
+
+        # Lead with combined verdict
+        summary_parts = []
+        if verdict["revert_count"]:
+            summary_parts.append(f"{verdict['revert_count']} revert(s)")
+        summary_parts.extend(additional_signals)
+
+        if summary_parts:
+            output += f"**{' + '.join(summary_parts)}** — proceed with caution.\n\n"
+
+        # Evidence section (condensed)
+        if verdict["evidence"]:
+            output += "### Evidence\n"
+            for e in verdict["evidence"][:3]:
+                output += f"- {e}\n"
+            output += "\n"
+
+        # Chesterton's Fences (condensed - top 2 only)
+        if fences:
+            output += "### Chesterton's Fences\n"
+            for fence in fences[:2]:
+                line_num = fence.get('line_number', '?')
+                insight = fence.get('insight', fence.get('reason', 'Unknown'))[:80]
+                output += f"- Line {line_num}: {insight}\n"
+            if len(fences) > 2:
+                output += f"- ... and {len(fences) - 2} more\n"
+            output += "\n"
+
+        # Living legend (condensed - just the narrative if available)
+        if legend_service:
             try:
-                profile = await sentinel_service.get_symbol_risk_profile(
-                    symbol_name=symbol_name,
-                    file_path=file_path
-                )
-                if profile:
-                    risk_level = profile.get('risk_level', 'unknown').upper()
-                    risk_emoji = {
-                        'CRITICAL': '🔴',
-                        'HIGH': '🟠',
-                        'MEDIUM': '🟡',
-                        'LOW': '🟢'
-                    }.get(risk_level, '⚪')
-                    
-                    output += f"## ⚠️ Risk Assessment\n\n"
-                    output += f"**Risk Level:** {risk_emoji} {risk_level}\n\n"
-                    
-                    if profile.get('warnings'):
-                        output += "**Warnings:**\n"
-                        for warning in profile['warnings']:
-                            output += f"- {warning}\n"
-                        output += "\n"
-                    
-                    if profile.get('recommendations'):
-                        output += "**Recommendations:**\n"
-                        for rec in profile['recommendations']:
-                            output += f"- {rec}\n"
-            except Exception as e:
-                output += f"## ⚠️ Risk Assessment\n\n*Unable to assess: {e}*\n\n"
-        
-        # Final classification
-        output += "## 🏷️ Classification\n\n"
-        output += "Based on the analysis above, classify this code as:\n\n"
-        output += "| Level | Meaning | Action |\n"
-        output += "|-------|---------|--------|\n"
-        output += "| 🔴 Sacred Code | Added after critical incident | DO NOT TOUCH |\n"
-        output += "| 🟠 Load-Bearing Legacy | Old but stable | Change with extreme caution |\n"
-        output += "| 🟡 Defensive Code | Handles edge cases | Verify before removal |\n"
-        output += "| 🟢 Safely Removable | Low risk | Proceed with standard review |\n"
-        
+                legend = await legend_service.get_or_create_legend(file_path)
+                if legend and hasattr(legend, 'narrative') and legend.narrative:
+                    # Just first 200 chars
+                    narrative = legend.narrative[:200]
+                    if len(legend.narrative) > 200:
+                        narrative += "..."
+                    output += f"### Story\n{narrative}\n\n"
+            except Exception:
+                pass  # Skip silently in full mode
+
+        # Recommendation
+        output += "### Recommendation\n"
+        if verdict["risk"] in ("high", "critical"):
+            if verdict["revert_count"]:
+                output += "**DO NOT MODIFY** without reviewing revert commits. "
+            output += "This is load-bearing code.\n"
+        elif verdict["risk"] == "medium":
+            output += "Add tests before modifying. Check impact with `predict_change_impact`.\n"
+        else:
+            output += "Standard review process.\n"
+
         return [TextContent(type="text", text=output)]
 
     # ============== historepo_architecture_audit ==============
@@ -1316,64 +1413,79 @@ async def _handle_quick_safety_check(
     arguments: Dict[str, Any],
     services: Dict[str, Any]
 ) -> str:
-    """Handle the quick safety check tool."""
+    """
+    Handle the quick safety check tool with graceful degradation.
+
+    - If indexing not ready: return git-based quick analysis
+    - If ready: full sentinel analysis
+    """
+    from services.indexing_status import get_indexing_status
+
     file_path = arguments["file_path"]
     symbol_name = arguments.get("symbol_name")
     proposed_change = arguments.get("proposed_change", "")
-    
+
+    git_service = services.get("git")
     sentinel = services.get("sentinel")
-    if not sentinel:
-        return "⚠️ Sentinel service not available"
-    
-    output = f"# 🔍 Quick Safety Check: `{file_path}`\n\n"
-    if symbol_name:
-        output += f"**Symbol:** `{symbol_name}`\n\n"
-    
-    # Get symbol risk profile FIRST - this is the most important check
+    status = get_indexing_status()
+
+    # ALWAYS get git-based verdict first (instant)
+    verdict = await _get_git_risk_verdict(file_path, git_service)
+    risk_emoji = {"low": "🟢", "medium": "🟡", "high": "🟠", "critical": "🔴"}.get(verdict["risk"], "⚪")
+
+    # ========== QUICK MODE (indexing not ready OR no sentinel) ==========
+    if not status.is_ready or not sentinel:
+        output = f"# 🔍 Safety Check: `{file_path}`\n\n"
+        if not status.is_ready:
+            output += f"> ⏳ Quick mode (indexing {status.progress_percent:.0f}%)\n\n"
+        output += f"## Verdict: {risk_emoji} {verdict['risk'].upper()} RISK\n\n"
+
+        if verdict["evidence"]:
+            for e in verdict["evidence"]:
+                output += f"- {e}\n"
+            output += "\n"
+        else:
+            output += f"*{verdict['commit_count']} commits, {verdict['author_count']} authors*\n\n"
+
+        output += "### Action Required\n"
+        if verdict["risk"] in ("high", "critical"):
+            output += "Review revert history before proceeding.\n"
+        elif verdict["risk"] == "medium":
+            output += "Add tests before modifying.\n"
+        else:
+            output += "Standard review.\n"
+
+        output += "\n---\n*Full sentinel analysis available after indexing.*"
+        return output
+
+    # ========== FULL MODE (indexing ready + sentinel available) ==========
+    output = f"# 🔍 Safety Check: `{file_path}`\n\n"
+
+    # Collect all signals
+    warnings = list(verdict["evidence"])  # Start with git signals
+    fences = []
     profile = None
+
+    # Get symbol risk profile
     if symbol_name:
         try:
             profile = await sentinel.get_symbol_risk_profile(
                 symbol_name=symbol_name,
                 file_path=file_path
             )
-        except Exception as e:
-            output += f"⚠️ Profile error: {e}\n"
-    
+            if profile and profile.get('revert_count', 0) > 0:
+                warnings.insert(0, f"🔴 Reverted {profile.get('revert_count')} time(s)")
+        except Exception:
+            pass
+
     # Get Chesterton's fences
-    fences = []
     try:
         fences = await sentinel.find_chestertons_fences(file_path)
         if fences:
-            output += f"🚧 **Chesterton's Fences Found:** {len(fences)}\n\n"
-            # Show top fences with rich information
-            for fence in fences[:5]:
-                line = fence.get('line_number', '?')
-                full_code_snippet = fence.get('code', '').strip()
-                code_snippet = full_code_snippet[:40]
-                ellipsis = "..." if len(full_code_snippet) > 40 else ""
-                insight = fence.get('insight', '')
-                risk = fence.get('risk_level', 'unknown')
-                recommendation = fence.get('recommendation', '')
+            warnings.append(f"🚧 {len(fences)} Chesterton's Fence(s)")
+    except Exception:
+        pass
 
-                output += f"**Line {line}:** `{code_snippet}{ellipsis}`\n"
-                if insight:
-                    output += f"  - *{insight}*\n"
-                output += f"  - Risk: {risk}"
-                if fence.get('is_bug_fix'):
-                    output += " | Bug fix"
-                if fence.get('related_reverts'):
-                    output += f" | {len(fence.get('related_reverts', []))} revert(s)"
-                output += "\n"
-                if recommendation:
-                    output += f"  - 💡 {recommendation}\n"
-                output += "\n"
-
-            if len(fences) > 5:
-                output += f"*...and {len(fences) - 5} more fences detected*\n\n"
-    except Exception as e:
-        output += f"⚠️ Fence check error: {e}\n"
-    
     # Validate refactor safety
     validation = None
     try:
@@ -1383,96 +1495,58 @@ async def _handle_quick_safety_check(
             affected_symbols=[symbol_name] if symbol_name else [],
             diff_content=proposed_change
         )
-    except Exception as e:
-        output += f"⚠️ Validation error: {e}\n"
-    
-    # Determine final risk level - PROFILE IS PRIMARY SOURCE
-    # If profile says critical/high, that overrides validation
-    final_risk_level = "none"
-    is_safe = True
-    warnings = []
-    recommendations = []
-    
+    except Exception:
+        pass
+
+    # Determine final risk level
+    final_risk = verdict["risk"]
+    risk_order = {'unknown': 0, 'low': 1, 'medium': 2, 'high': 3, 'critical': 4}
+
     if profile:
-        profile_risk = profile.get('risk_level', 'none')
-        final_risk_level = profile_risk
-        
-        # Profile risk of critical or high = NOT SAFE
-        if profile_risk in ('critical', 'high'):
-            is_safe = False
-        
-        # Add warnings from profile
-        if profile.get('revert_count', 0) > 0:
-            warnings.append(f"🔴 This code has been reverted {profile.get('revert_count')} time(s)!")
-            for r in profile.get('reverts', [])[:3]:
-                warnings.append(f"   - `{r.get('revert_commit', '?')}`: {r.get('reason', 'Unknown')[:80]}")
-        
-        if profile.get('is_flapping'):
-            warnings.append(f"⚠️ Code is flapping (oscillation index: {profile.get('oscillation_index', 0):.2f})")
-    
-    # Merge with validation results if available
+        profile_risk = profile.get('risk_level', 'low')
+        if risk_order.get(profile_risk, 0) > risk_order.get(final_risk, 0):
+            final_risk = profile_risk
+
     if validation:
-        val_risk = validation.get('risk_level', 'none')
-        risk_order = {'none': 0, 'low': 1, 'medium': 2, 'high': 3, 'critical': 4}
-        
-        # Use higher of the two risks
-        if risk_order.get(val_risk, 0) > risk_order.get(final_risk_level, 0):
-            final_risk_level = val_risk
-        
-        if not validation.get('is_safe', True):
-            is_safe = False
-        
-        # Add validation warnings and recommendations
+        val_risk = validation.get('risk_level', 'low')
+        if risk_order.get(val_risk, 0) > risk_order.get(final_risk, 0):
+            final_risk = val_risk
         warnings.extend(validation.get('warnings', []))
-        recommendations.extend(validation.get('recommendations', []))
-    
-    # Format output based on ACTUAL safety
-    if final_risk_level == 'critical':
-        output += "🔴 **CRITICAL RISK - DO NOT PROCEED**\n\n"
-        is_safe = False
-    elif final_risk_level == 'high':
-        output += "🟠 **HIGH RISK - Proceed with extreme caution**\n\n"
-        is_safe = False
-    elif final_risk_level == 'medium':
-        output += "🟡 **MEDIUM RISK - Review before proceeding**\n\n"
-    elif is_safe and final_risk_level in ('none', 'low'):
-        output += "✅ **Refactor appears safe**\n\n"
-    else:
-        output += "🟢 **LOW RISK - Standard review recommended**\n\n"
-    
-    # Show warnings
+
+    risk_emoji = {"low": "🟢", "medium": "🟡", "high": "🟠", "critical": "🔴"}.get(final_risk, "⚪")
+
+    # Lead with verdict
+    output += f"## Verdict: {risk_emoji} {final_risk.upper()} RISK\n\n"
+
+    # Condensed signals
     if warnings:
-        output += "## ⚠️ Warnings\n\n"
-        seen = set()
-        for warning in warnings:
-            if warning not in seen:
-                output += f"- {warning}\n"
-                seen.add(warning)
+        unique_warnings = list(dict.fromkeys(warnings))[:5]  # Dedupe, limit to 5
+        for w in unique_warnings:
+            output += f"- {w}\n"
         output += "\n"
-    
-    # Show recommendations
-    if recommendations:
-        output += "## 📋 Recommendations\n\n"
-        seen = set()
-        for rec in recommendations:
-            if rec not in seen:
-                output += f"- {rec}\n"
-                seen.add(rec)
+
+    # Fences (condensed)
+    if fences:
+        output += "### Chesterton's Fences\n"
+        for fence in fences[:2]:
+            line = fence.get('line_number', '?')
+            insight = fence.get('insight', fence.get('reason', 'Unknown'))[:60]
+            output += f"- Line {line}: {insight}\n"
+        if len(fences) > 2:
+            output += f"- ... and {len(fences) - 2} more\n"
         output += "\n"
-    
-    # Add symbol profile summary
-    if profile:
-        output += f"## 📊 Symbol Risk Profile: `{symbol_name}`\n\n"
-        output += f"- **Risk Level:** {profile.get('risk_level', 'unknown').upper()}\n"
-        output += f"- **Oscillation Index:** {profile.get('oscillation_index', 0):.2f}\n"
-        output += f"- **Is Flapping:** {profile.get('is_flapping', False)}\n"
-        output += f"- **Revert Count:** {profile.get('revert_count', 0)}\n"
-        if profile.get('revert_count', 0) > 0:
-            output += "\n### Related Reverts\n\n"
-            for r in profile.get('reverts', [])[:3]:
-                output += f"- `{r.get('revert_commit', '?')}` ({r.get('timestamp', 'unknown')[:10] if r.get('timestamp') else 'unknown'})\n"
-                output += f"  {r.get('reason', 'Unknown reason')[:100]}\n"
-    
+
+    # Recommendation
+    output += "### Recommendation\n"
+    if final_risk == "critical":
+        output += "**DO NOT PROCEED.** This code has been reverted multiple times.\n"
+    elif final_risk == "high":
+        output += "Review all reverts and fences before making changes.\n"
+    elif final_risk == "medium":
+        output += "Add tests before modifying. Run `historepo_why_does_this_exist` for context.\n"
+    else:
+        output += "Standard review process.\n"
+
     return output
 
 

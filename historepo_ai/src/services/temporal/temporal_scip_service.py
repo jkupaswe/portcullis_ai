@@ -452,20 +452,25 @@ class TemporalSCIPService:
         """
         if max_commits is None:
             max_commits = self.MAX_COMMITS_DEFAULT
-            
+
         start_time = time.time()
         errors = []
-        
+
+        # Import indexing status for graceful degradation support
+        from services.indexing_status import mark_indexing, mark_ready, IndexingPhase
+
         # Helper function to report progress
         def report_progress(progress: float, message: str):
-            """Report progress to callback and stderr."""
+            """Report progress to callback, stderr, AND global indexing status."""
             print(f"[TemporalSCIP] {message}", file=sys.stderr)
+            # Update global indexing status for graceful degradation
+            mark_indexing(progress * 100, message)
             if progress_callback:
                 try:
                     progress_callback(progress, message)
                 except Exception as e:
                     print(f"[TemporalSCIP] Progress callback error: {e}", file=sys.stderr)
-        
+
         report_progress(0.0, f"Starting FULL PARALLEL analysis (max_commits={max_commits}, workers={self.MAX_PARALLEL_INDEXERS})")
         
         try:
@@ -633,7 +638,10 @@ class TemporalSCIPService:
             
             total_time = time.time() - start_time
             report_progress(1.0, f"Analysis complete in {total_time:.1f}s")
-            
+
+            # Mark indexing as complete for graceful degradation
+            mark_ready()
+
             return TemporalAnalysisResult(
                 success=True,
                 commits_analyzed=len(commits),
@@ -4429,7 +4437,12 @@ class TemporalSCIPService:
             
             self._symbol_timelines = timelines
             print(f"[TemporalSCIP] Loaded analysis state for {repo_id}", file=sys.stderr)
-                  
+
+            # Mark indexing as complete since we successfully loaded cached state
+            from services.indexing_status import mark_ready
+            mark_ready()
+            print(f"[TemporalSCIP] Marked indexing status as READY (from cache)", file=sys.stderr)
+
         except Exception as e:
             print(f"[TemporalSCIP] Failed to load analysis state: {e}", file=sys.stderr)
             import traceback
