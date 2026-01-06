@@ -6,6 +6,7 @@ import { Logger } from '../utils/logger';
 import { ContextManager } from '../utils/context';
 import { getConfig } from '../utils/config';
 import { getMCPServerConfig } from '../mcp/serverProvider';
+import { setupAgentFile, agentFileExists } from '../utils/agentSetup';
 
 interface CommandServices {
     mcpClient: PortcullisMCPClient;
@@ -462,6 +463,62 @@ export function registerCommands(
                 logger.error('Failed to enable MCP tools', error);
                 vscode.window.showErrorMessage(
                     `Failed to enable MCP tools: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
+
+    // Setup Repository command - creates the agent file for GitHub Copilot
+    context.subscriptions.push(
+        vscode.commands.registerCommand('portcullis.setupRepository', async () => {
+            const workspaceRoot = getWorkspaceRoot();
+            if (!workspaceRoot) {
+                vscode.window.showErrorMessage(
+                    'Portcullis requires an open workspace to setup.'
+                );
+                return;
+            }
+
+            // Check if already set up
+            if (agentFileExists(workspaceRoot)) {
+                const choice = await vscode.window.showInformationMessage(
+                    'Historepo Agent is already configured for this repository.',
+                    'Reinstall',
+                    'Cancel'
+                );
+                if (choice !== 'Reinstall') {
+                    return;
+                }
+            }
+
+            try {
+                const result = await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: 'Setting up Portcullis for this repository...',
+                        cancellable: false
+                    },
+                    async () => {
+                        return await setupAgentFile(workspaceRoot);
+                    }
+                );
+
+                if (result.success) {
+                    logger.info(`Agent file created: ${result.message}`);
+                    const action = await vscode.window.showInformationMessage(
+                        '✅ Historepo Agent enabled! You can now use @historepo-agent in GitHub Copilot.',
+                        'Open Copilot Chat'
+                    );
+                    if (action === 'Open Copilot Chat') {
+                        vscode.commands.executeCommand('workbench.action.chat.open');
+                    }
+                } else {
+                    throw new Error(result.message);
+                }
+            } catch (error) {
+                logger.error('Failed to setup repository', error);
+                vscode.window.showErrorMessage(
+                    `Failed to setup repository: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })

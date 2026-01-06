@@ -157,6 +157,12 @@
         "title": "Cancel This Job",
         "category": "Portcullis",
         "icon": "$(close)"
+      },
+      {
+        "command": "portcullis.setupRepository",
+        "title": "Setup Repository for Copilot Agent",
+        "category": "Portcullis",
+        "icon": "$(robot)"
       }
     ],
     "viewsContainers": {
@@ -195,7 +201,7 @@
     "viewsWelcome": [
       {
         "view": "portcullis.welcome",
-        "contents": "Welcome to Portcullis!\n\nAnalyze your repository's code history to make safer changes.\n\n[Initialize Portcullis](command:portcullis.initialize)\n\n[Enable MCP Tools for Copilot](command:portcullis.enableMCPTools)\n\nUse `@portcullis` in Copilot Chat for temporal code intelligence.\n\nLearn more about [Portcullis](https://github.com/jkupaswe/portcullis_ai)."
+        "contents": "Welcome to Portcullis!\n\nAnalyze your repository's code history to make safer changes.\n\n[Initialize Portcullis](command:portcullis.initialize)\n\n[Setup Historepo Agent for Copilot](command:portcullis.setupRepository)\n\n[Enable MCP Tools for Copilot](command:portcullis.enableMCPTools)\n\nUse `@historepo-agent` in Copilot Chat for temporal code intelligence.\n\nLearn more about [Portcullis](https://github.com/jkupaswe/portcullis_ai)."
       },
       {
         "view": "portcullis.jobs",
