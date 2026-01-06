@@ -508,6 +508,8 @@ async def handle_agentic_tool(
                 output += "Treat as Chesterton's Fence. Review revert history before any changes.\n"
             elif verdict["risk"] == "medium":
                 output += "Proceed with caution. Add tests before modifying.\n"
+            elif verdict["risk"] == "unknown":
+                output += "Unable to assess risk — manual review required.\n"
             else:
                 output += "Standard review process.\n"
 
@@ -529,7 +531,7 @@ async def handle_agentic_tool(
                 if fences:
                     additional_signals.append(f"{len(fences)} Chesterton's Fence(s)")
             except Exception:
-                pass
+                pass  # Sentinel failures are non-fatal; continue with available signals
 
         # Get dependent count if temporal service available
         dependent_count = 0
@@ -549,7 +551,7 @@ async def handle_agentic_tool(
                     if dependent_count > 0:
                         additional_signals.append(f"{dependent_count} dependents")
             except Exception:
-                pass
+                pass  # Graph query failures are non-fatal; continue with available signals
 
         # Lead with combined verdict
         summary_parts = []
@@ -589,7 +591,7 @@ async def handle_agentic_tool(
                         narrative += "..."
                     output += f"### Story\n{narrative}\n\n"
             except Exception:
-                pass  # Skip silently in full mode
+                pass  # Legend service failures are non-fatal; continue without narrative
 
         # Recommendation
         output += "### Recommendation\n"
@@ -1197,7 +1199,7 @@ async def _handle_search_then_impact(
                             if trans_only:
                                 output += f"\n**Transitive Dependents (depth 3):** {len(trans_only)}\n"
                         except Exception:
-                            pass
+                            pass  # Transitive query can fail on large graphs; direct deps suffice
                     
                     output += "\n"
                 else:
@@ -1452,6 +1454,8 @@ async def _handle_quick_safety_check(
             output += "Review revert history before proceeding.\n"
         elif verdict["risk"] == "medium":
             output += "Add tests before modifying.\n"
+        elif verdict["risk"] == "unknown":
+            output += "Unable to assess risk — manual review required.\n"
         else:
             output += "Standard review.\n"
 
@@ -1476,7 +1480,7 @@ async def _handle_quick_safety_check(
             if profile and profile.get('revert_count', 0) > 0:
                 warnings.insert(0, f"🔴 Reverted {profile.get('revert_count')} time(s)")
         except Exception:
-            pass
+            pass  # Risk profile query failures are non-fatal; continue with git signals
 
     # Get Chesterton's fences
     try:
@@ -1484,7 +1488,7 @@ async def _handle_quick_safety_check(
         if fences:
             warnings.append(f"🚧 {len(fences)} Chesterton's Fence(s)")
     except Exception:
-        pass
+        pass  # Fence query failures are non-fatal; continue with available warnings
 
     # Validate refactor safety
     validation = None
@@ -1496,7 +1500,7 @@ async def _handle_quick_safety_check(
             diff_content=proposed_change
         )
     except Exception:
-        pass
+        pass  # Validation failures are non-fatal; proceed with git-based verdict
 
     # Determine final risk level
     final_risk = verdict["risk"]
