@@ -178,8 +178,45 @@ export async function markAsPrompted(
 }
 
 /**
+ * The gitignore entry for the agent file
+ */
+const GITIGNORE_ENTRY = `
+# Portcullis AI agent definition (auto-managed)
+${AGENTS_DIR}/${AGENT_FILE_NAME}
+`;
+
+/**
+ * Add the agent file to .gitignore if not already present.
+ * Returns true if .gitignore was modified, false otherwise.
+ */
+function addToGitignore(workspaceRoot: string): boolean {
+    const gitignorePath = path.join(workspaceRoot, '.gitignore');
+    const agentPattern = `${AGENTS_DIR}/${AGENT_FILE_NAME}`;
+
+    try {
+        let gitignoreContent = '';
+        if (fs.existsSync(gitignorePath)) {
+            gitignoreContent = fs.readFileSync(gitignorePath, 'utf8');
+        }
+
+        // Check if the agent file is already in .gitignore
+        if (gitignoreContent.includes(agentPattern)) {
+            return false; // Already present
+        }
+
+        // Append to .gitignore
+        fs.appendFileSync(gitignorePath, GITIGNORE_ENTRY);
+        return true;
+    } catch {
+        // Silently fail - gitignore update is optional
+        return false;
+    }
+}
+
+/**
  * Setup the agent file in the workspace.
  * Creates or overwrites .github/agents/historepo-agent.md
+ * Also adds the file to .gitignore so it stays local to the workspace.
  */
 export async function setupAgentFile(workspaceRoot: string): Promise<{ success: boolean; message: string }> {
     try {
@@ -197,11 +234,21 @@ export async function setupAgentFile(workspaceRoot: string): Promise<{ success: 
         // Write the agent file (creates or overwrites)
         fs.writeFileSync(agentFilePath, HISTOREPO_AGENT_TEMPLATE, 'utf8');
 
+        // Add to .gitignore so it doesn't get tracked
+        const addedToGitignore = addToGitignore(workspaceRoot);
+
+        // Build result message
+        let message = existed
+            ? `Overwrote ${AGENTS_DIR}/${AGENT_FILE_NAME}`
+            : `Created ${AGENTS_DIR}/${AGENT_FILE_NAME}`;
+
+        if (addedToGitignore) {
+            message += ' (added to .gitignore)';
+        }
+
         return {
             success: true,
-            message: existed
-                ? `Overwrote ${AGENTS_DIR}/${AGENT_FILE_NAME}`
-                : `Created ${AGENTS_DIR}/${AGENT_FILE_NAME}`
+            message
         };
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error';
