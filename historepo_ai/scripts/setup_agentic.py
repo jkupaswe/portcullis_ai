@@ -36,7 +36,7 @@ def setup_agentic_integration(repo_path: str = "."):
     
     # Files to copy
     files_to_copy = [
-        ("historepo-architect.agent.md", agents_dir / "historepo-architect.agent.md"),
+        ("historepo-agent.md", agents_dir / "historepo-agent.md"),
         ("copilot-instructions.md", github_dir / "copilot-instructions.md"),
         ("analyze-cycles.prompt.md", prompts_dir / "analyze-cycles.prompt.md"),
         ("chestertons-fence.prompt.md", prompts_dir / "chestertons-fence.prompt.md"),
@@ -64,7 +64,7 @@ def setup_agentic_integration(repo_path: str = "."):
     print("\n✅ Agentic integration setup complete!")
     print("\nNext steps:")
     print("  1. Restart VS Code to load the new agent")
-    print("  2. Open Copilot Chat and type @historepo-architect")
+    print("  2. Open Copilot Chat and select 'Historepo Agent' from agents")
     print("  3. Try: 'What is the risk of modifying [symbol]?'")
 
 
@@ -72,18 +72,21 @@ def _generate_template(name: str, dest_path: Path):
     """Generate template content if file not found."""
     # Embedded minimal templates
     templates = {
-        "historepo-architect.agent.md": """---
-name: historepo-architect
-description: Expert in legacy code safety and temporal code intelligence
+        "historepo-agent.md": """---
+name: Historepo Agent
+description: Agent with deep codebase insight for safe and consistent changes
 tools:
   - historepo_quick_safety_check
   - historepo_why_does_this_exist
   - historepo_architecture_audit
+  - predict_change_impact
+  - get_temporal_context
 ---
 
-# Historepo Architect
+# Historepo Agent
 
 You are an expert in legacy code safety. Always check historical context before suggesting changes.
+Use historepo_why_does_this_exist before any code modification to understand original intent.
 """,
         "copilot-instructions.md": """# Historepo Safety Instructions
 
@@ -93,7 +96,7 @@ Before removing or modifying any code:
 3. Assess the blast radius with historepo_predict_change_impact
 """,
     }
-    
+
     content = templates.get(name, f"# {name}\n\nTemplate content goes here.")
     dest_path.write_text(content)
 

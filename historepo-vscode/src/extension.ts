@@ -11,6 +11,7 @@ import { getConfig } from "./utils/config";
 import { JobStatusTreeProvider } from "./views/jobStatusProvider";
 import { registerChatParticipant } from "./chat/participant";
 import { registerMCPServerProvider } from "./mcp/serverProvider";
+import { shouldPromptForSetup, promptAndSetup } from "./utils/agentSetup";
 
 let mcpClient: PortcullisMCPClient | undefined;
 let lifecycleManager: MCPLifecycleManager | undefined;
@@ -126,6 +127,18 @@ export async function activate(
       try {
         logger.info(`Connecting to MCP server for workspace: ${workspaceRoot}`);
         await lifecycleManager.start(workspaceRoot);
+
+        // Prompt user to enable Historepo Agent for this repository (one-click setup)
+        if (shouldPromptForSetup(context, workspaceRoot)) {
+          // Use setImmediate to not block extension activation
+          setImmediate(async () => {
+            try {
+              await promptAndSetup(context, workspaceRoot);
+            } catch (err) {
+              logger?.warn("Failed to prompt for agent setup", err);
+            }
+          });
+        }
 
         if (config.autoStartAnalysis && mcpClient.isConnected()) {
           logger.info("Auto-starting analysis...");
