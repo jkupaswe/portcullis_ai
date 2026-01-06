@@ -645,7 +645,12 @@ def _format_chestertons_fences(fences: List[Dict[str, Any]], file_path: str) -> 
     for fence in fences:
         # Get code snippet - service returns 'code' key
         code = fence.get('code', '')
-        code_preview = code[:50] + "..." if len(code) > 50 else code
+        if not code:
+            code_preview = "(no code available)"
+        elif not code.strip():
+            code_preview = "(whitespace only)"
+        else:
+            code_preview = code[:50] + "..." if len(code) > 50 else code
         output += f"## Line {fence['line_number']}: `{code_preview}`\n\n"
 
         # Risk level
@@ -656,7 +661,7 @@ def _format_chestertons_fences(fences: List[Dict[str, Any]], file_path: str) -> 
         # Detection reasons
         reasons = fence.get('detection_reasons', [])
         if reasons:
-            output += f"**Why flagged:** {', '.join(reasons)}\n\n"
+            output += f"**Why flagged:** {', '.join(str(r) for r in reasons)}\n\n"
 
         # Commit context
         if fence.get('added_in_commit'):
@@ -675,7 +680,7 @@ def _format_chestertons_fences(fences: List[Dict[str, Any]], file_path: str) -> 
         if fence.get('is_post_revert_fix'):
             output += f"- ⚠️ **Added after a revert**\n"
         if fence.get('related_reverts'):
-            output += f"- **Related reverts:** {', '.join(fence['related_reverts'])}\n"
+            output += f"- **Related reverts:** {', '.join(str(r) for r in fence['related_reverts'])}\n"
 
         # Insight and recommendation
         if fence.get('insight'):
