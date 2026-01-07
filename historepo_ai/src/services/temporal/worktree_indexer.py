@@ -257,6 +257,7 @@ class WorktreeIndexer:
                 return result
         
         # Launch ALL tasks concurrently - semaphore limits actual parallelism
+        print(f"[WorktreeIndexer] *** FRESH START: completed_count=0, total_tasks={len(tasks)} ***", file=sys.stderr)
         report_progress(0.0, f"Indexing: 0/{len(tasks)} (starting from position 0)")
         
         async_tasks = [

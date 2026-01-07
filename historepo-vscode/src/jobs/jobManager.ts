@@ -32,7 +32,9 @@ export class JobManager implements vscode.Disposable {
             throw new Error('MCP server not connected. Please initialize Portcullis first.');
         }
 
+        // Log current state before starting
         this.logger.info(`Starting full analysis with max_commits=${maxCommits}, force_full=${forceFull}`);
+        this.logger.info(`Current jobs before start: ${this.jobs.size}, active polls: ${this.pollingIntervals.size}`);
 
         const jobId = await this.client.startFullAnalysis(maxCommits, forceFull);
 
@@ -210,15 +212,19 @@ export class JobManager implements vscode.Disposable {
      * the UI starts fresh with no stale progress counters.
      */
     clearAllJobs(): void {
-        this.logger.info('Clearing all job history');
+        const jobCount = this.jobs.size;
+        const pollingCount = this.pollingIntervals.size;
+        this.logger.info(`Clearing all job history: ${jobCount} jobs, ${pollingCount} active polls`);
 
         // Stop all active polling
         for (const [jobId] of this.pollingIntervals) {
+            this.logger.info(`Stopping poll for job: ${jobId}`);
             this.stopPolling(jobId);
         }
 
         // Clear all jobs
         this.jobs.clear();
+        this.logger.info('All jobs cleared, UI should now show empty state');
 
         // Fire update to refresh UI
         this._onJobUpdate.fire({
