@@ -7,10 +7,11 @@
 
 // PostHog project key - safe to embed (write-only token)
 // Development and production use the same key for now
-export const POSTHOG_API_KEY = 'phc_zcEhIZZrPwB4THRLrPSaL0bB6Vv8l3lFcmvVuv4YUj3';
+// Using explicit string type to allow runtime placeholder checks
+export const POSTHOG_API_KEY: string = 'phc_zcEhIZZrPwB4THRLrPSaL0bB6Vv8l3lFcmvVuv4YUj3';
 
 // PostHog host - use cloud by default
-export const POSTHOG_HOST = 'https://us.i.posthog.com';
+export const POSTHOG_HOST: string = 'https://us.i.posthog.com';
 
 // Check if we're in development mode
 export const IS_DEVELOPMENT = process.env.NODE_ENV === 'development';
