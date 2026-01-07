@@ -880,15 +880,17 @@ class TemporalSCIPService:
             # Report cache checking progress (0-10% of indexing phase)
             cache_progress = ((i + 1) / total_commits) * 0.10
             if (i + 1) % 10 == 0 or i == total_commits - 1:
-                report_progress(cache_progress, f"Checking cache: {i + 1}/{total_commits} commits")
-        
-        report_progress(0.10, f"Cached: {len(cached)}, To index: {len(uncached)}")
+                report_progress(cache_progress, f"Checking cache: {i + 1}/{total_commits}")
 
-        # Clear log message about what will happen
+        # Clear transition message showing what will happen next
         if len(cached) == 0 and len(uncached) == total_commits:
+            report_progress(0.10, f"No cache found. Indexing all {total_commits} commits from position 0...")
             print(f"[TemporalSCIP] ℹ️ Fresh analysis: No cached indices found. Indexing all {total_commits} commits from position 0.", file=sys.stderr)
         elif len(uncached) > 0:
+            report_progress(0.10, f"Found {len(cached)} cached. Indexing {len(uncached)} remaining...")
             print(f"[TemporalSCIP] ℹ️ Resuming: Found {len(cached)} cached commits. Indexing {len(uncached)} remaining commits.", file=sys.stderr)
+        else:
+            report_progress(0.10, f"All {len(cached)} commits cached")
 
         # Check for cancellation after cache check
         check_cancelled()

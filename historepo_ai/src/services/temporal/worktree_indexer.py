@@ -251,13 +251,13 @@ class WorktreeIndexer:
                     status = "✓" if result.success else "✗"
                     report_progress(
                         progress,
-                        f"[{completed_count}/{total_tasks}] {status} {task.commit_hash[:8]}"
+                        f"Indexing: {completed_count}/{total_tasks} {status} {task.commit_hash[:8]}"
                     )
 
                 return result
         
         # Launch ALL tasks concurrently - semaphore limits actual parallelism
-        report_progress(0.0, f"Launching {len(tasks)} tasks (max {self.max_workers} concurrent)")
+        report_progress(0.0, f"Indexing: 0/{len(tasks)} (starting from position 0)")
         
         async_tasks = [
             asyncio.wait_for(
