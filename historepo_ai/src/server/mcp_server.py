@@ -676,65 +676,89 @@ async def call_tool(name: str, arguments: dict):
         from services.indexing_status import mark_not_started
 
         cleared = []
+        not_found = []
         errors = []
 
         # Get repo_id (hash of repo path)
         repo_path_str = str(services['repo_path'])
         repo_id = hashlib.sha256(repo_path_str.encode()).hexdigest()[:16]
+        legend_hash = hashlib.sha256(repo_path_str.encode()).hexdigest()[:12]
 
-        # Clear SCIP store cache
+        # Define all possible cache locations
+        home = Path.home()
+        cache_locations = [
+            # SCIP indices
+            (home / ".historepo" / "scip_indices" / repo_id, "SCIP indices"),
+            # Sentinel data
+            (home / ".historepo" / "sentinel" / repo_id, "Sentinel data"),
+            # Legend cache (uses 12-char hash)
+            (home / ".historepo" / legend_hash, "Legend cache"),
+            # Alternative: check if store has different base_path
+        ]
+
+        # Add store-specific paths if they differ from defaults
         scip_store = services.get('store')
         if scip_store and hasattr(scip_store, 'base_path'):
-            scip_repo_path = Path(scip_store.base_path) / repo_id
-            if scip_repo_path.exists():
+            store_path = Path(scip_store.base_path) / repo_id
+            if store_path not in [loc[0] for loc in cache_locations]:
+                cache_locations.append((store_path, "SCIP store (custom)"))
+
+        # Try to clear each location
+        for cache_path, cache_name in cache_locations:
+            if cache_path.exists():
                 try:
-                    shutil.rmtree(scip_repo_path)
-                    cleared.append(f"SCIP indices: {scip_repo_path}")
+                    shutil.rmtree(cache_path)
+                    cleared.append(f"{cache_name}: `{cache_path}`")
                 except Exception as e:
-                    errors.append(f"SCIP indices: {e}")
+                    errors.append(f"{cache_name}: {e}")
+            else:
+                not_found.append(f"{cache_name}: `{cache_path}`")
 
-        # Clear sentinel store cache
-        sentinel_base = Path.home() / ".historepo" / "sentinel" / repo_id
-        if sentinel_base.exists():
-            try:
-                shutil.rmtree(sentinel_base)
-                cleared.append(f"Sentinel data: {sentinel_base}")
-            except Exception as e:
-                errors.append(f"Sentinel data: {e}")
+        # Reset in-memory state of temporal service
+        temporal_service = services.get('temporal')
+        if temporal_service:
+            # Clear in-memory caches
+            if hasattr(temporal_service, '_symbol_timelines'):
+                temporal_service._symbol_timelines = {}
+            if hasattr(temporal_service, '_dependency_evolution'):
+                temporal_service._dependency_evolution = []
+            if hasattr(temporal_service, '_nx_dependency_graph'):
+                temporal_service._nx_dependency_graph = None
+            cleared.append("In-memory temporal cache")
 
-        # Clear legend store cache (uses hashed path)
-        legend_store = services.get('legend_store')
-        if legend_store and hasattr(legend_store, 'base_path'):
-            # Legend store uses a different hash
-            legend_hash = hashlib.sha256(repo_path_str.encode()).hexdigest()[:12]
-            legend_repo_path = Path(legend_store.base_path) / legend_hash
-            if legend_repo_path.exists():
-                try:
-                    shutil.rmtree(legend_repo_path)
-                    cleared.append(f"Legend cache: {legend_repo_path}")
-                except Exception as e:
-                    errors.append(f"Legend cache: {e}")
-
-        # Reset indexing status
+        # Reset global indexing status
         mark_not_started()
+        cleared.append("Indexing status reset")
 
         # Build response
         output = "# 🧹 Cache Cleared\n\n"
+        output += f"**Repository:** `{repo_path_str}`\n"
+        output += f"**Repo ID:** `{repo_id}`\n\n"
 
         if cleared:
-            output += "## Removed\n"
+            output += "## ✅ Cleared\n"
             for item in cleared:
-                output += f"- ✅ {item}\n"
+                output += f"- {item}\n"
+            output += "\n"
+
+        if not_found:
+            output += "## ℹ️ Not Found (already clean)\n"
+            for item in not_found:
+                output += f"- {item}\n"
             output += "\n"
 
         if errors:
-            output += "## Errors\n"
+            output += "## ❌ Errors\n"
             for item in errors:
-                output += f"- ❌ {item}\n"
+                output += f"- {item}\n"
             output += "\n"
 
-        if not cleared and not errors:
-            output += "No cached data found for this repository.\n\n"
+        # Summary
+        disk_cleared = len([c for c in cleared if "In-memory" not in c and "status" not in c])
+        if disk_cleared > 0:
+            output += f"**Summary:** Cleared {disk_cleared} cache location(s) from disk.\n\n"
+        elif not errors:
+            output += "**Summary:** No disk cache found. Repository is already clean.\n\n"
 
         output += "Run **Start Analysis** to perform a fresh analysis.\n"
 
