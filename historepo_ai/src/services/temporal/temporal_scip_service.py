@@ -524,7 +524,8 @@ class TemporalSCIPService:
             
             indexed_commits = await self._index_all_commits_parallel(
                 commits, languages, errors,
-                progress_callback=index_progress_callback  # Pass sub-progress callback
+                progress_callback=index_progress_callback,
+                cancellation_check=cancellation_check  # Pass cancellation checker
             )
             index_duration = time.time() - index_start
             report_progress(0.50, f"Indexed {len(indexed_commits)} commits in {index_duration:.1f}s")
@@ -826,16 +827,18 @@ class TemporalSCIPService:
         commits: List[str],
         languages: Optional[List[str]],
         errors: List[str],
-        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
+        progress_callback: Optional[Callable[[float, str], None]] = None,
+        cancellation_check: Optional[Callable[[], bool]] = None
     ) -> Dict[str, IndexedCommit]:
         """
         Index all commits in parallel using git worktrees.
-        
+
         Args:
             commits: List of commit hashes to index
             languages: Languages to index
             errors: List to append errors to
             progress_callback: Optional callback for progress updates
+            cancellation_check: Optional callback to check if cancelled
         """
         import sys
         
@@ -847,7 +850,13 @@ class TemporalSCIPService:
                     progress_callback(progress, message)
                 except Exception as e:
                     print(f"[TemporalSCIP] Progress callback error: {e}", file=sys.stderr)
-        
+
+        def check_cancelled():
+            """Check for cancellation and raise if cancelled."""
+            if cancellation_check and cancellation_check():
+                print("[TemporalSCIP] Indexing cancelled by user", file=sys.stderr)
+                raise AnalysisCancelledException("Analysis cancelled by user")
+
         report_progress(0.0, f"Starting parallel indexing of {len(commits)} commits")
         print(f"[TemporalSCIP] Using worktrees: {self._use_worktrees}", file=sys.stderr)
         
@@ -872,27 +881,32 @@ class TemporalSCIPService:
                 report_progress(cache_progress, f"Checking cache: {i + 1}/{total_commits} commits")
         
         report_progress(0.10, f"Cached: {len(cached)}, To index: {len(uncached)}")
-        
+
+        # Check for cancellation after cache check
+        check_cancelled()
+
         if not uncached:
             report_progress(1.0, f"All {len(cached)} commits found in cache")
             return cached
-        
+
         # Create a progress callback for the actual indexing (10-100% of indexing phase)
         def indexing_progress_callback(sub_progress: float, sub_message: str):
             # Map sub_progress (0-1) to indexing phase progress (0.10-1.0)
             overall_progress = 0.10 + (sub_progress * 0.90)
             report_progress(overall_progress, sub_message)
-        
+
         # Index uncached commits using worktrees
         if self._use_worktrees:
             indexed_data, index_errors = await self._index_with_worktrees(
-                uncached, languages, 
-                progress_callback=indexing_progress_callback  # Pass progress callback
+                uncached, languages,
+                progress_callback=indexing_progress_callback,
+                cancellation_check=cancellation_check  # Pass cancellation checker
             )
         else:
             indexed_data, index_errors = await self._index_sequential_fallback(
                 uncached, languages,
-                progress_callback=indexing_progress_callback  # Pass progress callback
+                progress_callback=indexing_progress_callback,
+                cancellation_check=cancellation_check  # Pass cancellation checker
             )
         
         errors.extend(index_errors)
@@ -921,58 +935,66 @@ class TemporalSCIPService:
         self,
         commits: List[str],
         languages: Optional[List[str]],
-        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
+        progress_callback: Optional[Callable[[float, str], None]] = None,
+        cancellation_check: Optional[Callable[[], bool]] = None
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
         Index commits using parallel worktrees.
-        
+
         Args:
             commits: List of commit hashes to index
             languages: Languages to index
             progress_callback: Optional callback for progress updates
-            
+            cancellation_check: Optional callback to check if cancelled
+
         Returns:
             Tuple of (indexed_data, errors)
         """
         print(f"[TemporalSCIP] Using worktree-based parallel indexing", file=sys.stderr)
-        
+
         try:
             indexer = self._get_worktree_indexer()
-            
+
             # Create extractor factory
             extractor_factory = self._create_extractor_factory()
-            
-            # Run parallel indexing with progress callback
+
+            # Run parallel indexing with progress callback and cancellation check
             indexed_data, errors = await indexer.index_commits_parallel(
                 commits=commits,
                 languages=languages,
                 extractor_factory=extractor_factory,
-                progress_callback=progress_callback  # Pass through to indexer
+                progress_callback=progress_callback,
+                cancellation_check=cancellation_check  # Pass through to indexer
             )
-            
+
             return indexed_data, errors
-            
+
+        except AnalysisCancelledException:
+            # Re-raise cancellation
+            raise
+
         except Exception as e:
             print(f"[TemporalSCIP] Worktree indexing failed: {e}", file=sys.stderr)
             print(f"[TemporalSCIP] Falling back to sequential indexing", file=sys.stderr)
-            
+
             # Fallback to sequential
-            return await self._index_sequential_fallback(commits, languages, progress_callback)
+            return await self._index_sequential_fallback(commits, languages, progress_callback, cancellation_check)
         
     async def _index_sequential_fallback(
         self,
         commits: List[str],
         languages: Optional[List[str]],
-        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
+        progress_callback: Optional[Callable[[float, str], None]] = None,
+        cancellation_check: Optional[Callable[[], bool]] = None
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
         Sequential fallback when worktree indexing is disabled or fails.
-        
+
         This uses git stash/checkout which modifies the working directory
         and cannot run in parallel.
         """
         print(f"[TemporalSCIP] Using sequential indexing (fallback)", file=sys.stderr)
-        
+
         def report_progress(progress: float, message: str):
             """Report indexing progress."""
             if progress_callback:
@@ -980,33 +1002,42 @@ class TemporalSCIPService:
                     progress_callback(progress, message)
                 except Exception as e:
                     print(f"[TemporalSCIP] Progress callback error: {e}", file=sys.stderr)
-        
+
+        def check_cancelled():
+            """Check for cancellation and raise if cancelled."""
+            if cancellation_check and cancellation_check():
+                print("[TemporalSCIP] Sequential indexing cancelled by user", file=sys.stderr)
+                raise AnalysisCancelledException("Analysis cancelled by user")
+
         indexed_data: Dict[str, Dict[str, Any]] = {}
         errors: List[str] = []
-        
+
         # Save current state
         original_branch = None
         stashed = False
         total_commits = len(commits)
-        
+
         try:
             repo = self.git_service.repo
-            
+
             # Get current state
             try:
                 original_branch = repo.active_branch.name
             except TypeError:
                 # Detached HEAD
                 original_branch = repo.head.commit.hexsha
-            
+
             # Stash any changes
             if repo.is_dirty():
                 print(f"[TemporalSCIP] Stashing uncommitted changes", file=sys.stderr)
                 repo.git.stash('push', '-m', 'historepo-temporal-analysis')
                 stashed = True
-            
+
             # Index each commit sequentially
             for i, commit_hash in enumerate(commits):
+                # Check for cancellation before each commit
+                check_cancelled()
+
                 try:
                     # Report progress
                     progress = i / total_commits
