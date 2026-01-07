@@ -145,30 +145,25 @@ class WorktreeIndexer:
         languages: Optional[List[str]] = None,
         extractor_factory: Optional[callable] = None,
         existing_indices: Optional[Dict[str, Dict[str, Any]]] = None,
-        progress_callback: Optional[Callable[[float, str], None]] = None,
-        cancellation_check: Optional[Callable[[], bool]] = None
+        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
         Index multiple commits in parallel using worktrees.
-
+        
         UPDATED: No longer serializes based on commit dependencies.
         Each indexer finds its own parent from the persistent store (looks back 10 commits).
         With N workers, worst case is finding parent at position N-1, well within the window.
-
+        
         Args:
             commits: List of commit hashes to index (oldest first)
             languages: Languages to index (None = auto-detect)
             extractor_factory: Factory function to create extractors
             existing_indices: Pre-loaded indices for commits (for incremental base)
             progress_callback: Optional callback for progress updates (progress: 0.0-1.0, message: str)
-            cancellation_check: Optional callback to check if analysis is cancelled
-
+        
         Returns:
             Tuple of (indexed_data, errors)
         """
-        # Import here to avoid circular imports
-        from services.temporal.temporal_scip_service import AnalysisCancelledException
-
         def report_progress(progress: float, message: str):
             """Report indexing progress."""
             print(f"[WorktreeIndexer] {message}", file=sys.stderr)
@@ -177,10 +172,6 @@ class WorktreeIndexer:
                     progress_callback(progress, message)
                 except Exception as e:
                     print(f"[WorktreeIndexer] Progress callback error: {e}", file=sys.stderr)
-
-        def is_cancelled() -> bool:
-            """Check if analysis has been cancelled."""
-            return cancellation_check() if cancellation_check else False
         
         report_progress(0.0, f"Starting PARALLEL indexing of {len(commits)} commits")
         print(f"[WorktreeIndexer] Max workers: {self.max_workers}", file=sys.stderr)
@@ -214,51 +205,31 @@ class WorktreeIndexer:
         
         # Process ALL tasks in parallel with semaphore for resource control
         semaphore = asyncio.Semaphore(self.max_workers)
-        cancelled_flag = False  # Shared flag for early termination
-
+        
         async def index_with_semaphore(task: WorktreeIndexTask) -> WorktreeIndexResult:
-            nonlocal completed_count, cancelled_flag
-
-            # Check for cancellation before acquiring semaphore
-            if is_cancelled() or cancelled_flag:
-                cancelled_flag = True
-                return WorktreeIndexResult(
-                    commit_hash=task.commit_hash,
-                    success=False,
-                    error="Cancelled by user"
-                )
-
+            nonlocal completed_count
+            
             async with semaphore:
-                # Check again after acquiring semaphore (in case cancelled while waiting)
-                if is_cancelled() or cancelled_flag:
-                    cancelled_flag = True
-                    return WorktreeIndexResult(
-                        commit_hash=task.commit_hash,
-                        success=False,
-                        error="Cancelled by user"
-                    )
-
                 result = await self._index_single_commit(task, extractor_factory)
-
+                
                 # Cache successful results (for future runs, not for other tasks in this batch)
                 if result.success and result.index:
                     self._index_cache[task.commit_hash] = result.index
-
+                
                 # Update progress
                 async with completed_lock:
                     completed_count += 1
                     progress = completed_count / total_tasks
                     status = "✓" if result.success else "✗"
                     report_progress(
-                        progress,
-                        f"Indexing: {completed_count}/{total_tasks} {status} {task.commit_hash[:8]}"
+                        progress, 
+                        f"[{completed_count}/{total_tasks}] {status} {task.commit_hash[:8]}"
                     )
-
+                
                 return result
         
         # Launch ALL tasks concurrently - semaphore limits actual parallelism
-        print(f"[WorktreeIndexer] *** FRESH START: completed_count=0, total_tasks={len(tasks)} ***", file=sys.stderr)
-        report_progress(0.0, f"Indexing: 0/{len(tasks)} (starting from position 0)")
+        report_progress(0.0, f"Launching {len(tasks)} tasks (max {self.max_workers} concurrent)")
         
         async_tasks = [
             asyncio.wait_for(
@@ -269,16 +240,11 @@ class WorktreeIndexer:
         ]
         
         results = await asyncio.gather(*async_tasks, return_exceptions=True)
-
-        # Check if cancelled and raise exception
-        if cancelled_flag or is_cancelled():
-            print("[WorktreeIndexer] Indexing was cancelled by user", file=sys.stderr)
-            raise AnalysisCancelledException("Analysis cancelled by user")
-
+        
         # Process all results
         for task, result in zip(tasks, results):
             self._process_result(task, result, indexed_data, errors)
-
+        
         # Stats
         report_progress(1.0, f"Parallel indexing complete: {len(indexed_data)}/{len(tasks)} successful")
         print(f"[WorktreeIndexer]   - Errors: {len(errors)}", file=sys.stderr)
