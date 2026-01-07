@@ -364,15 +364,6 @@ class SCIPSymbol:
     
     @staticmethod
     def get_display_name(symbol: str) -> str:
-        """Extract a human-readable name from a symbol."""
-        # Find the last descriptor
-        parts = symbol.split(" ")
-        if not parts:
-            return ""
-        
-        last = parts[-1]
-        # Remove descriptor suffixes
-        for suffix in ["#", ".", "/", "(", ")"]:
-            last = last.replace(suffix, "")
-        # Remove backticks
-        return last.strip("`")
+        """Extract a human-readable name from a SCIP symbol using type-first parsing."""
+        from services.scip.scip_symbol_parser import extract_display_name
+        return extract_display_name(symbol)

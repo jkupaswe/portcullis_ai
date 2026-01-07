@@ -475,41 +475,9 @@ class DependencyTracker:
         return "reference"
     
     def _extract_display_name(self, symbol_id: str) -> str:
-        """Extract human-friendly display name from SCIP symbol ID."""
-        import re
-        
-        # Parameter: ends with ().(name)
-        param_match = re.search(r'\.\(([^)]+)\)$', symbol_id)
-        if param_match:
-            return param_match.group(1)
-        
-        # Method: has # followed by name()
-        method_match = re.search(r'#([^#(]+)\(\)', symbol_id)
-        if method_match:
-            return method_match.group(1)
-        
-        # Class: after / and before #
-        class_match = re.search(r'/`?([^`#/]+)`?#', symbol_id)
-        if class_match:
-            return class_match.group(1)
-        
-        # Function: ends with name().
-        func_match = re.search(r'/`?([^`#/]+)`?\(\)\.?$', symbol_id)
-        if func_match:
-            return func_match.group(1)
-        
-        # Module: in backticks followed by /
-        module_match = re.search(r'`([^`]+)`/', symbol_id)
-        if module_match:
-            parts = module_match.group(1).split('.')
-            return parts[-1] if parts else module_match.group(1)
-        
-        # Fallback: last segment
-        parts = symbol_id.rstrip('().#/').split('/')
-        if parts:
-            return parts[-1].strip('`').split('.')[-1]
-        
-        return symbol_id
+        """Extract human-friendly display name from SCIP symbol ID using type-first parsing."""
+        from services.scip.scip_symbol_parser import extract_display_name
+        return extract_display_name(symbol_id)
     
     def _find_enclosing_source_symbol(
         self,

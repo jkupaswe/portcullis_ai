@@ -8,6 +8,19 @@ from .scip_factory import (
     get_available_scip_languages
 )
 
+# Type-first SCIP symbol parser (canonical implementation)
+from .scip_symbol_parser import (
+    SymbolType,
+    ARCHITECTURAL_TYPES,
+    determine_symbol_type,
+    extract_descriptor,
+    extract_name_by_type,
+    parse_scip_symbol,
+    extract_display_name,
+    is_architectural_symbol,
+    get_symbol_type_value,
+)
+
 # Symbol resolver (Semantic Translation Layer)
 try:
     from .symbol_resolver import SymbolResolver, SymbolMatch
@@ -40,7 +53,18 @@ __all__ = [
     "get_scip_extractor_for_file",
     "get_available_scip_languages",
     
-    # Symbol Resolution (NEW)
+    # Type-First Symbol Parser (canonical implementation)
+    "SymbolType",
+    "ARCHITECTURAL_TYPES",
+    "determine_symbol_type",
+    "extract_descriptor",
+    "extract_name_by_type",
+    "parse_scip_symbol",
+    "extract_display_name",
+    "is_architectural_symbol",
+    "get_symbol_type_value",
+    
+    # Symbol Resolution
     "SymbolResolver",
     "SymbolMatch",
     "HAS_SYMBOL_RESOLVER",

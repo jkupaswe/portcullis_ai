@@ -4563,23 +4563,17 @@ class TemporalSCIPService:
         return 'public'
     
     def _extract_display_name(self, symbol_id: str) -> str:
-        """Extract display name from symbol ID."""
+        """Extract display name from symbol ID using type-first parsing."""
+        from services.scip.scip_symbol_parser import extract_display_name
+        
         # Ensure symbol_id is a string
         if not isinstance(symbol_id, str):
             symbol_id = str(symbol_id) if symbol_id else ''
         
-        try:
-            parts = symbol_id.split('/')
-            if parts:
-                name = parts[-1].strip('`').rstrip('().')
-                # Handle method notation
-                if '#' in name:
-                    name = name.split('#')[-1].strip('`').rstrip('().')
-                return name
-        except AttributeError:
-            pass
+        if not symbol_id:
+            return ''
         
-        return str(symbol_id) if symbol_id else ''
+        return extract_display_name(symbol_id)
     
     def _compute_signature_diff(self, old_sig: str, new_sig: str) -> str:
         """Compute a readable diff between signatures."""
