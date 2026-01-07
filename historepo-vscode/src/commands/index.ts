@@ -159,6 +159,44 @@ export function registerCommands(
         })
     );
 
+    // Clear cache command
+    context.subscriptions.push(
+        vscode.commands.registerCommand('portcullis.clearCache', async () => {
+            if (!mcpClient.isConnected()) {
+                vscode.window.showWarningMessage('Portcullis is not connected. Please initialize first.');
+                return;
+            }
+
+            const confirm = await vscode.window.showWarningMessage(
+                'This will delete all cached analysis data for this repository. You will need to run a fresh analysis afterward.',
+                'Clear Cache',
+                'Cancel'
+            );
+
+            if (confirm !== 'Clear Cache') {
+                return;
+            }
+
+            try {
+                await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: 'Clearing cached analysis...',
+                        cancellable: false
+                    },
+                    async () => {
+                        const result = await mcpClient.clearCache();
+                        logger.info('Cache cleared', result);
+                    }
+                );
+                vscode.window.showInformationMessage('Cached analysis cleared. Run Start Analysis for a fresh analysis.');
+            } catch (error) {
+                logger.error('Failed to clear cache', error);
+                vscode.window.showErrorMessage(`Failed to clear cache: ${error instanceof Error ? error.message : 'Unknown error'}`);
+            }
+        })
+    );
+
     // Restart server command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.restartServer', async () => {

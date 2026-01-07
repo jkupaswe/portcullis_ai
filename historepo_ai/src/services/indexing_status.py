@@ -161,3 +161,8 @@ def mark_ready() -> None:
 def mark_indexing(progress: float, message: str = "") -> None:
     """Update progress during indexing."""
     update_indexing_status(IndexingPhase.INDEXING, progress, message)
+
+
+def mark_not_started() -> None:
+    """Reset indexing status to NOT_STARTED (e.g., after clearing cache)."""
+    update_indexing_status(IndexingPhase.NOT_STARTED, 0.0, "")

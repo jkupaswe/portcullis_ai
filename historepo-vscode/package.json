@@ -153,6 +153,12 @@
         "icon": "$(debug-stop)"
       },
       {
+        "command": "portcullis.clearCache",
+        "title": "Clear Cached Analysis",
+        "category": "Portcullis",
+        "icon": "$(trash)"
+      },
+      {
         "command": "portcullis.setupRepository",
         "title": "Setup Repository for Copilot Agent",
         "category": "Portcullis",
@@ -260,6 +266,10 @@
         {
           "command": "portcullis.showSymbolHistory",
           "when": "portcullis:hasAnalysis"
+        },
+        {
+          "command": "portcullis.clearCache",
+          "when": "portcullis:initialized"
         }
       ]
     },

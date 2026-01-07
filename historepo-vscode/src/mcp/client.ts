@@ -582,4 +582,10 @@ export class PortcullisMCPClient extends EventEmitter {
     const text = (result.content ?? []).map((c) => c.text).join("\n");
     return text;
   }
+
+  async clearCache(): Promise<string> {
+    const result = await this.callTool("historepo_clear_cache", {}, 30000);
+    const text = (result.content ?? []).map((c) => c.text).join("\n");
+    return text;
+  }
 }

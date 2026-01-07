@@ -367,6 +367,16 @@ async def list_tools():
             }
         ),
         Tool(
+            name="historepo_clear_cache",
+            description="Clear all cached analysis data for this repository. Use this to force a fresh analysis.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "repo_path": {"type": "string", "default": "."}
+                }
+            }
+        ),
+        Tool(
             name="search_commits_by_author",
             description="Search for commits by a specific author name.",
             inputSchema={
@@ -647,7 +657,78 @@ async def call_tool(name: str, arguments: dict):
             status += f"- Temporal Index Service: ❌ Not available\n"
 
         return [TextContent(type="text", text=status)]
-    
+
+    # === historepo_clear_cache ===
+    if name == "historepo_clear_cache":
+        import shutil
+        from pathlib import Path
+        from services.indexing_status import mark_not_started
+
+        cleared = []
+        errors = []
+
+        # Get repo_id (hash of repo path)
+        repo_path_str = str(services['repo_path'])
+        repo_id = hashlib.sha256(repo_path_str.encode()).hexdigest()[:16]
+
+        # Clear SCIP store cache
+        scip_store = services.get('store')
+        if scip_store and hasattr(scip_store, 'base_path'):
+            scip_repo_path = Path(scip_store.base_path) / repo_id
+            if scip_repo_path.exists():
+                try:
+                    shutil.rmtree(scip_repo_path)
+                    cleared.append(f"SCIP indices: {scip_repo_path}")
+                except Exception as e:
+                    errors.append(f"SCIP indices: {e}")
+
+        # Clear sentinel store cache
+        sentinel_base = Path.home() / ".historepo" / "sentinel" / repo_id
+        if sentinel_base.exists():
+            try:
+                shutil.rmtree(sentinel_base)
+                cleared.append(f"Sentinel data: {sentinel_base}")
+            except Exception as e:
+                errors.append(f"Sentinel data: {e}")
+
+        # Clear legend store cache (uses hashed path)
+        legend_store = services.get('legend_store')
+        if legend_store and hasattr(legend_store, 'base_path'):
+            # Legend store uses a different hash
+            legend_hash = hashlib.sha256(repo_path_str.encode()).hexdigest()[:12]
+            legend_repo_path = Path(legend_store.base_path) / legend_hash
+            if legend_repo_path.exists():
+                try:
+                    shutil.rmtree(legend_repo_path)
+                    cleared.append(f"Legend cache: {legend_repo_path}")
+                except Exception as e:
+                    errors.append(f"Legend cache: {e}")
+
+        # Reset indexing status
+        mark_not_started()
+
+        # Build response
+        output = "# 🧹 Cache Cleared\n\n"
+
+        if cleared:
+            output += "## Removed\n"
+            for item in cleared:
+                output += f"- ✅ {item}\n"
+            output += "\n"
+
+        if errors:
+            output += "## Errors\n"
+            for item in errors:
+                output += f"- ❌ {item}\n"
+            output += "\n"
+
+        if not cleared and not errors:
+            output += "No cached data found for this repository.\n\n"
+
+        output += "Run **Start Analysis** to perform a fresh analysis.\n"
+
+        return [TextContent(type="text", text=output)]
+
     # === Original Tools ===
     if name == "get_file_history":
         file_path = arguments["file_path"]
