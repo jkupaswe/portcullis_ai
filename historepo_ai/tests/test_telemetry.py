@@ -421,6 +421,100 @@ class TestTelemetryConvenienceMethods:
         assert props["files_indexed"] == 150
         assert props["symbols_indexed"] == 2500
 
+    def test_commit_cache_checked_hit(self, collector_with_mock):
+        """commit_cache_checked() should capture cache hit."""
+        collector_with_mock.commit_cache_checked(
+            cache_hit=True,
+            duration_ms=15.5,
+            commit_hash_prefix="abc12345"
+        )
+
+        collector_with_mock.capture.assert_called_once()
+        call_args = collector_with_mock.capture.call_args[0]
+        assert call_args[0] == "commit_cache_checked"
+        props = call_args[1]
+        assert props["cache_hit"] is True
+        assert props["duration_ms"] == 15.5
+        assert props["commit_hash_prefix"] == "abc12345"
+
+    def test_commit_cache_checked_miss(self, collector_with_mock):
+        """commit_cache_checked() should capture cache miss."""
+        collector_with_mock.commit_cache_checked(
+            cache_hit=False,
+            duration_ms=5.2,
+            commit_hash_prefix="def67890"
+        )
+
+        props = collector_with_mock.capture.call_args[0][1]
+        assert props["cache_hit"] is False
+        assert props["duration_ms"] == 5.2
+
+    def test_commit_indexed_full(self, collector_with_mock):
+        """commit_indexed() should capture full indexing."""
+        collector_with_mock.commit_indexed(
+            indexing_type="full",
+            duration_ms=12500.0,
+            files_indexed=45,
+            success=True,
+            commit_hash_prefix="abc12345"
+        )
+
+        collector_with_mock.capture.assert_called_once()
+        call_args = collector_with_mock.capture.call_args[0]
+        assert call_args[0] == "commit_indexed"
+        props = call_args[1]
+        assert props["indexing_type"] == "full"
+        assert props["duration_ms"] == 12500.0
+        assert props["files_indexed"] == 45
+        assert props["success"] is True
+        assert props["is_incremental"] is False
+
+    def test_commit_indexed_incremental(self, collector_with_mock):
+        """commit_indexed() should capture incremental indexing."""
+        collector_with_mock.commit_indexed(
+            indexing_type="incremental",
+            duration_ms=850.0,
+            files_indexed=5,
+            files_reused=40,
+            success=True,
+            commit_hash_prefix="xyz99999"
+        )
+
+        props = collector_with_mock.capture.call_args[0][1]
+        assert props["indexing_type"] == "incremental"
+        assert props["files_indexed"] == 5
+        assert props["files_reused"] == 40
+        assert props["is_incremental"] is True
+
+    def test_commit_indexed_cached(self, collector_with_mock):
+        """commit_indexed() should capture cached (from cache) indexing."""
+        collector_with_mock.commit_indexed(
+            indexing_type="cached",
+            duration_ms=12.0,
+            files_indexed=50,
+            success=True,
+            commit_hash_prefix="cch11111"
+        )
+
+        props = collector_with_mock.capture.call_args[0][1]
+        assert props["indexing_type"] == "cached"
+        assert props["duration_ms"] == 12.0
+        assert props["is_incremental"] is False
+
+    def test_commit_indexed_failure(self, collector_with_mock):
+        """commit_indexed() should capture indexing failure."""
+        collector_with_mock.commit_indexed(
+            indexing_type="full",
+            duration_ms=30000.0,
+            success=False,
+            commit_hash_prefix="err00000",
+            error_type="timeout"
+        )
+
+        props = collector_with_mock.capture.call_args[0][1]
+        assert props["success"] is False
+        assert props["error_type"] == "timeout"
+
     def test_safety_check_completed_blocked(self, collector_with_mock):
         """safety_check_completed() should capture blocked recommendation."""
         collector_with_mock.safety_check_completed(
@@ -720,6 +814,8 @@ class TestTelemetryNoBreakingChanges:
             'llm_called',
             'temporal_analysis_completed',
             'indexing_completed',
+            'commit_cache_checked',
+            'commit_indexed',
             'safety_check_completed',
             'error'
         ]

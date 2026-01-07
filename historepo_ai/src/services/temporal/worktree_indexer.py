@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .worktree_manager import WorktreeManager, WorktreeError
 from .incremental_indexer import IncrementalIndexer, IncrementalIndexPlan, build_scip_files_args
+from telemetry import telemetry
 
 # Import source resolver for name resolution
 try:
@@ -402,11 +403,25 @@ class WorktreeIndexer:
                 )
                 
                 duration = time.time() - start_time
-                
+                duration_ms = duration * 1000
+
                 if index_data and index_data.get('documents'):
                     doc_count = len(index_data.get('documents', []))
+                    is_incremental = index_data.get('metadata', {}).get('incremental', False)
+                    indexing_type = "incremental" if is_incremental else "full"
+
                     print(f"[WorktreeIndexer] ✓ Indexed {commit_hash[:8]} "
                           f"({doc_count} docs) in {duration:.1f}s", file=sys.stderr)
+
+                    # Track successful indexing telemetry
+                    telemetry.commit_indexed(
+                        indexing_type=indexing_type,
+                        duration_ms=duration_ms,
+                        files_indexed=doc_count,
+                        success=True,
+                        commit_hash_prefix=commit_hash[:8]
+                    )
+
                     return WorktreeIndexResult(
                         commit_hash=commit_hash,
                         order=task.order,
@@ -416,6 +431,15 @@ class WorktreeIndexer:
                         worktree_path=wt_path
                     )
                 else:
+                    # Track failed indexing (empty result)
+                    telemetry.commit_indexed(
+                        indexing_type="full",
+                        duration_ms=duration_ms,
+                        success=False,
+                        commit_hash_prefix=commit_hash[:8],
+                        error_type="empty_index"
+                    )
+
                     return WorktreeIndexResult(
                         commit_hash=commit_hash,
                         order=task.order,
@@ -427,6 +451,13 @@ class WorktreeIndexer:
                     
         except asyncio.TimeoutError:
             duration = time.time() - start_time
+            telemetry.commit_indexed(
+                indexing_type="full",
+                duration_ms=duration * 1000,
+                success=False,
+                commit_hash_prefix=commit_hash[:8],
+                error_type="timeout"
+            )
             return WorktreeIndexResult(
                 commit_hash=commit_hash,
                 order=task.order,
@@ -435,9 +466,16 @@ class WorktreeIndexer:
                 duration_seconds=duration,
                 worktree_path=worktree_path
             )
-            
+
         except WorktreeError as e:
             duration = time.time() - start_time
+            telemetry.commit_indexed(
+                indexing_type="full",
+                duration_ms=duration * 1000,
+                success=False,
+                commit_hash_prefix=commit_hash[:8],
+                error_type="worktree_error"
+            )
             return WorktreeIndexResult(
                 commit_hash=commit_hash,
                 order=task.order,
@@ -446,11 +484,18 @@ class WorktreeIndexer:
                 duration_seconds=duration,
                 worktree_path=worktree_path
             )
-            
+
         except Exception as e:
             duration = time.time() - start_time
             import traceback
             traceback.print_exc()
+            telemetry.commit_indexed(
+                indexing_type="full",
+                duration_ms=duration * 1000,
+                success=False,
+                commit_hash_prefix=commit_hash[:8],
+                error_type=type(e).__name__
+            )
             return WorktreeIndexResult(
                 commit_hash=commit_hash,
                 order=task.order,

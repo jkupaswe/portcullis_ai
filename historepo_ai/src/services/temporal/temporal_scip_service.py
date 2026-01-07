@@ -49,6 +49,7 @@ from .worktree_manager import WorktreeManager, WorktreeError
 from .worktree_indexer import WorktreeIndexer, WorktreeIndexTask, WorktreeIndexResult
 from .git_diff_utils import GitDiffUtils, FileDiffInfo
 from services.graph.commit_graph_manager import CommitGraphManager
+from telemetry import telemetry
 
 try:
     from .symbol_name_resolver import SymbolNameResolver, ResolvedSymbolInfo, SymbolCategory
@@ -805,15 +806,40 @@ class TemporalSCIPService:
         
         total_commits = len(commits)
         for i, commit_hash in enumerate(commits):
+            cache_check_start = time.time()
             cached_index = await self.store.get_index(self.repo_id, commit_hash)
+            cache_check_duration_ms = (time.time() - cache_check_start) * 1000
+
             if cached_index:
                 print(f"[TemporalSCIP] ✓ Cache hit: {commit_hash[:8]}", file=sys.stderr)
                 indexed = self._create_indexed_commit_from_cache(commit_hash, cached_index)
                 cached[commit_hash] = indexed
+
+                # Track cache hit telemetry
+                telemetry.commit_cache_checked(
+                    cache_hit=True,
+                    duration_ms=cache_check_duration_ms,
+                    commit_hash_prefix=commit_hash[:8]
+                )
+                # Track as "cached" indexing type
+                telemetry.commit_indexed(
+                    indexing_type="cached",
+                    duration_ms=cache_check_duration_ms,
+                    files_indexed=len(cached_index.get("documents", [])),
+                    success=True,
+                    commit_hash_prefix=commit_hash[:8]
+                )
             else:
                 print(f"[TemporalSCIP] ✗ Cache miss: {commit_hash[:8]}", file=sys.stderr)
                 uncached.append(commit_hash)
-            
+
+                # Track cache miss telemetry
+                telemetry.commit_cache_checked(
+                    cache_hit=False,
+                    duration_ms=cache_check_duration_ms,
+                    commit_hash_prefix=commit_hash[:8]
+                )
+
             # Report cache checking progress (0-10% of indexing phase)
             cache_progress = ((i + 1) / total_commits) * 0.10
             if (i + 1) % 10 == 0 or i == total_commits - 1:

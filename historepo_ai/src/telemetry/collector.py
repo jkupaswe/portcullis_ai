@@ -299,6 +299,59 @@ class TelemetryCollector:
             "error_type": error_type
         })
 
+    def commit_cache_checked(
+        self,
+        cache_hit: bool,
+        duration_ms: float,
+        commit_hash_prefix: Optional[str] = None
+    ) -> None:
+        """
+        Track commit cache check (hit vs miss).
+
+        Args:
+            cache_hit: Whether the commit was found in cache
+            duration_ms: Time to check cache in milliseconds
+            commit_hash_prefix: First 8 chars of commit hash (for debugging)
+        """
+        self.capture("commit_cache_checked", {
+            "cache_hit": cache_hit,
+            "duration_ms": round(duration_ms, 2),
+            "commit_hash_prefix": commit_hash_prefix
+        })
+
+    def commit_indexed(
+        self,
+        indexing_type: str,
+        duration_ms: float,
+        files_indexed: int = 0,
+        files_reused: int = 0,
+        success: bool = True,
+        commit_hash_prefix: Optional[str] = None,
+        error_type: Optional[str] = None
+    ) -> None:
+        """
+        Track individual commit indexing completion.
+
+        Args:
+            indexing_type: Type of indexing ("full", "incremental", "cached")
+            duration_ms: Time to index commit in milliseconds
+            files_indexed: Number of files that were indexed
+            files_reused: Number of files reused from parent (incremental only)
+            success: Whether indexing succeeded
+            commit_hash_prefix: First 8 chars of commit hash (for debugging)
+            error_type: Type of error if failed
+        """
+        self.capture("commit_indexed", {
+            "indexing_type": indexing_type,
+            "duration_ms": round(duration_ms, 2),
+            "files_indexed": files_indexed,
+            "files_reused": files_reused,
+            "success": success,
+            "commit_hash_prefix": commit_hash_prefix,
+            "error_type": error_type,
+            "is_incremental": indexing_type == "incremental"
+        })
+
     def safety_check_completed(
         self,
         tool_name: str,
