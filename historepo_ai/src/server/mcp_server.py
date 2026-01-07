@@ -718,6 +718,15 @@ async def call_tool(name: str, arguments: dict):
         # Reset in-memory state of temporal service
         temporal_service = services.get('temporal')
         if temporal_service:
+            # Clear analysis progress state (critical for resetting to position 0)
+            if hasattr(temporal_service, '_last_analysis_commit'):
+                temporal_service._last_analysis_commit = None
+            if hasattr(temporal_service, '_commit_order'):
+                temporal_service._commit_order = []
+            # Clear worktree indexer cache
+            if hasattr(temporal_service, '_worktree_indexer') and temporal_service._worktree_indexer:
+                if hasattr(temporal_service._worktree_indexer, '_index_cache'):
+                    temporal_service._worktree_indexer._index_cache = {}
             # Clear in-memory caches
             if hasattr(temporal_service, '_symbol_timelines'):
                 temporal_service._symbol_timelines = {}
@@ -725,7 +734,11 @@ async def call_tool(name: str, arguments: dict):
                 temporal_service._dependency_evolution = []
             if hasattr(temporal_service, '_nx_dependency_graph'):
                 temporal_service._nx_dependency_graph = None
-            cleared.append("In-memory temporal cache")
+            if hasattr(temporal_service, '_breaking_change_alerts'):
+                temporal_service._breaking_change_alerts = []
+            if hasattr(temporal_service, '_current_context'):
+                temporal_service._current_context = None
+            cleared.append("In-memory temporal state (including progress counters)")
 
         # Reset global indexing status
         mark_not_started()
