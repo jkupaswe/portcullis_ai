@@ -16,8 +16,10 @@ A conceptual reference document for understanding SCIP symbol parsing, cross-fil
 8. [Calibrated Baseline & Golden Zone](#calibrated-baseline--golden-zone)
 9. [The Gatekeeper Loop](#the-gatekeeper-loop)
 10. [The RLAF Framing](#the-rlaf-framing)
-11. [Multi-Language Scalability](#multi-language-scalability)
-12. [Common Pitfalls](#common-pitfalls)
+11. [Storage & Runtime Architecture](#storage--runtime-architecture)
+12. [Multi-Language Scalability](#multi-language-scalability)
+13. [Common Pitfalls](#common-pitfalls)
+14. [Key Implementation Files & Tests](#key-implementation-files--tests)
 
 ---
 
@@ -598,6 +600,55 @@ get_inheritance_pattern(symbol) → regex
 **Wrong**: Treating size-2 and size-30 cycles the same.
 
 **Right**: Size determines severity AND agent-fixability. Small cycles are missing abstractions; large cycles are architectural entanglement.
+
+---
+
+## Key Implementation Files & Tests
+
+### Core Implementation Files
+
+| Component | File | Path |
+|-----------|------|------|
+| **Main Graph** | `dependency_graph.py` | `historepo_ai/src/services/graph/` |
+| **Incremental Graph** | `incremental_dependency_graph.py` | `historepo_ai/src/services/graph/` |
+| **Graph Manager** | `commit_graph_manager.py` | `historepo_ai/src/services/graph/` |
+| **Storage** | `scip_store.py` | `historepo_ai/src/storage/` |
+| **Dependency Tracker** | `dependency_tracker.py` | `historepo_ai/src/services/temporal/` |
+| **Temporal Service** | `temporal_scip_service.py` | `historepo_ai/src/services/temporal/` |
+| **Models** | `temporal_schemas.py` | `historepo_ai/src/models/` |
+
+### Critical Test Files
+
+| Test File | Location | Coverage |
+|-----------|----------|----------|
+| `test_graph.py` | `historepo_ai/tests/` | Graph serialization, cycles, impact analysis |
+| `test_incremental_graph.py` | `historepo_ai/tests/` | Incremental construction, deltas, CommitGraphManager |
+| `test_scip_service.py` | `historepo_ai/tests/` | SCIPStore, storage operations |
+| `test_temporal_intelligence.py` | `historepo_ai/tests/` | Schema serialization, dependency extraction |
+| `test_scip_symbol_parser.py` | `historepo_ai/tests/` | Symbol type detection, architectural filtering |
+
+### Validation Commands
+
+```bash
+# Core V1 validation
+pytest historepo_ai/tests/test_graph.py::TestConversion -v
+pytest historepo_ai/tests/test_incremental_graph.py::TestSerialization -v
+pytest historepo_ai/tests/test_temporal_intelligence.py::TestTemporalSchemas -v
+
+# Pre-merge checklist
+pytest historepo_ai/tests/ -v --tb=short
+```
+
+### Feature Flag Pattern
+
+```python
+# Existing pattern in codebase
+HAS_RUSTWORKX = True/False
+HAS_CROSS_FILE_SEARCH = True
+
+# Recommended for V1
+ENABLE_V1_VITALS = True/False  # Gate new functionality
+```
 
 ---
 

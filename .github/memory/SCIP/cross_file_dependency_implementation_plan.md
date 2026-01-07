@@ -1123,4 +1123,252 @@ Foundation files (types, interfaces, constants) should flow **outward** only. If
 
 ---
 
+## Key Implementation Files
+
+### Core Graph Classes
+
+| File | Path | Purpose | V1 Modifications |
+|------|------|---------|------------------|
+| `dependency_graph.py` | `historepo_ai/src/services/graph/` | Main dependency graph (rustworkx/networkx). Has `to_dict()`/`from_dict()`. | Add `file_graph` layer, vitals computation |
+| `incremental_dependency_graph.py` | `historepo_ai/src/services/graph/` | Per-commit snapshots with copy-on-write. `GraphDelta` for incremental updates. | Differential indexing optimization |
+| `commit_graph_manager.py` | `historepo_ai/src/services/graph/` | LRU caching, persistence orchestration. | V1 schema persistence |
+
+### Storage Classes
+
+| File | Path | Purpose | V1 Modifications |
+|------|------|---------|------------------|
+| `scip_store.py` | `historepo_ai/src/storage/` | SCIP index storage with commit versioning. | Add V1 schema sections (file_graph, vitals, temporal, baseline) |
+| `json_store.py` | `historepo_ai/src/storage/` | JSON-based persistence. | May need gzip optimization |
+
+### Temporal/Dependency Analysis
+
+| File | Path | Purpose | V1 Modifications |
+|------|------|---------|------------------|
+| `dependency_tracker.py` | `historepo_ai/src/services/temporal/` | Builds graphs at specific commits from SCIP. **Core V1 component.** | Add cross-file edge aggregation, vitals calculation |
+| `cross_file_pattern_generator.py` | `historepo_ai/src/services/temporal/` | V1 workaround: generates regex patterns for agent search. | Integration with new V1 schema |
+| `scip_confidence.py` | `historepo_ai/src/services/temporal/` | Assesses SCIP analysis confidence. | Used by Gatekeeper feedback |
+| `temporal_scip_service.py` | `historepo_ai/src/services/temporal/` | Main orchestrator (~200KB). | Entry point for V1 MCP tools |
+| `symbol_name_resolver.py` | `historepo_ai/src/services/temporal/` | Resolves symbol names from SCIP IDs. | Used for drill-down queries |
+
+### Schema/Model Classes
+
+| File | Path | Purpose | V1 Modifications |
+|------|------|---------|------------------|
+| `temporal_schemas.py` | `historepo_ai/src/models/` | Core dataclasses with full serialization. | Add `ArchitecturalVitals`, `CycleInfo`, `RepositoryBaseline` |
+| `cross_file_search.py` | `historepo_ai/src/models/` | V1 workaround models. | Add `ValidationResult`, `Violation` |
+
+### Feature Flags (Existing Pattern)
+
+The codebase uses graceful degradation with `HAS_*` flags:
+
+```python
+# In dependency_graph.py
+HAS_RUSTWORKX = True/False
+HAS_NETWORKX = True/False
+HAS_GRAPH_LIBRARY = HAS_RUSTWORKX or HAS_NETWORKX
+
+# In models/__init__.py
+HAS_CROSS_FILE_SEARCH = True  # V1 workaround available
+```
+
+**Recommendation for V1**: Add `ENABLE_V1_VITALS = True/False` flag to gate new functionality during rollout.
+
+---
+
+## Test Files and Validation
+
+### Test Directory
+
+```
+historepo_ai/tests/   # 27 test files
+```
+
+### Critical Test Files for V1 Validation
+
+#### Graph Tests (Must Pass)
+
+| Test File | Coverage | V1 Impact |
+|-----------|----------|-----------|
+| `test_graph.py` | `to_dict()`/`from_dict()`, cycles, impact analysis, coupling | **HIGH** - Schema changes break serialization |
+| `test_incremental_graph.py` | Incremental construction, deltas, `CommitGraphManager` | **HIGH** - Core V1 infrastructure |
+
+**Specific tests to watch:**
+```python
+# test_graph.py
+TestConversion.test_to_dict_includes_all_data()
+TestConversion.test_from_dict_recreates_graph()
+TestGraphAlgorithms.test_circular_dependencies()
+TestGraphAlgorithms.test_impact_analysis()
+TestCouplingMetrics.test_coupling_analysis()
+
+# test_incremental_graph.py
+TestSerialization.test_incremental_to_dict_from_dict()
+TestCommitGraphManagerIntegration.test_manager_operations()
+```
+
+#### SCIP & Storage Tests (Must Pass)
+
+| Test File | Coverage | V1 Impact |
+|-----------|----------|-----------|
+| `test_scip_service.py` | `SCIPStore`, SCIP schemas, storage operations | **HIGH** - V1 schema must serialize |
+| `test_scip_symbol_parser.py` | Symbol type detection, architectural filtering | **MEDIUM** - Bedrock detection relies on this |
+
+**Specific tests to watch:**
+```python
+# test_scip_service.py
+TestSCIPStore.test_store_and_retrieve()
+TestSCIPStore.test_commit_versioning()
+
+# test_scip_symbol_parser.py
+TestIsArchitecturalSymbol.test_architectural_symbols()
+```
+
+#### Temporal Analysis Tests (Must Pass)
+
+| Test File | Coverage | V1 Impact |
+|-----------|----------|-----------|
+| `test_temporal_intelligence.py` (1600+ lines) | Schema serialization, dependency extraction, timelines | **HIGH** - V1 adds temporal metrics |
+| `test_cross_file_pattern_gen_and_scip_confidence.py` | V1 workaround functionality | **MEDIUM** - Integration testing |
+| `test_breaking_change_module.py` | Breaking change detection with dependencies | **MEDIUM** - Uses graph analysis |
+
+**Specific tests to watch:**
+```python
+# test_temporal_intelligence.py
+TestTemporalSchemas.test_all_dataclasses_have_serialization()
+TestDependencyTracker.test_graph_building()
+TestDependencyExtraction.test_extract_dependencies()
+```
+
+#### Reference/Edge Tests (Must Pass)
+
+| Test File | Coverage | V1 Impact |
+|-----------|----------|-----------|
+| `test_reference_edge_creation.py` | SCIP role flags, edge creation | **MEDIUM** - Cross-file edges depend on this |
+
+---
+
+## Validation Workflows
+
+### Typical Workflow: Index Build + Vitals Check
+
+```bash
+# 1. Run graph serialization tests (schema compatibility)
+pytest historepo_ai/tests/test_graph.py::TestConversion -v
+pytest historepo_ai/tests/test_incremental_graph.py::TestSerialization -v
+
+# 2. Run SCIP storage tests
+pytest historepo_ai/tests/test_scip_service.py::TestSCIPStore -v
+
+# 3. Run temporal schema tests
+pytest historepo_ai/tests/test_temporal_intelligence.py::TestTemporalSchemas -v
+
+# 4. Run full dependency tracker test
+pytest historepo_ai/tests/test_temporal_intelligence.py::TestDependencyTracker -v
+
+# 5. Integration: build index and verify vitals
+pytest historepo_ai/tests/test_incremental_graph.py::TestCommitGraphManagerIntegration -v
+```
+
+### Atypical Workflows (Edge Cases)
+
+#### A. Empty Repository
+```bash
+# No commits, no history
+pytest historepo_ai/tests/test_graph.py::TestNetworkXDependencyGraphCreation::test_empty_graph -v
+```
+
+**Expected**: Vitals return sensible defaults, no crashes.
+
+#### B. Single-File Repository
+```bash
+# No cross-file dependencies
+pytest historepo_ai/tests/test_graph.py::TestNodeOperations -v
+```
+
+**Expected**: `file_graph.edges = []`, all files are bedrock.
+
+#### C. Massive Cycle (10+ files)
+```bash
+# Stress test cycle detection
+pytest historepo_ai/tests/test_graph.py::TestGraphAlgorithms::test_circular_dependencies -v
+```
+
+**Expected**: Tarjan's SCC completes in <1s for 100 files, `agent_fixable=False` for size > 5.
+
+#### D. Historical Commit Without SCIP Index
+```bash
+# Fallback when index missing
+pytest historepo_ai/tests/test_incremental_graph.py::TestCommitGraphManagerIntegration -v
+```
+
+**Expected**: Three-tier loading triggers rebuild, no crash.
+
+#### E. Large Delta (500+ changed files)
+```bash
+# Performance under bulk changes
+pytest historepo_ai/tests/test_graph.py::TestPerformance -v
+```
+
+**Expected**: Differential indexing completes in <30s.
+
+---
+
+## Feature Flag Testing
+
+### With V1 Enabled (`ENABLE_V1_VITALS=True`)
+
+```bash
+# Full V1 functionality
+ENABLE_V1_VITALS=True pytest historepo_ai/tests/test_graph.py -v
+ENABLE_V1_VITALS=True pytest historepo_ai/tests/test_incremental_graph.py -v
+ENABLE_V1_VITALS=True pytest historepo_ai/tests/test_temporal_intelligence.py -v
+```
+
+**Verify**:
+- Schema includes `file_graph`, `vitals`, `temporal`, `baseline` sections
+- Cycle detection with size-based severity works
+- Bedrock files identified correctly
+- Temporal metrics computed across snapshots
+
+### With V1 Disabled (`ENABLE_V1_VITALS=False`)
+
+```bash
+# Regression prevention - existing functionality intact
+ENABLE_V1_VITALS=False pytest historepo_ai/tests/test_graph.py -v
+ENABLE_V1_VITALS=False pytest historepo_ai/tests/test_incremental_graph.py -v
+```
+
+**Verify**:
+- Old schema still works (backward compatibility)
+- No `file_graph` section in output
+- Existing queries return same results
+
+---
+
+## Regression Test Matrix
+
+| Test Category | Files | Flag=True | Flag=False |
+|---------------|-------|-----------|------------|
+| Graph serialization | `test_graph.py::TestConversion` | New schema | Old schema |
+| Cycle detection | `test_graph.py::TestGraphAlgorithms` | With severity | Basic SCC |
+| Incremental build | `test_incremental_graph.py` | Full V1 | Existing |
+| Storage | `test_scip_service.py::TestSCIPStore` | V1 sections | Existing |
+| Temporal schemas | `test_temporal_intelligence.py::TestTemporalSchemas` | With vitals | Existing |
+
+### Pre-Merge Checklist
+
+```bash
+# Run full test suite before merging V1 changes
+pytest historepo_ai/tests/ -v --tb=short
+
+# Specifically verify no regressions in:
+pytest historepo_ai/tests/test_graph.py -v
+pytest historepo_ai/tests/test_incremental_graph.py -v
+pytest historepo_ai/tests/test_scip_service.py -v
+pytest historepo_ai/tests/test_temporal_intelligence.py -v
+pytest historepo_ai/tests/test_scip_symbol_parser.py -v
+```
+
+---
+
 This is the V1 spec with Architectural Vitals. It's bounded, calibrated, and provides actionable intelligence for both humans and AI agents.
