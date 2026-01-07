@@ -497,3 +497,131 @@ mcp_server.py:call_tool()
 | Initial repository setup | `setup_indexers` → `historepo_start_full_analysis` |
 | Checking for breaking changes | `get_breaking_changes_since` |
 | Finding volatile code | `get_unstable_symbols` |
+
+---
+
+## Consolidation Opportunities
+
+Several tools have overlapping functionality that could potentially be consolidated to reduce complexity and improve maintainability.
+
+### 1. Impact Analysis Tools (High Priority)
+
+**Overlapping tools:**
+- `predict_change_impact` (temporal_tools.py)
+- `analyze_symbol_impact` (semantic_tools.py)
+- `historepo_search_then_impact` (agentic_tools.py)
+
+**Current overlap:**
+All three tools answer "what breaks if I change this symbol?" but use different approaches:
+- `predict_change_impact`: Uses dependency graph, supports IDE references, calculates blast radius
+- `analyze_symbol_impact`: Uses SCIP index directly, categorizes usage types (imports, calls, instantiations)
+- `historepo_search_then_impact`: Two-phase approach combining SCIP + IDE search
+
+**Consolidation recommendation:**
+Merge into a single `analyze_impact` tool with optional parameters:
+- `mode`: "quick" (SCIP only), "comprehensive" (SCIP + transitive), "exhaustive" (two-phase with IDE)
+- `categorize_usages`: boolean to include usage type breakdown
+- Keep `historepo_search_then_impact` as a thin wrapper for the two-phase workflow
+
+### 2. Dependent Discovery Tools (Medium Priority)
+
+**Overlapping tools:**
+- `get_dependents` (semantic_tools.py)
+- `find_symbol_usages` (scip_tools.py)
+- Dependent lookup in `predict_change_impact`
+
+**Current overlap:**
+All find "who uses this symbol" but at different abstraction levels:
+- `find_symbol_usages`: Raw SCIP occurrences with file/line
+- `get_dependents`: Categorized by interaction type with snippets
+- `predict_change_impact`: Integrated with risk assessment
+
+**Consolidation recommendation:**
+Keep `get_dependents` as the primary tool, deprecate `find_symbol_usages` or make it internal-only. The raw SCIP query rarely provides value over the categorized version.
+
+### 3. Symbol History/Profile Tools (Medium Priority)
+
+**Overlapping tools:**
+- `get_symbol_evolution` (temporal_tools.py)
+- `get_symbol_risk_profile` (sentinel_tools.py)
+
+**Current overlap:**
+Both provide historical information about a symbol:
+- `get_symbol_evolution`: Timeline, modifications, stability score, evolution narrative
+- `get_symbol_risk_profile`: Oscillation index, revert history, risk level, dependents
+
+**Consolidation recommendation:**
+Merge into `get_symbol_profile` with sections:
+- `evolution`: timeline and modification history
+- `risk`: oscillation, reverts, risk level
+- `dependencies`: dependents list
+Use `include` parameter to select which sections to return (default: all).
+
+### 4. File Analysis Tools (Low Priority)
+
+**Overlapping tools:**
+- `get_file_history` (mcp_server.py)
+- `get_living_legend` (mcp_server.py)
+- `historepo_file_deep_dive` (agentic_tools.py)
+
+**Current overlap:**
+- `get_file_history`: Raw commit history
+- `get_living_legend`: AI-generated narrative
+- `historepo_file_deep_dive`: Combines both + fences + reverts + verdict
+
+**Consolidation recommendation:**
+Keep all three - they serve different use cases:
+- `get_file_history`: Programmatic access to raw data
+- `get_living_legend`: Quick narrative for context
+- `historepo_file_deep_dive`: Comprehensive analysis
+
+However, `historepo_file_deep_dive` should internally call the other two rather than reimplementing.
+
+### 5. Safety Check Tools (Low Priority)
+
+**Overlapping tools:**
+- `historepo_quick_safety_check` (agentic_tools.py)
+- `validate_refactor_safety` (sentinel_tools.py)
+- `analyze_patch_risk` (sentinel_tools.py)
+
+**Current overlap:**
+All assess safety of code changes:
+- `analyze_patch_risk`: Diff-based risk analysis with zombie detection
+- `validate_refactor_safety`: Refactor-type-aware validation
+- `historepo_quick_safety_check`: Orchestrates multiple checks
+
+**Consolidation recommendation:**
+Keep the current structure - the agentic tool properly composes the lower-level tools. Ensure `historepo_quick_safety_check` delegates to sentinel tools rather than reimplementing logic.
+
+### 6. Status/Indexing Tools (Low Priority)
+
+**Overlapping tools:**
+- `historepo_status` (mcp_server.py)
+- `get_scip_status` (scip_tools.py)
+- `get_indexer_status` (installer_tools.py)
+
+**Current overlap:**
+All report system status but for different subsystems.
+
+**Consolidation recommendation:**
+Create unified `get_system_status` that returns structured output with sections for each subsystem. Keep individual status tools for targeted diagnostics.
+
+---
+
+## Consolidation Priority Matrix
+
+| Consolidation | Complexity | Impact | Priority |
+|--------------|------------|--------|----------|
+| Impact Analysis Tools | High | High - reduces confusion | **P1** |
+| Dependent Discovery | Medium | Medium - cleaner API | **P2** |
+| Symbol History/Profile | Medium | Medium - better UX | **P2** |
+| File Analysis | Low | Low - already composable | P3 |
+| Safety Check Tools | Low | Low - proper composition | P3 |
+| Status Tools | Low | Low - nice-to-have | P4 |
+
+### Recommended Next Steps
+
+1. **Phase 1**: Consolidate impact analysis tools into unified interface
+2. **Phase 2**: Merge symbol evolution + risk profile
+3. **Phase 3**: Deprecate `find_symbol_usages` in favor of `get_dependents`
+4. **Phase 4**: Add unified status endpoint (optional)
