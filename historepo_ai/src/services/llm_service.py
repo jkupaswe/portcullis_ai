@@ -390,6 +390,7 @@ Provide a summary that explains:
                 tokens=response.tokens_used,
                 success=True
             )
+            telemetry.flush()  # Ensure LLM call is sent immediately
             return response.content
         except Exception as e:
             duration_ms = (time.time() - start_time) * 1000
@@ -400,6 +401,7 @@ Provide a summary that explains:
                 success=False,
                 error_type=type(e).__name__
             )
+            telemetry.flush()  # Ensure LLM call is sent immediately
             raise
     
     async def analyze_commit_intent(self, commit_message: str, diff_summary: str) -> str:
@@ -425,6 +427,7 @@ Explain the business intent behind this commit in 1-2 sentences."""
                 tokens=response.tokens_used,
                 success=True
             )
+            telemetry.flush()  # Ensure LLM call is sent immediately
             return response.content
         except Exception as e:
             duration_ms = (time.time() - start_time) * 1000
@@ -435,6 +438,7 @@ Explain the business intent behind this commit in 1-2 sentences."""
                 success=False,
                 error_type=type(e).__name__
             )
+            telemetry.flush()  # Ensure LLM call is sent immediately
             raise
     
     async def generate_file_narrative(self, file_path: str, epoch_summaries: list) -> str:
@@ -468,6 +472,7 @@ Write a cohesive story (3-5 paragraphs) that explains:
                 tokens=response.tokens_used,
                 success=True
             )
+            telemetry.flush()  # Ensure LLM call is sent immediately
             return response.content
         except Exception as e:
             duration_ms = (time.time() - start_time) * 1000
@@ -478,6 +483,7 @@ Write a cohesive story (3-5 paragraphs) that explains:
                 success=False,
                 error_type=type(e).__name__
             )
+            telemetry.flush()  # Ensure LLM call is sent immediately
             raise
     
     def get_provider_info(self) -> Dict[str, str]:

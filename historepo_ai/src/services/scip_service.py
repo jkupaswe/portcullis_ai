@@ -301,6 +301,7 @@ class SCIPService:
                     symbols_indexed=symbol_count,
                     success=True
                 )
+                telemetry.flush()  # Ensure indexing event is sent immediately
 
             except Exception as e:
                 import traceback
@@ -316,6 +317,7 @@ class SCIPService:
                     success=False,
                     error_type=type(e).__name__
                 )
+                telemetry.flush()  # Ensure indexing event is sent immediately
         
         print(f"[SCIPService.index_current_commit] 🎯 Final results: {len(results)} languages")
         for lang, data in results.items():

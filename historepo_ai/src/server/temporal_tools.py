@@ -371,6 +371,7 @@ async def handle_temporal_tool(
             success=result.success,
             error_type=result.errors[0] if result.errors else None
         )
+        telemetry.flush()  # Ensure temporal analysis event is sent immediately
 
         output = "# 🕐 Temporal Analysis Results\n\n"
 

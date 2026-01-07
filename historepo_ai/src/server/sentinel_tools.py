@@ -285,6 +285,7 @@ async def handle_sentinel_tool(
             dependency_count=assessment.graph_context.get("direct_dependents") if assessment.graph_context else None,
             revert_count=len(assessment.historical_reverts) if assessment.historical_reverts else 0
         )
+        telemetry.flush()  # Ensure risk assessment is sent immediately
 
         # Format output based on risk level
         output = _format_risk_assessment(assessment)
