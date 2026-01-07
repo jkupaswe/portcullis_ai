@@ -414,6 +414,93 @@ V5: "The Prettier of Architecture" - industry standard
 
 ---
 
+## Storage & Runtime Architecture
+
+### Commit Graph Storage
+
+Commit graphs are stored as gzip-compressed JSON:
+
+```
+~/.historepo/scip_indices/{repo_id}/temporal/commit_graphs/{commit[:12]}.graph.json.gz
+```
+
+### V1 Schema Overview
+
+After V1, each commit graph contains:
+
+```json
+{
+  "version": "1.0",
+  "commit_sha": "abc123...",
+  "timestamp": "2024-01-15T10:30:00Z",
+
+  "file_graph": {
+    "nodes": { "src/models/user.py": { "is_bedrock": true, "layer": 1 } },
+    "edges": [{ "source": "auth.py", "target": "user.py", "weight": 5, "symbols": ["User"] }]
+  },
+
+  "vitals": {
+    "cycles": [{ "files": ["a.py", "b.py"], "size": 2, "severity": "LOW" }],
+    "max_depth": 3,
+    "avg_fan_out": 2.1
+  },
+
+  "temporal": {
+    "edges": { "auth.py->user.py": { "velocity": 0.0, "trend": "STABLE" } },
+    "files": { "auth.py": { "is_hotspot": true } }
+  },
+
+  "baseline": {
+    "avg_blast_radius": 3.2,
+    "threshold_blast_radius": 4.3
+  },
+
+  "symbol_graph": { "...": "preserved for drill-down" }
+}
+```
+
+### Schema Sections
+
+| Section | Purpose |
+|---------|---------|
+| `file_graph` | Cross-file dependencies (aggregated from symbols) |
+| `vitals` | Architectural health snapshot |
+| `temporal` | Per-edge and per-file evolution metrics |
+| `baseline` | Calibrated thresholds |
+| `symbol_graph` | Original SCIP data (for drill-down) |
+
+### Three-Tier Loading
+
+```
+Request Graph(commit)
+       │
+       ▼
+1. LRU CACHE ─── Hit? ──► Return
+       │ Miss
+       ▼
+2. DISK ─── Exists? ──► Decompress → Cache → Return
+       │ Not found
+       ▼
+3. REBUILD from SCIP → Serialize → Cache → Return
+```
+
+### Key Components
+
+| Component | Purpose |
+|-----------|---------|
+| `CommitGraphManager` | Orchestrates storage/retrieval |
+| `IncrementalDependencyGraph` | `to_dict()`/`from_dict()` serialization |
+| `RustworkxDependencyGraph` | Core graph with rustworkx backend |
+| `SCIPStore` | Storage abstraction (gzip JSON) |
+
+### Caching
+
+- **LRU Cache**: Max 10 graphs in memory
+- **Disk Format**: Gzip JSON (~70% size reduction)
+- **Fallback**: Rebuild from SCIP index if not cached
+
+---
+
 ## Multi-Language Scalability
 
 ### Core Algorithm is Language-Agnostic

@@ -469,6 +469,228 @@ def generate_actionable_feedback(
 
 ---
 
+## Commit Graph Storage Schema
+
+### Storage Location
+
+```
+~/.historepo/scip_indices/{repo_id}/temporal/commit_graphs/{commit[:12]}.graph.json.gz
+```
+
+Each commit snapshot is stored as gzip-compressed JSON.
+
+### Current Schema (Intra-file Symbol Graph)
+
+Before V1, the commit graph stores only SCIP symbol-level relationships:
+
+```json
+{
+  "commit_sha": "abc123def456",
+  "timestamp": "2024-01-15T10:30:00Z",
+  "nodes": {
+    "src/models/user.py::User": {
+      "kind": "class",
+      "file": "src/models/user.py",
+      "line": 15
+    },
+    "src/models/user.py::User.save": {
+      "kind": "method",
+      "file": "src/models/user.py",
+      "line": 42
+    }
+  },
+  "edges": [
+    {
+      "source": "src/models/user.py::User.save",
+      "target": "src/models/user.py::User",
+      "relationship": "method_of"
+    }
+  ]
+}
+```
+
+### V1 Schema (Cross-file + Temporal + Vitals)
+
+After V1, the schema expands to include file-level dependencies, architectural vitals, temporal metrics, and calibrated baselines:
+
+```json
+{
+  "version": "1.0",
+  "commit_sha": "abc123def456",
+  "timestamp": "2024-01-15T10:30:00Z",
+
+  "file_graph": {
+    "nodes": {
+      "src/models/user.py": {
+        "symbols_defined": 12,
+        "is_bedrock": true,
+        "layer": 1
+      },
+      "src/services/auth.py": {
+        "symbols_defined": 8,
+        "is_bedrock": false,
+        "layer": 2
+      },
+      "src/api/views.py": {
+        "symbols_defined": 15,
+        "is_bedrock": false,
+        "layer": 3
+      }
+    },
+    "edges": [
+      {
+        "source": "src/services/auth.py",
+        "target": "src/models/user.py",
+        "weight": 5,
+        "symbols": ["User", "UserRole", "Permission"]
+      },
+      {
+        "source": "src/api/views.py",
+        "target": "src/services/auth.py",
+        "weight": 3,
+        "symbols": ["authenticate", "check_permission"]
+      }
+    ]
+  },
+
+  "vitals": {
+    "cycles": [
+      {
+        "files": ["src/a.py", "src/b.py"],
+        "size": 2,
+        "severity": "LOW",
+        "agent_fixable": true
+      }
+    ],
+    "cycle_count": 1,
+    "max_cycle_size": 2,
+    "bedrock_violations": [],
+    "max_depth": 3,
+    "avg_fan_out": 2.1,
+    "max_blast_radius": 4
+  },
+
+  "temporal": {
+    "edges": {
+      "src/services/auth.py->src/models/user.py": {
+        "first_seen": "abc111",
+        "commits_present": 18,
+        "velocity": 0.0,
+        "trend": "STABLE",
+        "oscillation": false
+      },
+      "src/api/views.py->src/services/auth.py": {
+        "first_seen": "def444",
+        "commits_present": 3,
+        "velocity": 0.15,
+        "trend": "STRENGTHENING",
+        "oscillation": false
+      }
+    },
+    "files": {
+      "src/services/auth.py": {
+        "churn_rate": 0.4,
+        "coupling_volatility": 0.1,
+        "is_hotspot": true
+      },
+      "src/utils/helpers.py": {
+        "churn_rate": 0.0,
+        "coupling_volatility": 0.0,
+        "is_dead_code_candidate": true,
+        "last_modified": "xyz789"
+      }
+    }
+  },
+
+  "baseline": {
+    "avg_blast_radius": 3.2,
+    "std_blast_radius": 1.1,
+    "threshold_blast_radius": 4.3,
+    "avg_fan_out": 2.5,
+    "std_fan_out": 0.8,
+    "threshold_fan_out": 3.3,
+    "calibrated_from_commits": 20
+  },
+
+  "symbol_graph": {
+    "_comment": "Original SCIP symbol graph preserved for drill-down",
+    "nodes": { "...": "..." },
+    "edges": [ "..." ]
+  }
+}
+```
+
+### Schema Sections Explained
+
+| Section | Purpose | New in V1 |
+|---------|---------|-----------|
+| `file_graph.nodes` | File-level metadata (bedrock status, layer, symbol count) | Yes |
+| `file_graph.edges` | Cross-file dependencies with weights and symbol lists | Yes |
+| `vitals` | Architectural health snapshot (cycles, depth, blast radius) | Yes |
+| `vitals.cycles` | Detected cycles with size-based severity | Yes |
+| `temporal.edges` | Per-edge history (velocity, trend, first seen) | Yes |
+| `temporal.files` | Per-file signals (hotspot, dead code candidate) | Yes |
+| `baseline` | Calibrated thresholds from shallow history | Yes |
+| `symbol_graph` | Original SCIP data (preserved for drill-down) | No (existing) |
+
+### Key Design Decisions
+
+1. **Preserve symbol_graph**: The `file_graph` is an aggregation; keep the original for drill-down queries like "which specific symbols create this dependency?"
+
+2. **Edge weights**: Count of symbols that create the file-to-file dependency - higher weight = stronger coupling
+
+3. **Layering**: Files assigned to layers based on import depth (bedrock = layer 1)
+
+4. **Temporal per-edge**: Track when each edge first appeared and how it's evolving
+
+5. **Embedded baseline**: Each snapshot stores the calibrated baseline so validation is self-contained
+
+---
+
+## Runtime Loading Architecture
+
+### Three-Tier Loading
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    THREE-TIER LOADING                        │
+├─────────────────────────────────────────────────────────────┤
+│                                                              │
+│  Request Graph(commit)                                       │
+│         │                                                    │
+│         ▼                                                    │
+│  1. LRU CACHE ─── Hit? ──► Return cached graph              │
+│         │                                                    │
+│         │ Miss                                               │
+│         ▼                                                    │
+│  2. DISK STORAGE ─── Exists? ──► Decompress + deserialize   │
+│         │                        └──► Add to cache          │
+│         │ Not found                                          │
+│         ▼                                                    │
+│  3. REBUILD ─── Build from SCIP index                       │
+│                └──► Serialize to disk                        │
+│                └──► Add to cache                             │
+│                                                              │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Key Components
+
+| Component | Location | Purpose |
+|-----------|----------|---------|
+| `CommitGraphManager` | `services/graph/commit_graph_manager.py` | Orchestrates storage/retrieval |
+| `IncrementalDependencyGraph` | `services/graph/incremental_dependency_graph.py` | Serialization via `to_dict()`/`from_dict()` |
+| `RustworkxDependencyGraph` | `services/graph/dependency_graph.py` | Core graph with rustworkx backend |
+| `SCIPStore` | `storage/scip_store.py` | Storage abstraction with gzip JSON |
+
+### Caching Strategy
+
+- **LRU Cache**: Maximum 10 graphs in memory
+- **Eviction**: Least-recently-used graphs dropped when limit reached
+- **Format**: Gzip-compressed JSON on disk (~70% size reduction)
+
+---
+
 ## Data Structures
 
 ### Core Classes
