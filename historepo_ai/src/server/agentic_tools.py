@@ -486,19 +486,12 @@ async def handle_agentic_tool(
         # ========== QUICK MODE (indexing not ready) ==========
         if not status.is_ready:
             output = f"# 🔍 `{file_path}` — Quick Analysis\n\n"
-            # Show appropriate status message based on indexing state
+            # Can't reliably detect if analysis is running from Python side
+            # (TypeScript extension manages jobs separately), so just say "Analyzing..."
             if status.message:
-                # Has a specific message (e.g., "Loading cached analysis...")
                 output += f"> ⏳ {status.message}\n\n"
-            elif status.progress_percent > 0:
-                # Actively indexing with progress
-                output += f"> ⏳ Semantic indexing {status.progress_percent:.0f}% complete\n\n"
-            elif status.phase.value == "indexing":
-                # Analysis is running but progress just started (0%)
-                output += "> ⏳ Analysis in progress...\n\n"
             else:
-                # No analysis started yet (NOT_STARTED phase)
-                output += "> 💡 Run **Start Analysis** to enable full semantic mode\n\n"
+                output += "> ⏳ Analyzing...\n\n"
             output += f"## Risk: {risk_emoji} {verdict['risk'].upper()}\n\n"
 
             if verdict["evidence"]:
@@ -1453,12 +1446,8 @@ async def _handle_quick_safety_check(
         if not status.is_ready:
             if status.message:
                 output += f"> ⏳ Quick mode ({status.message})\n\n"
-            elif status.progress_percent > 0:
-                output += f"> ⏳ Quick mode (indexing {status.progress_percent:.0f}%)\n\n"
-            elif status.phase.value == "indexing":
-                output += "> ⏳ Quick mode (analysis in progress...)\n\n"
             else:
-                output += "> ⏳ Quick mode (no analysis)\n\n"
+                output += "> ⏳ Quick mode (analyzing...)\n\n"
         output += f"## Verdict: {risk_emoji} {verdict['risk'].upper()} RISK\n\n"
 
         if verdict["evidence"]:
