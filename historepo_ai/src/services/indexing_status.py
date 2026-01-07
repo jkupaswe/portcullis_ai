@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
 
-_DEBUG = False  # Set to True for debugging indexing status issues
+_DEBUG = True  # Set to True for debugging indexing status issues
 
 
 class IndexingPhase(Enum):

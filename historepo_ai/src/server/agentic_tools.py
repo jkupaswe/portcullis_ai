@@ -476,8 +476,12 @@ async def handle_agentic_tool(
         legend_service = services.get("legend")
 
         # Import indexing status
-        from services.indexing_status import get_indexing_status
+        from services.indexing_status import get_indexing_status, _DEBUG
         status = get_indexing_status()
+
+        # DEBUG: Log status details to stderr
+        import sys
+        print(f"[DEBUG] status.phase={status.phase.value}, progress={status.progress_percent}, is_ready={status.is_ready}, msg={status.message}", file=sys.stderr)
 
         # ALWAYS get git-based verdict first (instant)
         verdict = await _get_git_risk_verdict(file_path, git_service)
@@ -486,7 +490,9 @@ async def handle_agentic_tool(
         # ========== QUICK MODE (indexing not ready) ==========
         if not status.is_ready:
             output = f"# 🔍 `{file_path}` — Quick Analysis\n\n"
-            output += f"> ⏳ Semantic indexing {status.progress_percent:.0f}% complete\n\n"
+            # Show actual status info for debugging
+            status_msg = status.message if status.message else f"{status.progress_percent:.0f}%"
+            output += f"> ⏳ Semantic indexing {status.progress_percent:.0f}% complete ({status.phase.value}: {status_msg})\n\n"
             output += f"## Risk: {risk_emoji} {verdict['risk'].upper()}\n\n"
 
             if verdict["evidence"]:
