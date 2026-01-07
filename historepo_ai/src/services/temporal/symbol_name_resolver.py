@@ -392,78 +392,13 @@ class SymbolNameResolver:
     
     def _extract_display_name(self, scip_id: str) -> str:
         """
-        Extract human-readable name from SCIP ID.
+        Extract human-readable name from SCIP ID using type-first parsing.
         
-        SCIP Format Analysis:
-        - `module.path`/ClassName#methodName().(paramName)
-        - After `/` and before `#` = class name
-        - After `#` and before `().` = method name
-        - Inside final `()` after `().` = parameter name
+        Uses the centralized scip_symbol_parser for consistent symbol name
+        extraction across the entire codebase.
         """
-        if not scip_id:
-            return ""
-        
-        # Handle local variables: "local 0", "local 1", etc.
-        if scip_id.startswith("local "):
-            return scip_id
-        
-        # Get the last meaningful segment after the package info
-        # Split by space first to skip "scip-python python . 1.0.0"
-        parts = scip_id.split(" ")
-        if len(parts) < 4:
-            return scip_id
-        
-        # The descriptor part is everything after the version
-        descriptor = " ".join(parts[4:]) if len(parts) > 4 else parts[-1]
-        
-        # 1. Check for PARAMETER: pattern is methodName().(paramName)
-        param_match = re.search(r'\.\(([^)]+)\)$', descriptor)
-        if param_match:
-            return param_match.group(1)
-        
-        # 2. Check for METHOD: pattern is ClassName#methodName().
-        method_match = re.search(r'#([^#(]+)\(\)\.?$', descriptor)
-        if method_match:
-            return method_match.group(1)
-        
-        # 3. Check for CLASS: pattern is /ClassName# or /`ClassName`#
-        class_match = re.search(r'/`?([^`#/]+)`?#$', descriptor)
-        if class_match:
-            return class_match.group(1)
-        
-        # 4. Check for MODULE: pattern ends with /
-        if descriptor.endswith('/'):
-            # Extract module name from backticks
-            module_match = re.search(r'`([^`]+)`/$', descriptor)
-            if module_match:
-                # Return just the last part of the module path
-                module_path = module_match.group(1)
-                return module_path.split('.')[-1]
-        
-        # 5. Check for standalone FUNCTION: pattern is functionName().
-        func_match = re.search(r'/`?([^`#/]+)`?\(\)\.?$', descriptor)
-        if func_match:
-            return func_match.group(1)
-        
-        # 6. Check for VARIABLE: pattern is /`varName`. or /varName.
-        var_match = re.search(r'/`?([^`#/]+)`?\.?$', descriptor)
-        if var_match:
-            name = var_match.group(1)
-            # Don't return if it looks like a file path
-            if not name.endswith('.py'):
-                return name
-        
-        # Fallback: try to extract something meaningful
-        # Split by common delimiters and get the last clean part
-        for delim in ['#', '/']:
-            if delim in descriptor:
-                last_part = descriptor.split(delim)[-1]
-                # Clean up
-                clean = last_part.strip('`').rstrip('().')
-                if clean and not clean.startswith('('):
-                    return clean
-        
-        return scip_id
+        from services.scip.scip_symbol_parser import extract_display_name
+        return extract_display_name(scip_id)
 
     def _determine_kind(self, scip_id: str, sym: Optional[Dict] = None) -> SymbolKind:
         """

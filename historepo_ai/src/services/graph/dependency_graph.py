@@ -579,14 +579,9 @@ class RustworkxDependencyGraph:
         return self._extract_display_name(symbol_id)
     
     def _extract_display_name(self, symbol_id: str) -> str:
-        """Extract a human-readable name from a SCIP symbol ID."""
-        if '/' in symbol_id:
-            last_part = symbol_id.split('/')[-1]
-            name = last_part.strip('`').rstrip('#').rstrip('().')
-            if '(' in name:
-                name = name.split('(')[0]
-            return name
-        return symbol_id.split('.')[-1] if '.' in symbol_id else symbol_id
+        """Extract a human-readable name from a SCIP symbol ID using type-first parsing."""
+        from services.scip.scip_symbol_parser import extract_display_name
+        return extract_display_name(symbol_id)
     
     def get_dependents(self, symbol_id: str) -> List[str]:
         """Get symbols that depend on this symbol (predecessors)."""

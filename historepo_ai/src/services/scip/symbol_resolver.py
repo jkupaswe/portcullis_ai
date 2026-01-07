@@ -547,32 +547,9 @@ class SymbolResolver:
         return InteractionType.UNKNOWN.value
     
     def _extract_display_name(self, scip_id: str) -> str:
-        """Extract human-readable name from SCIP ID."""
-        if not scip_id:
-            return ""
-        
-        # Handle local variables
-        if scip_id.startswith("local "):
-            return scip_id
-        
-        # Get the last part
-        parts = scip_id.split("/")
-        if not parts:
-            return scip_id
-        
-        last_part = parts[-1]
-        
-        # Remove trailing punctuation
-        last_part = last_part.rstrip("().#:")
-        
-        # Remove backticks
-        last_part = last_part.strip("`")
-        
-        # Handle method notation
-        if "#" in last_part:
-            last_part = last_part.split("#")[-1].rstrip("().")
-        
-        return last_part
+        """Extract human-readable name from SCIP ID using type-first parsing."""
+        from services.scip.scip_symbol_parser import extract_display_name
+        return extract_display_name(scip_id)
     
     def _determine_kind(self, scip_id: str, sym: Optional[Dict] = None) -> SymbolKind:
         """Determine symbol kind from SCIP ID and optional symbol info."""

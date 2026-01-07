@@ -495,33 +495,14 @@ class SCIPService:
 
     def _extract_display_name(self, full_symbol: str) -> str:
         """
-        Extract the display name from a full SCIP symbol string.
+        Extract the display name from a full SCIP symbol string using type-first parsing.
         
         Examples:
             'scip-python python local `file.py`/my_function().' -> 'my_function'
             'scip-python python local `file.py`/`MyClass`#method().' -> 'method'
         """
-        if not full_symbol:
-            return ""
-        
-        # Get the last part of the symbol
-        parts = full_symbol.split("/")
-        if not parts:
-            return full_symbol
-        
-        last_part = parts[-1]
-        
-        # Remove trailing punctuation
-        last_part = last_part.rstrip("().#")
-        
-        # Remove backticks
-        last_part = last_part.strip("`")
-        
-        # If it contains a #, get the part after it (method name)
-        if "#" in last_part:
-            last_part = last_part.split("#")[-1].rstrip("().")
-        
-        return last_part
+        from services.scip.scip_symbol_parser import extract_display_name
+        return extract_display_name(full_symbol)
 
     def _determine_kind_from_symbol(self, full_symbol: str) -> str:
         """Determine the kind of symbol from its SCIP string."""
