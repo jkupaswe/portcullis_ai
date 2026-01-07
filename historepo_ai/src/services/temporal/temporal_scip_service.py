@@ -464,7 +464,7 @@ class TemporalSCIPService:
         errors = []
 
         # Import indexing status for graceful degradation support
-        from services.indexing_status import mark_indexing, mark_ready, IndexingPhase
+        from services.indexing_status import mark_indexing, IndexingPhase
 
         # Helper function to report progress
         def report_progress(progress: float, message: str):
@@ -667,7 +667,9 @@ class TemporalSCIPService:
             report_progress(1.0, f"Analysis complete in {total_time:.1f}s")
 
             # Mark indexing as complete for graceful degradation
+            from services.indexing_status import mark_ready
             mark_ready()
+            print(f"[TemporalSCIP] ✓ Analysis complete, marked as READY", file=sys.stderr)
 
             return TemporalAnalysisResult(
                 success=True,
