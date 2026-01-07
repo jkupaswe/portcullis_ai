@@ -205,6 +205,34 @@ export class JobManager implements vscode.Disposable {
             .slice(0, limit);
     }
 
+    /**
+     * Clear all job history. Called when cache is cleared to ensure
+     * the UI starts fresh with no stale progress counters.
+     */
+    clearAllJobs(): void {
+        this.logger.info('Clearing all job history');
+
+        // Stop all active polling
+        for (const [jobId] of this.pollingIntervals) {
+            this.stopPolling(jobId);
+        }
+
+        // Clear all jobs
+        this.jobs.clear();
+
+        // Fire update to refresh UI
+        this._onJobUpdate.fire({
+            id: '',
+            type: 'full_analysis',
+            startedAt: new Date(),
+            status: {
+                state: JobState.COMPLETED,
+                progress: 0,
+                elapsed_seconds: 0
+            }
+        } as TrackedJob);
+    }
+
     async refreshAllJobStatuses(): Promise<void> {
         const activeJobs = this.getActiveJobs();
         for (const job of activeJobs) {

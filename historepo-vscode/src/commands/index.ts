@@ -189,6 +189,10 @@ export function registerCommands(
                         logger.info('Cache cleared', result);
                     }
                 );
+
+                // Clear all job history to reset progress counters in UI
+                jobManager.clearAllJobs();
+
                 vscode.window.showInformationMessage('Cached analysis cleared. Run Start Analysis for a fresh analysis.');
             } catch (error) {
                 logger.error('Failed to clear cache', error);
