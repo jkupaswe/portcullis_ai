@@ -588,4 +588,10 @@ export class PortcullisMCPClient extends EventEmitter {
     const text = (result.content ?? []).map((c) => c.text).join("\n");
     return text;
   }
+
+  async clearWorktrees(): Promise<string> {
+    const result = await this.callTool("historepo_clear_worktrees", { max_age_hours: 0 }, 60000);
+    const text = (result.content ?? []).map((c) => c.text).join("\n");
+    return text;
+  }
 }
