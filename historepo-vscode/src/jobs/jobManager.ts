@@ -168,9 +168,18 @@ export class JobManager implements vscode.Disposable {
         this.logger.info(`Cancelling job: ${jobId}`);
         this.stopPolling(jobId);
 
+        // Tell the backend to cancel the job
+        try {
+            const cancelled = await this.client.cancelJob(jobId);
+            this.logger.info(`Backend cancel result for ${jobId}: ${cancelled}`);
+        } catch (error) {
+            this.logger.warn(`Failed to cancel job on backend: ${error}`);
+        }
+
         const job = this.jobs.get(jobId);
         if (job) {
             job.status.state = JobState.CANCELLED;
+            job.status.message = 'Cancelled by user';
             this._onJobComplete.fire(job);
         }
     }

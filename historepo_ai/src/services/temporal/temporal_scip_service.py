@@ -58,7 +58,12 @@ except ImportError:
     SymbolNameResolver = None
     ResolvedSymbolInfo = None
     SymbolCategory = None
-    
+
+
+class AnalysisCancelledException(Exception):
+    """Raised when analysis is cancelled by user request."""
+    pass
+
 
 @dataclass
 class TemporalAnalysisResult:
@@ -425,11 +430,12 @@ class TemporalSCIPService:
         languages: Optional[List[str]] = None,
         incremental: bool = True,
         cleanup_worktrees: bool = True,
-        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
+        progress_callback: Optional[Callable[[float, str], None]] = None,
+        cancellation_check: Optional[Callable[[], bool]] = None  # NEW: Check if cancelled
     ) -> TemporalAnalysisResult:
         """
         Perform FULL temporal analysis with PARALLEL SCIP indexing.
-        
+
         This indexes EVERY commit to build complete semantic understanding:
         1. Get commit history
         2. Check cache for already-indexed commits
@@ -440,14 +446,15 @@ class TemporalSCIPService:
         7. Track complete dependency evolution
         8. Detect all breaking changes with full context
         9. Generate deep insights about patterns and intent
-        
+
         Args:
             max_commits: Maximum number of commits to analyze
             languages: Languages to index (None = auto-detect)
             incremental: Whether to skip already-indexed commits
             cleanup_worktrees: Whether to cleanup worktrees after indexing
             progress_callback: Optional callback for progress updates (progress: 0.0-1.0, message: str)
-        
+            cancellation_check: Optional callback to check if analysis should be cancelled
+
         Returns complete temporal analysis with 3D understanding.
         """
         if max_commits is None:
@@ -470,6 +477,13 @@ class TemporalSCIPService:
                     progress_callback(progress, message)
                 except Exception as e:
                     print(f"[TemporalSCIP] Progress callback error: {e}", file=sys.stderr)
+
+        # Helper to check for cancellation
+        def check_cancelled():
+            """Check if analysis has been cancelled and raise if so."""
+            if cancellation_check and cancellation_check():
+                print("[TemporalSCIP] Analysis cancelled by user", file=sys.stderr)
+                raise AnalysisCancelledException("Analysis cancelled by user")
 
         report_progress(0.0, f"Starting FULL PARALLEL analysis (max_commits={max_commits}, workers={self.MAX_PARALLEL_INDEXERS})")
         
@@ -494,7 +508,10 @@ class TemporalSCIPService:
             
             self._commit_order = commits
             report_progress(0.05, f"Found {len(commits)} commits to analyze")
-            
+
+            # Check for cancellation after Phase 1
+            check_cancelled()
+
             # Phase 2: Index ALL commits in parallel (5% - 50%)
             report_progress(0.05, "Phase 2: Full parallel SCIP indexing...")
             index_start = time.time()
@@ -511,21 +528,30 @@ class TemporalSCIPService:
             )
             index_duration = time.time() - index_start
             report_progress(0.50, f"Indexed {len(indexed_commits)} commits in {index_duration:.1f}s")
-            
+
+            # Check for cancellation after Phase 2 (major checkpoint)
+            check_cancelled()
+
             # Phase 3: Extract complete symbol snapshots (50% - 60%)
             report_progress(0.50, "Phase 3: Extracting symbol snapshots...")
             snapshot_start = time.time()
             await self._extract_all_symbol_snapshots(indexed_commits)
             snapshot_duration = time.time() - snapshot_start
             report_progress(0.60, f"Extracted symbols from {len(indexed_commits)} commits in {snapshot_duration:.1f}s")
-            
+
+            # Check for cancellation after Phase 3
+            check_cancelled()
+
             # Phase 4: Compute semantic deltas (60% - 70%)
             report_progress(0.60, "Phase 4: Computing semantic deltas...")
             delta_start = time.time()
             deltas = await self._compute_all_semantic_deltas(commits, indexed_commits)
             delta_duration = time.time() - delta_start
             report_progress(0.70, f"Computed {len(deltas)} semantic deltas in {delta_duration:.1f}s")
-            
+
+            # Check for cancellation after Phase 4
+            check_cancelled()
+
             # Phase 5: Build comprehensive symbol timelines (70% - 75%)
             report_progress(0.70, "Phase 5: Building complete symbol timelines...")
             timeline_start = time.time()
@@ -658,12 +684,30 @@ class TemporalSCIPService:
                 dependency_changes=stats.get('dep_changes', 0)
             )
             
+        except AnalysisCancelledException:
+            # Handle user cancellation gracefully
+            print("[TemporalSCIP] Analysis was cancelled by user", file=sys.stderr)
+            from services.indexing_status import mark_not_started
+            mark_not_started()
+
+            return TemporalAnalysisResult(
+                success=False,
+                commits_analyzed=0,
+                commits_indexed=0,
+                symbols_tracked=0,
+                dependencies_found=0,
+                breaking_changes=0,
+                insights_generated=0,
+                analysis_time_seconds=time.time() - start_time,
+                errors=["Analysis cancelled by user"]
+            )
+
         except Exception as e:
             error_msg = f"Analysis failed: {str(e)}"
             print(f"[TemporalSCIP] {error_msg}", file=sys.stderr)
             traceback.print_exc(file=sys.stderr)
             report_progress(0.0, f"Analysis failed: {str(e)[:100]}")
-            
+
             return TemporalAnalysisResult(
                 success=False,
                 commits_analyzed=0,

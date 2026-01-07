@@ -594,4 +594,14 @@ export class PortcullisMCPClient extends EventEmitter {
     const text = (result.content ?? []).map((c) => c.text).join("\n");
     return text;
   }
+
+  async cancelJob(jobId: string): Promise<boolean> {
+    try {
+      const result = await this.callTool("historepo_cancel_job", { job_id: jobId }, 10000);
+      const text = (result.content ?? []).map((c) => c.text).join("\n");
+      return text.includes("Cancelled") || text.includes("cancelled");
+    } catch {
+      return false;
+    }
+  }
 }

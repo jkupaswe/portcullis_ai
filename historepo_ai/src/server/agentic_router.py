@@ -25,6 +25,7 @@ class JobState(Enum):
     COMPLETED = "completed"
     FAILED = "failed"
     TIMEOUT = "timeout"
+    CANCELLED = "cancelled"
 
 
 @dataclass
@@ -39,6 +40,7 @@ class AnalysisJob:
     error: Optional[str] = None
     progress: float = 0.0
     message: str = ""
+    cancel_requested: bool = False  # Flag to signal cancellation
 
 
 @dataclass
@@ -290,7 +292,39 @@ class AgenticRouter:
                 self._jobs[job_id].progress = progress
                 if message:
                     self._jobs[job_id].message = message
-    
+
+    def cancel_job(self, job_id: str) -> bool:
+        """Request cancellation of a running job.
+
+        Returns True if the job was found and cancellation was requested.
+        The job will check this flag and stop at the next opportunity.
+        """
+        with self._job_lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                return False
+
+            if job.state in (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED):
+                return False  # Already terminal
+
+            job.cancel_requested = True
+            job.state = JobState.CANCELLED
+            job.completed_at = datetime.now(timezone.utc)
+            job.message = "Cancelled by user"
+            print(f"[AgenticRouter] Job {job_id} cancellation requested", file=sys.stderr)
+            return True
+
+    def is_job_cancelled(self, job_id: str) -> bool:
+        """Check if a job has been cancelled.
+
+        Called by long-running tasks to check if they should stop.
+        """
+        with self._job_lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                return False
+            return job.cancel_requested or job.state == JobState.CANCELLED
+
     def get_active_analysis_progress(self) -> Optional[Dict[str, Any]]:
         """Get the progress of any active analysis job.
 

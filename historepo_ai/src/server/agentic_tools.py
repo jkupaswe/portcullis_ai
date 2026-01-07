@@ -378,7 +378,7 @@ Set force_full=true to re-analyze all commits from scratch.
             description="""Check the status of an async analysis job.
 
 Returns:
-- state: pending, running, completed, failed
+- state: pending, running, completed, failed, cancelled
 - progress: 0.0 to 1.0
 - result: Analysis results if completed
 - error: Error message if failed
@@ -396,7 +396,26 @@ Poll this every 5 seconds until state is completed or failed.
                 "required": ["job_id"]
             }
         ),
-        
+
+        Tool(
+            name="historepo_cancel_job",
+            description="""Cancel a running analysis job.
+
+Stops the analysis gracefully at the next checkpoint.
+The job state will change to 'cancelled'.
+            """,
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "job_id": {
+                        "type": "string",
+                        "description": "Job ID to cancel"
+                    }
+                },
+                "required": ["job_id"]
+            }
+        ),
+
         # ============== Context Injection Tools ==============
         Tool(
             name="historepo_get_edit_context",
@@ -999,13 +1018,19 @@ async def handle_agentic_tool(
             """Thread-safe callback to update job progress."""
             router.update_job_progress(job_id, progress, message)
 
+        # Create a cancellation checker
+        def is_cancelled() -> bool:
+            """Check if the job has been cancelled."""
+            return router.is_job_cancelled(job_id)
+
         # Define the work function with progress reporting
         async def do_analysis():
             return await services["temporal"].analyze_repository(
                 max_commits=max_commits,
                 languages=languages,
                 incremental=incremental,
-                progress_callback=progress_callback  # Pass the callback!
+                progress_callback=progress_callback,
+                cancellation_check=is_cancelled  # Pass cancellation checker
             )
 
         # Start in background (convert async to sync for executor)
@@ -1053,7 +1078,8 @@ async def handle_agentic_tool(
             "running": "🔄",
             "completed": "✅",
             "failed": "❌",
-            "timeout": "⏰"
+            "timeout": "⏰",
+            "cancelled": "🛑"
         }.get(state, "❓")
         
         output = f"# {state_emoji} Job Status: `{job_id}`\n\n"
@@ -1081,9 +1107,29 @@ async def handle_agentic_tool(
         
         if state == "running":
             output += "\n*Keep polling until state is 'completed' or 'failed'*"
-        
+
         return [TextContent(type="text", text=output)]
-    
+
+    # ============== historepo_cancel_job ==============
+    elif name == "historepo_cancel_job":
+        job_id = arguments["job_id"]
+
+        router = get_agentic_router()
+        cancelled = router.cancel_job(job_id)
+
+        if cancelled:
+            output = f"# 🛑 Job Cancelled\n\n"
+            output += f"**Job ID:** `{job_id}`\n\n"
+            output += "The analysis will stop at the next checkpoint.\n"
+        else:
+            status = router.get_job_status(job_id)
+            if not status:
+                output = f"❌ Job `{job_id}` not found."
+            else:
+                output = f"⚠️ Job `{job_id}` cannot be cancelled (state: {status['state']})."
+
+        return [TextContent(type="text", text=output)]
+
     # ============== historepo_get_edit_context ==============
     elif name == "historepo_get_edit_context":
         file_paths = arguments["file_paths"]
