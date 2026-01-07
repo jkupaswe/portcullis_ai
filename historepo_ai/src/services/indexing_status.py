@@ -11,6 +11,11 @@ from typing import Optional
 
 _DEBUG = True  # Set to True for debugging indexing status issues
 
+# Module identity for debugging multi-threading/import issues
+_MODULE_IDENTITY = id(sys.modules.get(__name__))
+if _DEBUG:
+    print(f"[IndexingStatus] Module loaded: identity={_MODULE_IDENTITY}", file=sys.stderr)
+
 
 class IndexingPhase(Enum):
     NOT_STARTED = "not_started"
@@ -50,8 +55,7 @@ def get_indexing_status() -> IndexingStatus:
     if _current_status.phase == IndexingPhase.READY:
         if _DEBUG:
             thread_name = threading.current_thread().name
-            status_id = id(_current_status)
-            print(f"[IndexingStatus] GET (ready): phase={_current_status.phase.value} (thread={thread_name}, status_id={status_id})", file=sys.stderr)
+            print(f"[IndexingStatus] GET (ready): phase={_current_status.phase.value} (thread={thread_name}, module={_MODULE_IDENTITY})", file=sys.stderr)
         return _current_status
 
     # Fast path: indexing in progress (trust the phase, even if progress is 0)
@@ -157,7 +161,8 @@ def update_indexing_status(
     new_id = id(_current_status)
     if _DEBUG:
         thread_name = threading.current_thread().name
-        print(f"[IndexingStatus] SET: phase={phase.value}, progress={progress:.1f}%, msg={message[:30]}... (thread={thread_name}, old_id={old_id}, new_id={new_id})", file=sys.stderr)
+        msg_preview = message[:30] if message else ""
+        print(f"[IndexingStatus] SET: phase={phase.value}, progress={progress:.1f}%, msg={msg_preview}... (thread={thread_name}, module={_MODULE_IDENTITY})", file=sys.stderr)
 
 
 def mark_ready() -> None:
