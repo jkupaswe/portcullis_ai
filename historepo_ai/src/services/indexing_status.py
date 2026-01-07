@@ -81,19 +81,21 @@ def get_indexing_status() -> IndexingStatus:
         for services in _services.values():
             temporal_service = services.get("temporal")
             if temporal_service:
-                # Check if analysis data is loaded or can be loaded from cache
+                # Check if analysis data is ACTUALLY LOADED in memory
+                # Only mark READY if data is truly available for full mode
                 has_context = getattr(temporal_service, '_current_context', None)
                 has_timelines = getattr(temporal_service, '_symbol_timelines', None)
                 has_graph = getattr(temporal_service, '_nx_dependency_graph', None)
 
                 if has_context or has_timelines or has_graph:
                     if _DEBUG:
-                        print(f"[IndexingStatus] GET (from cached data): marking ready", file=sys.stderr)
-                    # Update global so future calls are fast
+                        print(f"[IndexingStatus] GET (data in memory): marking ready", file=sys.stderr)
+                    # Data is actually in memory - safe to use full mode
                     _current_status = IndexingStatus(IndexingPhase.READY, 100.0, "Cached")
                     return _current_status
 
-                # Try to detect if cache file exists
+                # Cache file exists but NOT loaded yet - show loading state, not 0%
+                # This is safer than claiming READY when data isn't available
                 store = getattr(temporal_service, 'store', None)
                 if store:
                     cache_path = getattr(store, 'path', None)
@@ -102,9 +104,10 @@ def get_indexing_status() -> IndexingStatus:
                         analysis_file = os.path.join(cache_path, "temporal_analysis.json")
                         if os.path.exists(analysis_file):
                             if _DEBUG:
-                                print(f"[IndexingStatus] GET (cache file exists): marking ready", file=sys.stderr)
-                            _current_status = IndexingStatus(IndexingPhase.READY, 100.0, "Cached")
-                            return _current_status
+                                print(f"[IndexingStatus] GET (cache file exists, loading): showing loading state", file=sys.stderr)
+                            # DON'T mark as READY - data isn't loaded yet
+                            # Show a loading indicator instead of 0%
+                            return IndexingStatus(IndexingPhase.INDEXING, 99.0, "Loading cached analysis...")
     except Exception as e:
         if _DEBUG:
             print(f"[IndexingStatus] Cache check failed: {e}", file=sys.stderr)
