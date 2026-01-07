@@ -197,6 +197,46 @@ export function registerCommands(
         })
     );
 
+    // Clear worktrees command
+    context.subscriptions.push(
+        vscode.commands.registerCommand('portcullis.clearWorktrees', async () => {
+            if (!mcpClient.isConnected()) {
+                vscode.window.showWarningMessage('Portcullis is not connected. Please initialize first.');
+                return;
+            }
+
+            try {
+                const result = await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: 'Cleaning up orphaned worktrees...',
+                        cancellable: false
+                    },
+                    async () => {
+                        return await mcpClient.clearWorktrees();
+                    }
+                );
+
+                // Parse result to show appropriate message
+                if (result.includes('No orphaned worktrees found')) {
+                    vscode.window.showInformationMessage('No orphaned worktrees found. System is clean!');
+                } else if (result.includes('Directories removed')) {
+                    // Extract the freed space from the result
+                    const match = result.match(/Disk space freed:\*\* ([\d.]+) MB/);
+                    const freedMB = match ? match[1] : 'some';
+                    vscode.window.showInformationMessage(`Worktrees cleaned up. Freed ${freedMB} MB of disk space.`);
+                } else {
+                    vscode.window.showInformationMessage('Worktree cleanup complete.');
+                }
+
+                logger.info('Worktrees cleared', result);
+            } catch (error) {
+                logger.error('Failed to clear worktrees', error);
+                vscode.window.showErrorMessage(`Failed to clear worktrees: ${error instanceof Error ? error.message : 'Unknown error'}`);
+            }
+        })
+    );
+
     // Restart server command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.restartServer', async () => {

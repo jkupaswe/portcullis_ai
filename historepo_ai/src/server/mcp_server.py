@@ -377,6 +377,17 @@ async def list_tools():
             }
         ),
         Tool(
+            name="historepo_clear_worktrees",
+            description="Clean up orphaned git worktrees from previous analysis sessions. Frees disk space.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "max_age_hours": {"type": "integer", "default": 0, "description": "Remove worktrees older than this (0 = remove all)"},
+                    "repo_path": {"type": "string", "default": "."}
+                }
+            }
+        ),
+        Tool(
             name="search_commits_by_author",
             description="Search for commits by a specific author name.",
             inputSchema={
@@ -726,6 +737,37 @@ async def call_tool(name: str, arguments: dict):
             output += "No cached data found for this repository.\n\n"
 
         output += "Run **Start Analysis** to perform a fresh analysis.\n"
+
+        return [TextContent(type="text", text=output)]
+
+    # === historepo_clear_worktrees ===
+    if name == "historepo_clear_worktrees":
+        from services.temporal.worktree_gc import WorktreeGarbageCollector
+
+        max_age_hours = arguments.get("max_age_hours", 0)
+        gc = WorktreeGarbageCollector()
+
+        # Run garbage collection
+        stats = await gc.collect_garbage(max_age_hours=max_age_hours, dry_run=False)
+
+        # Build response
+        output = "# 🧹 Worktree Cleanup\n\n"
+
+        if stats.removed > 0:
+            output += f"## Cleaned Up\n"
+            output += f"- **Directories removed:** {stats.removed}\n"
+            output += f"- **Disk space freed:** {stats.bytes_freed / (1024 * 1024):.2f} MB\n\n"
+        elif stats.found == 0:
+            output += "No orphaned worktrees found. Your system is clean!\n\n"
+        else:
+            output += f"Found {stats.found} worktree(s) but none were removed.\n\n"
+
+        if stats.failed > 0:
+            output += f"## Errors\n"
+            output += f"- **Failed to remove:** {stats.failed}\n"
+            for error in stats.errors[:5]:  # Limit errors shown
+                output += f"  - {error}\n"
+            output += "\n"
 
         return [TextContent(type="text", text=output)]
 
