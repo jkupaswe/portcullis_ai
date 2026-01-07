@@ -357,10 +357,6 @@ export async function promptAndSetup(
         const result = await setupAgentFile(workspaceRoot);
         if (result.success) {
             await markAsPrompted(context, workspaceRoot);
-
-            // Refresh Copilot to recognize the new agent
-            await refreshCopilotAgents();
-
             vscode.window.showInformationMessage(
                 '✅ Historepo Agent enabled! The agent is now available in GitHub Copilot.',
                 'Open Copilot Chat'

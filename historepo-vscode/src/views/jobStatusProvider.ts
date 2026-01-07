@@ -109,7 +109,6 @@ export class JobStatusTreeProvider implements vscode.TreeDataProvider<JobTreeIte
         // Refresh on job updates
         jobManager.onJobUpdate(() => this.refresh());
         jobManager.onJobComplete(() => this.refresh());
-        jobManager.onJobsClear(() => this.refresh());
     }
 
     /**

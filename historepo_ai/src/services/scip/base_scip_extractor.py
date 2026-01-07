@@ -624,8 +624,7 @@ class SCIPExtractor(ABC):
                 else:
                     print(f"[SCIP] No store configured, skipping persistent check", file=sys.stderr)
             
-            # This is normal for first-time indexing or after cache clear - not an error
-            print(f"[SCIP] No cached parent found (checked {len(parent_commits)} ancestors) - will do full index", file=sys.stderr)
+            print(f"[SCIP] ✗ No cached parents found among {len(parent_commits)} ancestors", file=sys.stderr)
             return None
             
         except Exception as e:

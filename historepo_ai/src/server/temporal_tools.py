@@ -754,89 +754,29 @@ async def _handle_predict_change_impact(
 ) -> str:
     """
     Handle predict_change_impact with optional IDE search results.
-
-    Supports graceful degradation during indexing:
-    - If not ready + no IDE refs: return search patterns
-    - If not ready + has IDE refs: use IDE refs as primary analysis
-    - If ready: full SCIP analysis + optional IDE refs
+    
+    NEW: Supports 'additional_references' parameter for agent-discovered refs.
     """
-    from services.indexing_status import get_indexing_status
-
+    import sys
+    
     symbol_name = arguments.get("symbol_name", "")
     file_path = arguments.get("file_path")
     include_transitive = arguments.get("include_transitive", True)
     additional_references = arguments.get("additional_references", [])
-
+    
     if not symbol_name:
         return "Error: symbol_name is required"
-
-    # Check indexing status first
-    status = get_indexing_status()
 
     # Get dependency graph - try loading from cache if not in memory
     graph = getattr(temporal_service, '_nx_dependency_graph', None)
 
     if not graph:
         # Try to restore from cache before giving up
+        # Note: _load_analysis_state handles missing store internally
         if hasattr(temporal_service, '_load_analysis_state'):
             await temporal_service._load_analysis_state()
             graph = getattr(temporal_service, '_nx_dependency_graph', None)
 
-    # ========== QUICK MODE: Not ready AND no IDE refs ==========
-    if not status.is_ready and not graph and not additional_references:
-        output = f"# 🎯 `{symbol_name}` — Impact Analysis\n\n"
-        output += f"> ⏳ Indexing {status.progress_percent:.0f}% — use IDE search\n\n"
-        output += "## Action: Search for References\n\n"
-        output += "```\n"
-        output += f"{symbol_name}\n"
-        output += f"from .* import .*{symbol_name}\n"
-        output += f"{symbol_name}\\(\n"
-        output += "```\n\n"
-        output += "Then call again with `additional_references` from your search results.\n"
-        return output
-
-    # ========== QUICK MODE: Not ready BUT has IDE refs ==========
-    if not status.is_ready and not graph and additional_references:
-        ref_count = len(additional_references)
-        files = set(r.get("file", "") for r in additional_references if r.get("file"))
-
-        # Compute risk from IDE refs alone
-        if ref_count > 15:
-            risk, emoji = "critical", "🔴"
-        elif ref_count > 5:
-            risk, emoji = "high", "🟠"
-        elif ref_count > 2:
-            risk, emoji = "medium", "🟡"
-        else:
-            risk, emoji = "low", "🟢"
-
-        output = f"# 🎯 `{symbol_name}` — Impact Analysis\n\n"
-        output += f"> ⏳ Quick mode (IDE search results)\n\n"
-        output += f"## Risk: {emoji} {risk.upper()}\n\n"
-        output += f"**{ref_count} references** across **{len(files)} files** (from IDE search)\n\n"
-
-        # Group by file (condensed)
-        if len(files) <= 5:
-            output += "### Affected Files\n"
-            for f in sorted(files):
-                count = sum(1 for r in additional_references if r.get("file") == f)
-                output += f"- `{f}` ({count})\n"
-        else:
-            output += f"### Affected Files ({len(files)} total)\n"
-            for f in sorted(files)[:5]:
-                output += f"- `{f}`\n"
-            output += f"- ... and {len(files) - 5} more\n"
-
-        output += "\n### Recommendation\n"
-        if risk in ("critical", "high"):
-            output += "Major blast radius. Update all references before changing signature.\n"
-        else:
-            output += "Manageable scope. Ensure tests cover affected files.\n"
-
-        output += "\n---\n*Note: Based on IDE search only. Full SCIP analysis may find more.*"
-        return output
-
-    # ========== NO GRAPH (ready status but still no graph) ==========
     if not graph:
         return _format_no_graph_response(symbol_name)
     

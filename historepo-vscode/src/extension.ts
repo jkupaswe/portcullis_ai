@@ -85,12 +85,6 @@ export async function activate(
       contextManager.setContext(CONTEXT_KEYS.HAS_ACTIVE_JOBS, hasActiveJobs);
     });
 
-    // Hide status bar when all jobs are cleared
-    jobManager.onJobsClear(() => {
-      jobProgressStatusBar?.update(null);
-      contextManager.setContext(CONTEXT_KEYS.HAS_ACTIVE_JOBS, false);
-    });
-
     jobManager.onJobComplete((job) => {
       // Note: Status bar already updated by onJobUpdate which fires before onJobComplete
       // This handler only handles completion-specific logic (notifications, context)

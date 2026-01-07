@@ -2,8 +2,8 @@
   "name": "portcullis-vscode",
   "displayName": "Portcullis",
   "description": "Temporal Code Intelligence - Understand code history before making changes",
-  "version": "0.1.1",
-  "publisher": "portcullis",
+  "version": "0.1.0",
+  "publisher": "portcullis-ai",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
@@ -105,6 +105,12 @@
         "icon": "$(shield)"
       },
       {
+        "command": "portcullis.whyDoesThisExist",
+        "title": "Why Does This Code Exist?",
+        "category": "Portcullis",
+        "icon": "$(question)"
+      },
+      {
         "command": "portcullis.showSymbolHistory",
         "title": "Show Symbol History",
         "category": "Portcullis",
@@ -147,16 +153,10 @@
         "icon": "$(debug-stop)"
       },
       {
-        "command": "portcullis.clearCache",
-        "title": "Clear Cached Analysis",
+        "command": "portcullis.cancelJobFromTree",
+        "title": "Cancel This Job",
         "category": "Portcullis",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "portcullis.clearWorktrees",
-        "title": "Clear Orphaned Worktrees",
-        "category": "Portcullis",
-        "icon": "$(folder-library)"
+        "icon": "$(close)"
       },
       {
         "command": "portcullis.setupRepository",
@@ -223,6 +223,11 @@
           "when": "editorTextFocus && portcullis:initialized"
         },
         {
+          "command": "portcullis.whyDoesThisExist",
+          "group": "portcullis@2",
+          "when": "editorTextFocus && portcullis:initialized"
+        },
+        {
           "command": "portcullis.showSymbolHistory",
           "group": "portcullis@3",
           "when": "editorTextFocus && portcullis:hasAnalysis"
@@ -240,7 +245,18 @@
           "group": "navigation@2"
         }
       ],
-      "view/item/context": [],
+      "view/item/context": [
+        {
+          "command": "portcullis.cancelJobFromTree",
+          "when": "view == portcullis.jobs && viewItem == job-cancellable",
+          "group": "inline"
+        },
+        {
+          "command": "portcullis.cancelJobFromTree",
+          "when": "view == portcullis.jobs && viewItem == job-cancellable",
+          "group": "context@1"
+        }
+      ],
       "commandPalette": [
         {
           "command": "portcullis.startAnalysis",
@@ -255,16 +271,12 @@
           "when": "portcullis:initialized"
         },
         {
+          "command": "portcullis.whyDoesThisExist",
+          "when": "portcullis:initialized"
+        },
+        {
           "command": "portcullis.showSymbolHistory",
           "when": "portcullis:hasAnalysis"
-        },
-        {
-          "command": "portcullis.clearCache",
-          "when": "portcullis:initialized"
-        },
-        {
-          "command": "portcullis.clearWorktrees",
-          "when": "portcullis:initialized"
         }
       ]
     },

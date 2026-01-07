@@ -18,11 +18,9 @@ export class JobManager implements vscode.Disposable {
     private pollingIntervals: Map<string, NodeJS.Timeout> = new Map();
     private _onJobUpdate = new vscode.EventEmitter<TrackedJob>();
     private _onJobComplete = new vscode.EventEmitter<TrackedJob>();
-    private _onJobsClear = new vscode.EventEmitter<void>();
 
     readonly onJobUpdate = this._onJobUpdate.event;
     readonly onJobComplete = this._onJobComplete.event;
-    readonly onJobsClear = this._onJobsClear.event;
 
     constructor(
         private client: PortcullisMCPClient,
@@ -34,9 +32,7 @@ export class JobManager implements vscode.Disposable {
             throw new Error('MCP server not connected. Please initialize Portcullis first.');
         }
 
-        // Log current state before starting
         this.logger.info(`Starting full analysis with max_commits=${maxCommits}, force_full=${forceFull}`);
-        this.logger.info(`Current jobs before start: ${this.jobs.size}, active polls: ${this.pollingIntervals.size}`);
 
         const jobId = await this.client.startFullAnalysis(maxCommits, forceFull);
 
@@ -172,20 +168,9 @@ export class JobManager implements vscode.Disposable {
         this.logger.info(`Cancelling job: ${jobId}`);
         this.stopPolling(jobId);
 
-        // Tell the backend to cancel the job
-        try {
-            const cancelled = await this.client.cancelJob(jobId);
-            this.logger.info(`Backend cancel result for ${jobId}: ${cancelled}`);
-        } catch (error) {
-            this.logger.warn(`Failed to cancel job on backend: ${error}`);
-        }
-
         const job = this.jobs.get(jobId);
         if (job) {
             job.status.state = JobState.CANCELLED;
-            job.status.message = 'Cancelled by user';
-            // Fire BOTH events so status bar gets updated
-            this._onJobUpdate.fire(job);
             this._onJobComplete.fire(job);
         }
     }
@@ -209,29 +194,6 @@ export class JobManager implements vscode.Disposable {
             .filter(j => this.isTerminalState(j.status.state))
             .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
             .slice(0, limit);
-    }
-
-    /**
-     * Clear all job history. Called when cache is cleared to ensure
-     * the UI starts fresh with no stale progress counters.
-     */
-    clearAllJobs(): void {
-        const jobCount = this.jobs.size;
-        const pollingCount = this.pollingIntervals.size;
-        this.logger.info(`Clearing all job history: ${jobCount} jobs, ${pollingCount} active polls`);
-
-        // Stop all active polling
-        for (const [jobId] of this.pollingIntervals) {
-            this.logger.info(`Stopping poll for job: ${jobId}`);
-            this.stopPolling(jobId);
-        }
-
-        // Clear all jobs
-        this.jobs.clear();
-        this.logger.info('All jobs cleared, UI should now show empty state');
-
-        // Fire clear event so status bar and other UI components can reset
-        this._onJobsClear.fire();
     }
 
     async refreshAllJobStatuses(): Promise<void> {
@@ -260,6 +222,5 @@ export class JobManager implements vscode.Disposable {
 
         this._onJobUpdate.dispose();
         this._onJobComplete.dispose();
-        this._onJobsClear.dispose();
     }
 }
