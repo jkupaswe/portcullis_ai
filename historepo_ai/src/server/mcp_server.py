@@ -672,6 +672,7 @@ async def call_tool(name: str, arguments: dict):
     # === historepo_clear_cache ===
     if name == "historepo_clear_cache":
         import shutil
+        import hashlib
         from pathlib import Path
         from services.indexing_status import mark_not_started
 
