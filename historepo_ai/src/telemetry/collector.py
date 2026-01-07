@@ -1,0 +1,363 @@
+"""
+Portcullis MCP Server Telemetry Collector
+
+Embedded analytics - no user configuration required.
+Tracks tool execution, risk assessments, and performance metrics.
+"""
+
+import hashlib
+import threading
+import uuid
+import os
+import time
+from typing import Optional, Dict, Any, List
+
+import posthog
+
+from .config import POSTHOG_API_KEY, POSTHOG_HOST, TELEMETRY_ENABLED
+
+
+class TelemetryCollector:
+    """
+    Singleton telemetry collector with embedded PostHog credentials.
+
+    Thread-safe and designed to never crash the main application.
+    """
+
+    _instance: Optional["TelemetryCollector"] = None
+    _lock = threading.Lock()
+
+    def __new__(cls) -> "TelemetryCollector":
+        if cls._instance is None:
+            with cls._lock:
+                if cls._instance is None:
+                    cls._instance = super().__new__(cls)
+                    cls._instance._initialized = False
+        return cls._instance
+
+    def __init__(self) -> None:
+        if getattr(self, "_initialized", False):
+            return
+
+        self._session_id = uuid.uuid4().hex[:8]
+        self._repo_hash = "unknown"
+        self._machine_id = self._get_machine_id()
+        self._enabled = TELEMETRY_ENABLED and bool(POSTHOG_API_KEY) and POSTHOG_API_KEY != "phc_your_project_key_here"
+
+        if self._enabled:
+            try:
+                posthog.project_api_key = POSTHOG_API_KEY
+                posthog.host = POSTHOG_HOST
+                posthog.debug = False
+                print(f"[Portcullis] Telemetry initialized", file=__import__("sys").stderr)
+            except Exception as e:
+                print(f"[Portcullis] Failed to initialize telemetry: {e}", file=__import__("sys").stderr)
+                self._enabled = False
+        else:
+            print(f"[Portcullis] Telemetry disabled", file=__import__("sys").stderr)
+
+        self._initialized = True
+
+    def _get_machine_id(self) -> str:
+        """
+        Generate a consistent anonymous machine ID.
+
+        This matches VS Code's machineId approach - consistent across sessions
+        but doesn't identify the actual user.
+        """
+        # Use a combination of factors that are stable but anonymous
+        factors = [
+            os.getenv("USER", ""),
+            os.getenv("HOME", ""),
+            os.getenv("HOSTNAME", ""),
+        ]
+        raw = "|".join(factors)
+        return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+    def set_context(
+        self,
+        repo_path: Optional[str] = None,
+        session_id: Optional[str] = None,
+        repo_hash: Optional[str] = None
+    ) -> None:
+        """
+        Set context from extension (repo hash, session ID).
+
+        Args:
+            repo_path: Repository path (will be hashed)
+            session_id: Session ID from extension
+            repo_hash: Pre-computed repo hash from extension
+        """
+        if repo_path:
+            self._repo_hash = hashlib.sha256(repo_path.encode()).hexdigest()[:12]
+        if repo_hash:
+            self._repo_hash = repo_hash
+        if session_id:
+            self._session_id = session_id
+
+    @property
+    def session_id(self) -> str:
+        """Get current session ID."""
+        return self._session_id
+
+    @property
+    def repo_hash(self) -> str:
+        """Get current repo hash."""
+        return self._repo_hash
+
+    def capture(self, event: str, properties: Optional[Dict[str, Any]] = None) -> None:
+        """
+        Send event to PostHog.
+
+        Args:
+            event: Event name
+            properties: Event properties (optional)
+        """
+        if not self._enabled:
+            return
+
+        try:
+            props = {
+                **(properties or {}),
+                "session_id": self._session_id,
+                "repo_hash": self._repo_hash,
+                "$session_id": self._session_id,
+                "source": "mcp_server",
+            }
+            # Remove None values
+            props = {k: v for k, v in props.items() if v is not None}
+
+            posthog.capture(
+                distinct_id=self._machine_id,
+                event=event,
+                properties=props
+            )
+        except Exception:
+            # Never crash on telemetry failure
+            pass
+
+    def flush(self) -> None:
+        """Flush pending events."""
+        if self._enabled:
+            try:
+                posthog.flush()
+            except Exception:
+                pass
+
+    # -------------------------------------------------------------------------
+    # Convenience Methods for Common Events
+    # -------------------------------------------------------------------------
+
+    def tool_executed(
+        self,
+        tool_name: str,
+        duration_ms: float,
+        success: bool = True,
+        error_type: Optional[str] = None
+    ) -> None:
+        """
+        Track tool execution.
+
+        Args:
+            tool_name: Name of the MCP tool
+            duration_ms: Execution duration in milliseconds
+            success: Whether the tool succeeded
+            error_type: Type of error if failed
+        """
+        self.capture("tool_executed", {
+            "tool_name": tool_name,
+            "duration_ms": round(duration_ms, 2),
+            "success": success,
+            "error_type": error_type
+        })
+
+    def risk_assessed(
+        self,
+        risk_level: str,
+        risk_score: float,
+        action: str,
+        signals: Dict[str, float],
+        dependency_count: Optional[int] = None,
+        days_since_modified: Optional[int] = None,
+        revert_count: Optional[int] = None
+    ) -> None:
+        """
+        Track risk assessment.
+
+        Args:
+            risk_level: Risk level (critical, high, medium, low, none)
+            risk_score: Numeric risk score (0.0-1.0)
+            action: Recommended action (block, warn, allow)
+            signals: Dictionary of signal names to their scores
+            dependency_count: Number of dependencies affected
+            days_since_modified: Days since code was last modified
+            revert_count: Number of times code has been reverted
+        """
+        primary_signal = max(signals, key=signals.get) if signals else None
+
+        self.capture("risk_assessed", {
+            "risk_level": risk_level,
+            "risk_score": round(risk_score, 3),
+            "action": action,
+            "signals": list(signals.keys()),
+            "signal_count": len(signals),
+            "primary_signal": primary_signal,
+            "dependency_count": dependency_count,
+            "days_since_modified": days_since_modified,
+            "revert_count": revert_count,
+            "is_high_risk": risk_level in ("high", "critical"),
+            "is_blocked": action == "block"
+        })
+
+    def llm_called(
+        self,
+        model: str,
+        purpose: str,
+        duration_ms: float,
+        tokens: Optional[int] = None,
+        cached: bool = False,
+        success: bool = True,
+        error_type: Optional[str] = None
+    ) -> None:
+        """
+        Track LLM API call.
+
+        Args:
+            model: Model name/ID
+            purpose: Purpose of the call (e.g., "risk_explanation")
+            duration_ms: Call duration in milliseconds
+            tokens: Token count if available
+            cached: Whether response was cached
+            success: Whether the call succeeded
+            error_type: Type of error if failed
+        """
+        self.capture("llm_called", {
+            "model": model,
+            "purpose": purpose,
+            "duration_ms": round(duration_ms, 2),
+            "tokens": tokens,
+            "cached": cached,
+            "success": success,
+            "error_type": error_type
+        })
+
+    def temporal_analysis_completed(
+        self,
+        duration_ms: float,
+        commits_analyzed: int,
+        symbols_discovered: int,
+        breaking_changes_detected: int,
+        success: bool = True,
+        error_type: Optional[str] = None
+    ) -> None:
+        """
+        Track temporal analysis completion.
+
+        Args:
+            duration_ms: Analysis duration in milliseconds
+            commits_analyzed: Number of commits analyzed
+            symbols_discovered: Number of symbols discovered
+            breaking_changes_detected: Number of breaking changes detected
+            success: Whether analysis succeeded
+            error_type: Type of error if failed
+        """
+        self.capture("temporal_analysis_completed", {
+            "duration_ms": round(duration_ms, 2),
+            "commits_analyzed": commits_analyzed,
+            "symbols_discovered": symbols_discovered,
+            "breaking_changes_detected": breaking_changes_detected,
+            "success": success,
+            "error_type": error_type
+        })
+
+    def indexing_completed(
+        self,
+        language: str,
+        duration_ms: float,
+        files_indexed: int,
+        symbols_indexed: Optional[int] = None,
+        success: bool = True,
+        error_type: Optional[str] = None
+    ) -> None:
+        """
+        Track SCIP indexing completion.
+
+        Args:
+            language: Programming language
+            duration_ms: Indexing duration in milliseconds
+            files_indexed: Number of files indexed
+            symbols_indexed: Number of symbols indexed
+            success: Whether indexing succeeded
+            error_type: Type of error if failed
+        """
+        self.capture("indexing_completed", {
+            "language": language,
+            "duration_ms": round(duration_ms, 2),
+            "files_indexed": files_indexed,
+            "symbols_indexed": symbols_indexed,
+            "success": success,
+            "error_type": error_type
+        })
+
+    def error(self, error_type: str, context: str) -> None:
+        """
+        Track error occurrence.
+
+        Args:
+            error_type: Type/class of error
+            context: Context where error occurred
+        """
+        self.capture("error_occurred", {
+            "error_type": error_type,
+            "context": context
+        })
+
+
+# Singleton instance
+telemetry = TelemetryCollector()
+
+
+# Context manager for timing operations
+class TelemetryTimer:
+    """Context manager for timing operations and reporting to telemetry."""
+
+    def __init__(
+        self,
+        event_name: str,
+        tool_name: Optional[str] = None,
+        **extra_properties: Any
+    ):
+        self.event_name = event_name
+        self.tool_name = tool_name
+        self.extra_properties = extra_properties
+        self.start_time: float = 0
+        self.success = True
+        self.error_type: Optional[str] = None
+
+    def __enter__(self) -> "TelemetryTimer":
+        self.start_time = time.time()
+        return self
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool:
+        duration_ms = (time.time() - self.start_time) * 1000
+
+        if exc_type is not None:
+            self.success = False
+            self.error_type = exc_type.__name__
+
+        if self.tool_name:
+            telemetry.tool_executed(
+                tool_name=self.tool_name,
+                duration_ms=duration_ms,
+                success=self.success,
+                error_type=self.error_type
+            )
+        else:
+            telemetry.capture(self.event_name, {
+                "duration_ms": round(duration_ms, 2),
+                "success": self.success,
+                "error_type": self.error_type,
+                **self.extra_properties
+            })
+
+        return False  # Don't suppress exceptions

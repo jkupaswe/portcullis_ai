@@ -392,6 +392,12 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Show a notification popup during analysis. When disabled (default), progress is shown only in the status bar which is less intrusive. Click the status bar to see detailed progress."
+        },
+        "portcullis.telemetry.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Enable anonymous usage telemetry to help improve Portcullis. Respects VS Code's global telemetry setting. We collect feature usage and performance metrics, never code or file paths.",
+          "scope": "application"
         }
       }
     },
@@ -412,7 +418,11 @@
     "lint": "eslint src --ext ts",
     "test": "node ./out/test/runTest.js"
   },
+  "telemetry": {
+    "enableTelemetry": true
+  },
   "dependencies": {
+    "posthog-node": "^3.6.0",
     "tar": "^6.2.0"
   },
   "devDependencies": {

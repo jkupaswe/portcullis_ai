@@ -6,6 +6,7 @@ import { PortcullisMCPClient } from "./client";
 import { Logger } from "../utils/logger";
 import { getConfig } from "../utils/config";
 import { RuntimePythonInstaller } from "../python/runtimeInstaller";
+import { telemetry } from "../telemetry";
 
 export class MCPLifecycleManager implements vscode.Disposable {
   private isStarting = false;
@@ -50,6 +51,10 @@ export class MCPLifecycleManager implements vscode.Disposable {
         `MCP server crashed ${this.restartCount} times in the last minute. ` +
         `Not restarting to prevent restart loop. Use "Portcullis: Restart Server" to try again.`
       );
+
+      // Track restart loop
+      telemetry.serverEvent('restart_loop', { restart_count: this.restartCount });
+
       vscode.window.showErrorMessage(
         `Portcullis server crashed repeatedly. Click "Restart" to try again.`,
         "Restart"
@@ -66,6 +71,12 @@ export class MCPLifecycleManager implements vscode.Disposable {
       `MCP server exited unexpectedly (code=${code}, signal=${signal}). ` +
       `Auto-restarting (attempt ${this.restartCount}/${MCPLifecycleManager.MAX_RESTARTS})...`
     );
+
+    // Track server crash
+    telemetry.serverEvent('crashed', {
+      exit_code: code ?? undefined,
+      restart_attempt: this.restartCount
+    });
 
     // Brief delay before restart to avoid rapid restart loops
     await new Promise(resolve => setTimeout(resolve, 2000));
@@ -93,6 +104,7 @@ export class MCPLifecycleManager implements vscode.Disposable {
 
     this.isStarting = true;
     this.currentWorkspace = workspaceRoot;
+    const startTime = Date.now();
 
     try {
       const serverPath = this.resolveServerPath();
@@ -106,6 +118,9 @@ export class MCPLifecycleManager implements vscode.Disposable {
 
       await this.client.connect(pythonPath, serverPath, workspaceRoot, timeout);
       this.logger.info("MCP server started successfully");
+
+      // Track server start
+      telemetry.serverEvent('started', { startup_duration_ms: Date.now() - startTime });
     } catch (error) {
       this.logger.error("Failed to start MCP server", error);
       throw error;
@@ -117,6 +132,7 @@ export class MCPLifecycleManager implements vscode.Disposable {
   async stop(): Promise<void> {
     await this.client.disconnect();
     this.currentWorkspace = undefined;
+    telemetry.serverEvent('stopped');
   }
 
   async restart(): Promise<void> {

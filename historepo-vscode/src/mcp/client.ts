@@ -14,6 +14,7 @@ import {
 } from "./protocol";
 import { Logger } from "../utils/logger";
 import { getConfig } from "../utils/config";
+import { telemetry } from "../telemetry";
 
 interface PendingRequest {
   resolve: (result: unknown) => void;
@@ -459,16 +460,37 @@ export class PortcullisMCPClient extends EventEmitter {
     args: Record<string, unknown>,
     timeout: number = 60000
   ): Promise<MCPToolResult> {
-    const result = (await this.sendRequest(
-      "tools/call",
-      {
-        name,
-        arguments: args,
-      },
-      timeout
-    )) as MCPToolResult;
+    const startTime = Date.now();
+    telemetry.mcpToolInvoked(name, Object.keys(args).length > 0);
 
-    return result;
+    // Add telemetry context to arguments for session correlation
+    const enrichedArgs = {
+      ...args,
+      _telemetry: {
+        session_id: telemetry.sessionId,
+        repo_hash: telemetry.repoHash,
+      },
+    };
+
+    try {
+      const result = (await this.sendRequest(
+        "tools/call",
+        {
+          name,
+          arguments: enrichedArgs,
+        },
+        timeout
+      )) as MCPToolResult;
+
+      telemetry.mcpToolCompleted(name, Date.now() - startTime, true);
+      return result;
+    } catch (error) {
+      const errorType = error instanceof Error
+        ? (error.message.includes("timeout") ? "timeout" : "execution")
+        : "unknown";
+      telemetry.mcpToolCompleted(name, Date.now() - startTime, false, errorType);
+      throw error;
+    }
   }
 
   // ============== High-Level Tool Methods ==============

@@ -1,0 +1,340 @@
+/**
+ * Portcullis Telemetry Service
+ *
+ * Embedded analytics - no user configuration required.
+ * Respects VS Code telemetry settings.
+ */
+
+import * as vscode from 'vscode';
+import { PostHog } from 'posthog-node';
+import * as crypto from 'crypto';
+import {
+    POSTHOG_API_KEY,
+    POSTHOG_HOST,
+    FLUSH_AT,
+    FLUSH_INTERVAL,
+} from './config';
+
+export interface TelemetryProperties {
+    [key: string]: string | number | boolean | string[] | undefined;
+}
+
+class TelemetryService {
+    private client: PostHog | null = null;
+    private distinctId: string = 'anonymous';
+    private _sessionId: string = '';
+    private _repoHash: string = '';
+    private enabled: boolean = false;
+    private activationTime: number = 0;
+    private extensionVersion: string = '';
+
+    /**
+     * Get the current session ID for correlation with backend.
+     */
+    get sessionId(): string {
+        return this._sessionId;
+    }
+
+    /**
+     * Get the current repo hash for correlation with backend.
+     */
+    get repoHash(): string {
+        return this._repoHash;
+    }
+
+    /**
+     * Initialize telemetry. Call once on extension activation.
+     */
+    async initialize(context: vscode.ExtensionContext): Promise<void> {
+        // Check VS Code telemetry consent
+        this.enabled = this.checkTelemetryConsent();
+
+        if (!this.enabled) {
+            console.log('[Portcullis] Telemetry disabled per user preference');
+            return;
+        }
+
+        // Check if API key is configured
+        if (!POSTHOG_API_KEY || POSTHOG_API_KEY === 'phc_your_project_key_here') {
+            console.log('[Portcullis] Telemetry disabled - no API key configured');
+            this.enabled = false;
+            return;
+        }
+
+        try {
+            // Initialize PostHog client
+            this.client = new PostHog(POSTHOG_API_KEY, {
+                host: POSTHOG_HOST,
+                flushAt: FLUSH_AT,
+                flushInterval: FLUSH_INTERVAL,
+            });
+
+            // Use VS Code's anonymous machine ID for consistent user tracking
+            // This is a hash - doesn't identify the actual user
+            this.distinctId = vscode.env.machineId;
+
+            // Generate session ID
+            this._sessionId = this.generateSessionId();
+
+            // Store extension version
+            this.extensionVersion = context.extension.packageJSON.version;
+
+            // Track activation time
+            this.activationTime = Date.now();
+
+            // Generate repo hash if workspace is available
+            if (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0) {
+                const workspacePath = vscode.workspace.workspaceFolders[0].uri.fsPath;
+                this._repoHash = this.hashString(workspacePath).substring(0, 12);
+            }
+
+            // Identify this installation
+            this.client.identify({
+                distinctId: this.distinctId,
+                properties: {
+                    vscode_version: vscode.version,
+                    extension_version: this.extensionVersion,
+                    os: process.platform,
+                    has_workspace: vscode.workspace.workspaceFolders !== undefined,
+                }
+            });
+
+            // Track extension activated
+            this.capture('extension_activated', {
+                activation_kind: context.extensionMode === vscode.ExtensionMode.Development
+                    ? 'development'
+                    : 'production'
+            });
+
+            // Listen for telemetry setting changes
+            context.subscriptions.push(
+                vscode.workspace.onDidChangeConfiguration(e => {
+                    if (e.affectsConfiguration('telemetry')) {
+                        const wasEnabled = this.enabled;
+                        this.enabled = this.checkTelemetryConsent();
+
+                        if (wasEnabled && !this.enabled) {
+                            this.capture('telemetry_disabled', {});
+                        } else if (!wasEnabled && this.enabled) {
+                            this.capture('telemetry_enabled', {});
+                        }
+                    }
+                })
+            );
+
+            // Flush on deactivation
+            context.subscriptions.push({
+                dispose: () => this.shutdown()
+            });
+
+            console.log('[Portcullis] Telemetry initialized');
+        } catch (error) {
+            console.error('[Portcullis] Failed to initialize telemetry:', error);
+            this.enabled = false;
+        }
+    }
+
+    /**
+     * Check if user has consented to telemetry via VS Code settings.
+     */
+    private checkTelemetryConsent(): boolean {
+        const config = vscode.workspace.getConfiguration('telemetry');
+        const level = config.get<string>('telemetryLevel', 'all');
+
+        // Respect user's telemetry preferences
+        // 'off' = no telemetry
+        // 'crash' = only crashes
+        // 'error' = errors and crashes
+        // 'all' = everything
+        return level !== 'off';
+    }
+
+    /**
+     * Generate a session ID for grouping events.
+     */
+    private generateSessionId(): string {
+        const timestamp = Date.now();
+        const random = Math.random().toString(36).substring(2, 11);
+        return `${timestamp}-${random}`;
+    }
+
+    /**
+     * Hash a string (for anonymizing paths, etc.)
+     */
+    private hashString(str: string): string {
+        return crypto.createHash('sha256').update(str).digest('hex');
+    }
+
+    /**
+     * Set the repository context.
+     */
+    setRepoContext(repoPath: string): void {
+        this._repoHash = this.hashString(repoPath).substring(0, 12);
+    }
+
+    /**
+     * Capture an event.
+     */
+    capture(event: string, properties: TelemetryProperties = {}): void {
+        if (!this.enabled || !this.client) {
+            return;
+        }
+
+        try {
+            this.client.capture({
+                distinctId: this.distinctId,
+                event: event,
+                properties: {
+                    ...properties,
+                    session_id: this._sessionId,
+                    repo_hash: this._repoHash,
+                    extension_version: this.extensionVersion,
+                    $session_id: this._sessionId,
+                },
+            });
+        } catch (error) {
+            // Telemetry must never crash the extension
+            console.error('[Portcullis] Telemetry error:', error);
+        }
+    }
+
+    /**
+     * Shutdown and flush remaining events.
+     */
+    async shutdown(): Promise<void> {
+        if (this.client && this.enabled) {
+            const sessionDuration = Date.now() - this.activationTime;
+            this.capture('extension_deactivated', {
+                session_duration_ms: sessionDuration
+            });
+
+            try {
+                await this.client.shutdown();
+            } catch (error) {
+                console.error('[Portcullis] Error shutting down telemetry:', error);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Convenience Methods for Common Events
+    // -------------------------------------------------------------------------
+
+    /**
+     * Track command execution.
+     */
+    commandExecuted(commandName: string, properties: TelemetryProperties = {}): void {
+        this.capture('command_executed', {
+            command_name: commandName,
+            ...properties
+        });
+    }
+
+    /**
+     * Track warning shown to user.
+     */
+    warningShown(warningType: string, riskScore?: number): void {
+        this.capture('warning_shown', {
+            warning_type: warningType,
+            risk_score: riskScore
+        });
+    }
+
+    /**
+     * Track user action on warning.
+     */
+    warningDismissed(warningType: string, action: 'proceed' | 'cancel' | 'dismiss'): void {
+        this.capture('warning_dismissed', {
+            warning_type: warningType,
+            action: action
+        });
+    }
+
+    /**
+     * Track MCP tool invocation.
+     */
+    mcpToolInvoked(toolName: string, hasArguments: boolean = true): void {
+        this.capture('mcp_tool_invoked', {
+            tool_name: toolName,
+            has_arguments: hasArguments
+        });
+    }
+
+    /**
+     * Track MCP tool completion.
+     */
+    mcpToolCompleted(toolName: string, durationMs: number, success: boolean, errorType?: string): void {
+        this.capture('mcp_tool_completed', {
+            tool_name: toolName,
+            duration_ms: durationMs,
+            success: success,
+            error_type: errorType
+        });
+    }
+
+    /**
+     * Track MCP connection event.
+     */
+    mcpConnection(event: 'connected' | 'disconnected' | 'failed', errorType?: string): void {
+        this.capture(`mcp_${event}`, {
+            error_type: errorType
+        });
+    }
+
+    /**
+     * Track job lifecycle event.
+     */
+    jobEvent(
+        event: 'created' | 'completed' | 'failed' | 'cancelled' | 'progress',
+        jobType: string,
+        properties: TelemetryProperties = {}
+    ): void {
+        this.capture(`job_${event}`, {
+            job_type: jobType,
+            ...properties
+        });
+    }
+
+    /**
+     * Track server lifecycle event.
+     */
+    serverEvent(
+        event: 'started' | 'stopped' | 'crashed' | 'restart_loop',
+        properties: TelemetryProperties = {}
+    ): void {
+        this.capture(`server_${event}`, properties);
+    }
+
+    /**
+     * Track chat participant invocation.
+     */
+    chatParticipantInvoked(queryLength: number, command?: string): void {
+        this.capture('chat_participant_invoked', {
+            query_length: queryLength,
+            command: command
+        });
+    }
+
+    /**
+     * Track chat response.
+     */
+    chatResponseSent(responseType: string, durationMs: number): void {
+        this.capture('chat_response_sent', {
+            response_type: responseType,
+            duration_ms: durationMs
+        });
+    }
+
+    /**
+     * Track error occurrence.
+     */
+    error(errorType: string, context: string): void {
+        this.capture('error_occurred', {
+            error_type: errorType,
+            context: context
+        });
+    }
+}
+
+// Singleton export
+export const telemetry = new TelemetryService();

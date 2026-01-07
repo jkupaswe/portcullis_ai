@@ -7,11 +7,15 @@ Auto-detects git repository from workspace - no configuration needed.
 import asyncio
 import os
 import sys
+import time
 import traceback
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import Tool, TextContent
+
+# Import telemetry
+from telemetry import telemetry
 
 # Add the src directory to the path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -417,7 +421,16 @@ async def list_tools():
 @server.call_tool()
 async def call_tool(name: str, arguments: dict):
     """Handle tool invocations from GitHub Copilot."""
-    
+    start_time = time.time()
+
+    # Extract telemetry context from arguments (passed from VS Code extension)
+    telemetry_ctx = arguments.pop("_telemetry", {})
+    if telemetry_ctx:
+        telemetry.set_context(
+            session_id=telemetry_ctx.get("session_id"),
+            repo_hash=telemetry_ctx.get("repo_hash")
+        )
+
     # === Enhanced logging for repo resolution ===
     print(f"\n{'='*60}", file=sys.stderr)
     print(f"[Historepo.AI] call_tool: {name}", file=sys.stderr)
@@ -452,27 +465,34 @@ async def call_tool(name: str, arguments: dict):
     except Exception as e:
         print(f"[Historepo.AI] ✗ Failed to get services: {e}", file=sys.stderr)
         traceback.print_exc(file=sys.stderr)
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=False, error_type="service_init")
         raise
-    
+
     # Check if it's a SCIP tool
     scip_tool_names = [t.name for t in get_scip_tools()]
     if name in scip_tool_names:
         services = get_services(repo_path)
         if services.get("scip") is None:
+            telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
             return [TextContent(type="text", text="SCIP service not available.")]
-        return await handle_scip_tool(name, arguments, services["scip"])
+        result = await handle_scip_tool(name, arguments, services["scip"])
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
+        return result
     
     # Check if it's an installer tool
     installer_tool_names = [t.name for t in get_installer_tools()]
     if name in installer_tool_names:
         services = get_services(repo_path)
-        return await handle_installer_tool(name, arguments, services["repo_path"])
+        result = await handle_installer_tool(name, arguments, services["repo_path"])
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
+        return result
     
     # Check if it's a temporal tool (NEW)
     temporal_tool_names = [t.name for t in get_temporal_tools()]
     if name in temporal_tool_names:
         services = get_services(repo_path)
         if services.get("temporal") is None:
+            telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
             return [TextContent(
                 type="text",
                 text="⚠️ **Temporal SCIP service not available**\n\n"
@@ -481,7 +501,9 @@ async def call_tool(name: str, arguments: dict):
                      "2. Required dependencies are missing\n\n"
                      "Run `historepo_status` to check service availability."
             )]
-        return await handle_temporal_tool(name, arguments, services["temporal"])
+        result = await handle_temporal_tool(name, arguments, services["temporal"])
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
+        return result
     
     # Check if it's a semantic tool (NEW)
     semantic_tool_names = [t.name for t in get_semantic_tools()]
@@ -559,38 +581,46 @@ async def call_tool(name: str, arguments: dict):
             
         # Final validation before calling semantic tool
         if not scip_index or not scip_index.get("documents"):
+            telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
             return [TextContent(
                 type="text",
                 text=f"❌ **No SCIP Index Available**\n\n"
                      f"No semantic index found for repository: `{services['repo_path']}`\n\n"
                      f"Run `index_repository` first to build the semantic index."
             )]
-        
-        return await handle_semantic_tool(name, arguments, scip_index, services["repo_path"])
+
+        result = await handle_semantic_tool(name, arguments, scip_index, services["repo_path"])
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
+        return result
     
     # Check if it's a sentinel tool (NEW)
     sentinel_tool_names = [t.name for t in get_sentinel_tools()]
     if name in sentinel_tool_names:
         services = get_services(repo_path)
         if services.get("sentinel") is None:
+            telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
             return [TextContent(
                 type="text",
                 text="⚠️ **History Sentinel not available**\n\n"
                     "The sentinel service requires temporal analysis to be run first.\n\n"
                     "Run `analyze_repository_temporal` to enable sentinel features."
             )]
-        return await handle_sentinel_tool(name, arguments, services["sentinel"])
+        result = await handle_sentinel_tool(name, arguments, services["sentinel"])
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
+        return result
     
     # NEW: Check if it's an agentic tool
     agentic_tool_names = [t.name for t in get_agentic_tools()]
     if name in agentic_tool_names:
         services = get_services(repo_path)
-        return await handle_agentic_tool(name, arguments, services)
+        result = await handle_agentic_tool(name, arguments, services)
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
+        return result
     
     # Handle original tools
     services = get_services(repo_path)
     git_service = services["git"]
-    
+
     # === historepo_status ===
     if name == "historepo_status":
         status = "# 🔍 Historepo.AI Status\n\n"
@@ -646,16 +676,18 @@ async def call_tool(name: str, arguments: dict):
         else:
             status += f"- Temporal Index Service: ❌ Not available\n"
 
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return [TextContent(type="text", text=status)]
-    
+
     # === Original Tools ===
     if name == "get_file_history":
         file_path = arguments["file_path"]
         commits = git_service.get_file_commits(file_path)
         
         if not commits:
+            telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
             return [TextContent(
-                type="text", 
+                type="text",
                 text=f"No commit history found for `{file_path}` in repository `{services['repo_path']}`.\n\nThe file may not exist or has no commits."
             )]
         
@@ -671,9 +703,10 @@ async def call_tool(name: str, arguments: dict):
         
         if len(commits) > 20:
             narrative += f"\n*...and {len(commits) - 20} more commits*\n"
-        
+
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return [TextContent(type="text", text=narrative)]
-    
+
     elif name == "get_commit_intent":
         commit_hash = arguments["commit_hash"]
         commit = git_service.repo.commit(commit_hash)
@@ -703,9 +736,10 @@ async def call_tool(name: str, arguments: dict):
         if len(diff) > 3000:
             result += "\n... (truncated)"
         result += "\n```"
-        
+
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return [TextContent(type="text", text=result)]
-    
+
     elif name == "get_recent_changes":
         limit = arguments.get("limit", 10)
         commits = git_service.get_commit_history(limit=limit)
@@ -722,17 +756,19 @@ async def call_tool(name: str, arguments: dict):
             narrative += f"**Author:** {commit.author.name}\n"
             narrative += f"**Files Changed:** {files_changed}\n"
             narrative += f"**Message:** {commit.message.strip()}\n\n"
-        
+
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return [TextContent(type="text", text=narrative)]
-    
+
     elif name == "search_commits_by_author":
         author_name = arguments["author_name"]
         limit = arguments.get("limit", 20)
         commits = git_service.get_commits_by_author(author_name, limit=limit)
         
         if not commits:
+            telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
             return [TextContent(
-                type="text", 
+                type="text",
                 text=f"No commits found by author matching '{author_name}' in `{services['repo_path']}`"
             )]
         
@@ -743,18 +779,21 @@ async def call_tool(name: str, arguments: dict):
         for commit in commits:
             date_str = commit.committed_datetime.strftime('%Y-%m-%d %H:%M')
             narrative += f"- **{commit.hexsha[:8]}** ({date_str}): {commit.message.strip()}\n"
-        
+
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return [TextContent(type="text", text=narrative)]
-    
+
     elif name == "get_file_blame":
         file_path = arguments["file_path"]
         blame_info = git_service.get_file_blame(file_path)
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return [TextContent(type="text", text=blame_info)]
-    
+
     # === Temporal Coupling Analysis ===
     elif name == "get_impact_analysis":
         coupling_service = services.get("coupling")
         if not coupling_service:
+            telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
             return [TextContent(
                 type="text",
                 text="⚠️ Coupling analysis unavailable. Install networkx: `pip install networkx`"
@@ -800,14 +839,16 @@ async def call_tool(name: str, arguments: dict):
             if result.insufficient_history:
                 narrative += "\n*This may be because the file is new or has limited commit history.*\n"
 
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return [TextContent(type="text", text=narrative)]
-    
+
     # === Living Legend ===
     elif name == "get_living_legend":
         legend_service = services.get("legend")
         
         if not legend_service:
             error_msg = services.get("legend_error", "Unknown error")
+            telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
             return [TextContent(
                 type="text",
                 text=f"⚠️ **Living Legend unavailable**\n\n"
@@ -868,10 +909,12 @@ async def call_tool(name: str, arguments: dict):
                         narrative += f"**Major Changes:** {', '.join(epoch.major_changes)}\n"
                     
                     narrative += "\n"
-            
+
+            telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
             return [TextContent(type="text", text=narrative)]
-            
+
         except Exception as e:
+            telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=False, error_type=type(e).__name__)
             return [TextContent(
                 type="text",
                 text=f"❌ Error generating Living Legend for `{file_path}`:\n\n"
@@ -882,50 +925,55 @@ async def call_tool(name: str, arguments: dict):
     # === Quick Summary ===
     elif name == "get_file_summary":
         file_path = arguments["file_path"]
-        
+
         legend_service = services.get("legend")
         if legend_service:
             try:
                 summary = await legend_service.get_quick_summary(file_path)
+                telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
                 return [TextContent(type="text", text=summary)]
             except Exception:
                 pass
-        
+
         # Fallback without LLM
         commits = git_service.get_file_commits(file_path, limit=10)
         if commits:
             summary = f"`{file_path}`: {len(commits)}+ commits, last by {commits[0].author.name}"
         else:
             summary = f"No history found for `{file_path}` in `{services['repo_path']}`"
-        
+
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return [TextContent(type="text", text=summary)]
     
     # === Coupling Stats ===
     elif name == "get_coupling_stats":
         coupling_service = services.get("coupling")
         if not coupling_service:
+            telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
             return [TextContent(
                 type="text",
                 text="⚠️ Coupling analysis unavailable. Install networkx: `pip install networkx`"
             )]
-        
+
         await coupling_service.build_coupling_graph()
         stats = coupling_service.get_graph_stats()
-        
+
         narrative = "# 📊 Repository Coupling Statistics\n\n"
         narrative += f"**Repository:** {services['repo_path']}\n\n"
         narrative += f"**Total Files Tracked:** {stats['total_files']}\n"
         narrative += f"**Coupling Relationships:** {stats['total_coupling_edges']}\n"
         narrative += f"**Average Coupling Strength:** {stats['average_coupling'] * 100:.1f}%\n\n"
-        
+
         if stats.get("most_coupled_files"):
             narrative += "## 🔝 Most Connected Files\n\n"
             for file, degree in stats["most_coupled_files"]:
                 narrative += f"- `{file}` — {degree} connections\n"
-        
+
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return [TextContent(type="text", text=narrative)]
-    
+
     else:
+        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return [TextContent(type="text", text=f"Unknown tool: {name}")]
         
     # except Exception as e:

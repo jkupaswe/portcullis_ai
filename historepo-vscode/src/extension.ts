@@ -12,6 +12,7 @@ import { JobStatusTreeProvider } from "./views/jobStatusProvider";
 import { registerChatParticipant } from "./chat/participant";
 import { registerMCPServerProvider } from "./mcp/serverProvider";
 import { shouldPromptForSetup, promptAndSetup } from "./utils/agentSetup";
+import { telemetry } from "./telemetry";
 
 let mcpClient: PortcullisMCPClient | undefined;
 let lifecycleManager: MCPLifecycleManager | undefined;
@@ -29,6 +30,9 @@ export async function activate(
   try {
     logger = new Logger("Portcullis");
     logger.info("Activating Portcullis extension...");
+
+    // Initialize telemetry early (respects VS Code telemetry consent)
+    await telemetry.initialize(context);
 
     const contextManager = new ContextManager();
     context.subscriptions.push(contextManager);
@@ -77,6 +81,15 @@ export async function activate(
         CONTEXT_KEYS.INITIALIZED,
         status === "connected"
       );
+
+      // Track MCP connection events
+      if (status === "connected") {
+        telemetry.mcpConnection("connected");
+      } else if (status === "disconnected") {
+        telemetry.mcpConnection("disconnected");
+      } else if (status === "error") {
+        telemetry.mcpConnection("failed", "connection_error");
+      }
     });
 
     jobManager.onJobUpdate((job) => {
@@ -146,6 +159,7 @@ export async function activate(
         }
       } catch (error) {
         logger.error("Failed to start MCP server on activation", error);
+        telemetry.error("mcp_start_failed", "activation");
 
         const choice = await vscode.window.showErrorMessage(
           "Portcullis failed to start the analysis server. The extension will have limited functionality.",
@@ -175,6 +189,7 @@ export async function activate(
   } catch (error) {
     console.error("🏰 PORTCULLIS: Activation failed!", error);
     logger?.error("Extension activation failed, running in degraded mode", error);
+    telemetry.error("activation_failed", "extension");
     vscode.window.showWarningMessage(
       "Portcullis loaded with limited functionality. Check the Output panel for details.",
       "View Logs"

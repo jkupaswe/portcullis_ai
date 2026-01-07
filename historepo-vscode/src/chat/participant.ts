@@ -7,6 +7,7 @@ import { PortcullisMCPClient } from "../mcp/client";
 import { MCPLifecycleManager } from "../mcp/lifecycle";
 import { Logger } from "../utils/logger";
 import { JobManager } from '../jobs/jobManager';
+import { telemetry } from '../telemetry';
 
 const PARTICIPANT_ID = "portcullis.participant";
 
@@ -31,6 +32,9 @@ export function registerChatParticipant(
     stream: vscode.ChatResponseStream,
     token: vscode.CancellationToken
   ): Promise<vscode.ChatResult> => {
+    const startTime = Date.now();
+    telemetry.chatParticipantInvoked(request.prompt.length, request.command);
+
     // Auto-connect if not already connected
     if (!mcpClient.isConnected()) {
       const workspaceRoot = getWorkspaceRoot();
@@ -265,6 +269,7 @@ Try being more specific or use a slash command.`);
       }
     } catch (error) {
       logger.error("Chat participant error:", error);
+      telemetry.error("chat_participant_error", command ?? "no_command");
       stream.markdown(
         `\n\n❌ Error: ${
           error instanceof Error ? error.message : "Unknown error"
@@ -272,6 +277,7 @@ Try being more specific or use a slash command.`);
       );
     }
 
+    telemetry.chatResponseSent(command ?? "general", Date.now() - startTime);
     return { metadata: { command: command ?? "" } };
   };
 
