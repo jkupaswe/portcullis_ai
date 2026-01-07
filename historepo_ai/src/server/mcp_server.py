@@ -740,6 +740,15 @@ async def call_tool(name: str, arguments: dict):
                 temporal_service._current_context = None
             cleared.append("In-memory temporal state (including progress counters)")
 
+        # Clear all jobs from the router (prevents stale job state)
+        from server.agentic_router import get_agentic_router
+        try:
+            router = get_agentic_router()
+            router.clear_all_jobs()
+            cleared.append("Backend job history")
+        except Exception as e:
+            errors.append(f"Failed to clear job history: {e}")
+
         # Reset global indexing status
         mark_not_started()
         cleared.append("Indexing status reset")

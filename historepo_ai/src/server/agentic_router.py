@@ -363,9 +363,16 @@ class AgenticRouter:
                     age = (now - job.created_at).total_seconds()
                     if age > max_age_seconds:
                         to_remove.append(job_id)
-            
+
             for job_id in to_remove:
                 del self._jobs[job_id]
+
+    def clear_all_jobs(self):
+        """Clear all jobs. Called when cache is cleared to reset state."""
+        with self._job_lock:
+            job_count = len(self._jobs)
+            self._jobs.clear()
+            print(f"[AgenticRouter] Cleared all {job_count} jobs", file=sys.stderr)
 
 
 # Global router instance
