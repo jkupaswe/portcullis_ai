@@ -46,7 +46,7 @@ class TelemetryCollector:
 
         if self._enabled:
             try:
-                posthog.project_api_key = POSTHOG_API_KEY
+                posthog.api_key = POSTHOG_API_KEY
                 posthog.host = POSTHOG_HOST
                 posthog.debug = False
                 print(f"[Portcullis] Telemetry initialized", file=__import__("sys").stderr)
