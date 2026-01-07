@@ -250,29 +250,43 @@ is_dead = recent_zero and had_callers_historically
 
 ## Architectural Vitals
 
-### The Health Scorecard
+### V1 Design Principle: Observe First, Enforce Later
 
-Not a single score, but a **vitals panel** - like a patient's vital signs:
+**Ship the telescope before the laser.**
+
+Making assertions requires user trust earned through accurate observation. V1 surfaces data; V2+ may enforce.
+
+### V1 Enforcement Boundary
+
+| Feature | V1 Behavior | Rationale |
+|---------|-------------|-----------|
+| **Cycles** | **ENFORCE** | Objectively problematic in any codebase |
+| **Bedrock** | **OBSERVE** | Requires layer config we don't have |
+| **Depth** | **OBSERVE** | Varies by architecture |
+| **Blast radius** | **OBSERVE** | Varies by architecture |
+| **Hotspots** | **OBSERVE** | Subjective interpretation |
+
+### Vitals Panel (V1)
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                    Architectural Vitals                          │
+│                    Architectural Vitals v1.2                     │
 ├─────────────────────────────────────────────────────────────────┤
-│  CYCLES                                                          │
+│  CYCLES (Enforced)                                               │
 │  ├── is_cycle_free: bool                                         │
 │  ├── cycles: List[CycleInfo]                                     │
 │  │   ├── size (determines severity)                              │
 │  │   └── agent_fixable: bool                                     │
 │  └── cycle_growth_trajectory (temporal)                          │
 │                                                                  │
-│  BEDROCK                                                         │
-│  ├── bedrock_files: Set[str] (foundation files)                  │
-│  ├── bedrock_unpolluted: bool                                    │
-│  └── pollution_events (temporal)                                 │
+│  BEDROCK (Observed - No Judgment)                                │
+│  ├── bedrock_files: List[BedrockFile]  # high in-degree          │
+│  │   ├── in_degree, out_degree, internal_imports                 │
+│  └── import_changes: List[Dict]  # temporal, no judgment         │
 │                                                                  │
-│  STRUCTURE                                                       │
-│  ├── max_depth                                                   │
-│  ├── avg_blast_radius                                            │
+│  STRUCTURE (Observed - No Threshold)                             │
+│  ├── max_depth: int  # raw number                                │
+│  ├── avg_blast_radius: float  # raw number                       │
 │  └── coupling_velocity (temporal)                                │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -290,13 +304,19 @@ Cycle size fundamentally changes severity and remediation:
 
 **Key insight**: A size-2 cycle is a missing abstraction. A size-30 cycle is architectural entanglement that no agent can untangle.
 
-### Bedrock Files
+### Bedrock Files (V1: Observation Only)
 
-**Definition**: Files that import nothing (foundation files like types, interfaces, constants).
+**Definition**: High in-degree files (many files import them).
 
-**Why track them?** Foundation files should flow **outward** only. If `core/types.py` starts importing `api/views.py`, the architecture is inverting.
+**V1 surfaces data, not judgment:**
 
-**Bedrock pollution** is a critical architectural signal.
+| V1 Output | NOT V1 |
+|-----------|--------|
+| "These 8 files are imported by 10+ others" | "These are your foundation" |
+| "core/types.py imports: models.py, utils.py" | "This is pollution" |
+| "core/types.py added import at commit abc" | "This broke layering" |
+
+**The user draws conclusions. We provide the data.**
 
 ---
 
@@ -663,8 +683,8 @@ ENABLE_V1_VITALS = True/False  # Gate new functionality
 7. **Opposing metrics define the Golden Zone**, not single metrics
 8. **Post-hoc validation** beats pre-hoc instructions
 9. **Cycle size determines severity** and agent-fixability
-10. **Bedrock pollution** is a critical architectural signal
-11. **Actionable feedback** is harder than scoring
+10. **V1: Observe first, enforce later** - only cycles are blocked; everything else is surfaced
+11. **Ship the telescope before the laser** - earn trust through accurate observation
 12. **Portcullis can be the reward function** for AI structural correctness
 
 ---

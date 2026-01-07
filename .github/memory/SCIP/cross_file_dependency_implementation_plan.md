@@ -76,14 +76,40 @@ Single metrics get gamed. Don't say "cycles are bad" (dogma). Say "you had 0 cyc
 
 ## Architectural Vitals
 
-The health scorecard for a repository - not a single score, but a **vitals panel**:
+The health scorecard for a repository - not a single score, but a **vitals panel**.
+
+### V1 Design Principle: Observe First, Enforce Later
+
+**V1 (Surface):** "Here are your foundational files and what they import."
+**V2+ (After validation):** "This import looks like a layering violation."
+
+Making assertions requires:
+- Layer configuration (which we don't have)
+- Heuristics that may not fit every codebase
+- User trust that we've earned through accurate observation
+
+**We haven't earned that trust yet. Ship the telescope before the laser.**
+
+### V1 Enforcement Boundary
+
+| Feature | V1 Behavior | Why |
+|---------|-------------|-----|
+| **Cycles** | **ENFORCE** - objective, block on detection | Objectively bad in any codebase |
+| **Bedrock** | **OBSERVE** - surface data, user interprets | Requires layer config |
+| **Depth** | **OBSERVE** - show number, no threshold | Varies by architecture |
+| **Blast radius** | **OBSERVE** - show number, no threshold | Varies by architecture |
+| **Hotspots** | **OBSERVE** - show trajectory, user decides | Subjective interpretation |
+
+Cycles are the **only thing we block in V1** because they're objectively problematic in any codebase. Everything else needs calibration.
+
+### Vitals Panel (V1)
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                    Architectural Vitals v1.1                     │
+│                    Architectural Vitals v1.2                     │
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                  │
-│  CYCLES                                                          │
+│  CYCLES (Enforced)                                               │
 │  ├── is_cycle_free: bool                                         │
 │  ├── cycles: List[CycleInfo]                                     │
 │  │   ├── size: int                                               │
@@ -92,17 +118,20 @@ The health scorecard for a repository - not a single score, but a **vitals panel
 │  ├── max_cycle_size: int                                         │
 │  └── cycle_growth_trajectory: List[Dict]  # temporal             │
 │                                                                  │
-│  BEDROCK                                                         │
-│  ├── bedrock_files: Set[str]                                     │
-│  ├── bedrock_unpolluted: bool                                    │
-│  └── pollution_events: List[Dict]  # temporal                    │
+│  BEDROCK (Observed - No Judgment)                                │
+│  ├── bedrock_files: List[BedrockFile]  # high in-degree files    │
+│  │   ├── path: str                                               │
+│  │   ├── in_degree: int  # files that import this                │
+│  │   ├── out_degree: int  # internal imports                     │
+│  │   └── internal_imports: List[str]  # what it imports          │
+│  └── import_changes: List[Dict]  # temporal (no judgment)        │
 │                                                                  │
-│  STRUCTURE                                                       │
-│  ├── max_depth: int                                              │
-│  ├── avg_blast_radius: float                                     │
+│  STRUCTURE (Observed - No Threshold)                             │
+│  ├── max_depth: int  # raw number                                │
+│  ├── avg_blast_radius: float  # raw number                       │
 │  └── coupling_velocity: float  # temporal                        │
 │                                                                  │
-│  TEMPORAL SIGNALS                                                │
+│  TEMPORAL SIGNALS (Observed)                                     │
 │  ├── emerging_hotspots: List[Dict]                               │
 │  ├── dead_code_candidates: List[Dict]                            │
 │  └── oscillating_apis: List[Dict]                                │
@@ -110,57 +139,111 @@ The health scorecard for a repository - not a single score, but a **vitals panel
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-### Implementation
+### Bedrock Analysis (Observation Only)
+
+```python
+@dataclass
+class BedrockFile:
+    """A foundational file - surfaced, not judged."""
+    path: str
+    in_degree: int  # files that import this
+    out_degree: int  # files this imports (internal only)
+    external_imports: List[str]  # stdlib, packages (not counted)
+    internal_imports: List[str]  # other repo files
+    dependents: List[str]  # who relies on this file
+
+
+@dataclass
+class BedrockAnalysis:
+    """Observational data about foundation files."""
+
+    # The files (sorted by in_degree descending)
+    bedrock_files: List[BedrockFile]
+
+    # Temporal observations (no judgment)
+    import_changes: List[Dict]  # "core/types.py added import of X at commit Y"
+
+    def to_summary(self) -> str:
+        """Human-readable summary - data, not judgment."""
+        lines = ["## Foundation Files (High In-Degree)\n"]
+
+        for bf in self.bedrock_files[:10]:
+            lines.append(f"**{bf.path}**")
+            lines.append(f"  - Imported by: {bf.in_degree} files")
+            lines.append(f"  - Internal imports: {len(bf.internal_imports)}")
+            if bf.internal_imports:
+                lines.append(f"    - {', '.join(bf.internal_imports[:5])}")
+            lines.append("")
+
+        return "\n".join(lines)
+```
+
+### What We Surface vs What We DON'T Assert
+
+| Data Point | V1 Output | NOT V1 (Future) |
+|------------|-----------|-----------------|
+| Bedrock files list | "These 8 files are imported by 10+ others" | "These are your foundation" |
+| Their imports | "core/types.py imports: models.py, utils.py" | "This is pollution" |
+| Temporal changes | "core/types.py added import of api/views.py at commit abc" | "This broke layering" |
+| In-degree ranking | "Sorted by how many files depend on them" | "Risk score: 8.5" |
+| Depth | "max_depth: 7" | "WARNING: depth is unhealthy" |
+| Blast radius | "avg_blast_radius: 4.2" | "CRITICAL: blast radius too high" |
+
+**The user draws conclusions. We provide the data.**
+
+### Implementation (V1)
 
 ```python
 @dataclass
 class ArchitecturalVitals:
     """The health indicators for a repository."""
 
-    # Cycle metrics
+    # Cycles - ENFORCED (objective truth)
     is_cycle_free: bool
     cycles: List["CycleInfo"]
     max_cycle_size: int
-    total_files_in_cycles: int  # how much of the codebase is "infected"
+    total_files_in_cycles: int
 
-    # Bedrock metrics
-    bedrock_files: Set[str]  # files that have never imported anything
-    bedrock_unpolluted: bool  # no foundation files started importing
+    # Bedrock - OBSERVED (no judgment in V1)
+    bedrock_files: List[BedrockFile]  # high in-degree files, sorted
+    bedrock_import_changes: List[Dict]  # temporal: what changed
 
-    # Structure metrics (threshold-based)
+    # Structure - OBSERVED (raw numbers, no status)
     max_depth: int
-    depth_status: Literal["healthy", "warning", "critical"]
     avg_blast_radius: float
-    blast_radius_status: Literal["healthy", "warning", "critical"]
 
-    # Temporal signals
-    coupling_velocity: float  # is coupling increasing?
-    trend: Literal["improving", "stable", "degrading"]
+    # Temporal - OBSERVED
+    coupling_velocity: float
     emerging_hotspots: List[Dict]
     dead_code_candidates: List[Dict]
     oscillating_apis: List[Dict]
 
     def to_agent_context(self) -> str:
-        """Generate context string for agent system prompt."""
-        constraints = []
+        """Generate context string for agent system prompt.
 
+        V1: Only cycles generate constraints. Everything else is informational.
+        """
+        constraints = []
+        info = []
+
+        # ENFORCEMENT: Cycles only
         if self.is_cycle_free:
             constraints.append(
-                "CRITICAL: Repository is cycle-free. Do not introduce circular dependencies."
+                "CONSTRAINT: Repository is cycle-free. Do not introduce circular dependencies."
             )
 
-        if self.bedrock_unpolluted and self.bedrock_files:
-            bedrock_list = ", ".join(list(self.bedrock_files)[:5])
-            constraints.append(
-                f"CRITICAL: Foundation files ({bedrock_list}) must not import other modules."
+        # OBSERVATION: Bedrock (informational, not enforced)
+        if self.bedrock_files:
+            top_bedrock = [bf.path for bf in self.bedrock_files[:5]]
+            info.append(
+                f"INFO: High in-degree files (foundation candidates): {', '.join(top_bedrock)}"
             )
 
-        if self.depth_status == "warning":
-            constraints.append(
-                f"WARNING: Dependency depth is {self.max_depth}. Avoid adding deep chains."
-            )
+        # OBSERVATION: Structure (informational)
+        info.append(f"INFO: Max dependency depth: {self.max_depth}")
+        info.append(f"INFO: Avg blast radius: {self.avg_blast_radius:.1f}")
 
-        return "\n".join(constraints)
+        return "\n".join(constraints + info)
 
     def get_cycle_summary(self) -> Dict:
         """Summarize cycle health."""
@@ -178,10 +261,13 @@ class ArchitecturalVitals:
         }
 
     def check_diff(self, new_vitals: "ArchitecturalVitals") -> List["Violation"]:
-        """Check if a proposed change violates health constraints."""
+        """Check if a proposed change violates health constraints.
+
+        V1: Only cycles are enforced. Bedrock/depth/blast radius are observed.
+        """
         violations = []
 
-        # Check for NEW cycles
+        # ENFORCED: Check for NEW cycles
         old_cycle_files = {f for c in self.cycles for f in c.files}
 
         for cycle in new_vitals.cycles:
@@ -194,23 +280,10 @@ class ArchitecturalVitals:
                     auto_retry=cycle.agent_fixable
                 ))
 
-        # Check bedrock pollution
-        if self.bedrock_unpolluted and not new_vitals.bedrock_unpolluted:
-            violations.append(Violation(
-                type="BEDROCK_POLLUTION",
-                severity="CRITICAL",
-                message="A foundation file now imports other modules.",
-                auto_retry=False
-            ))
-
-        # Check depth threshold
-        if hasattr(self, 'depth_threshold') and new_vitals.max_depth > self.depth_threshold:
-            violations.append(Violation(
-                type="DEPTH_EXCEEDED",
-                severity="WARNING",
-                message=f"Dependency depth {new_vitals.max_depth} exceeds threshold {self.depth_threshold}.",
-                auto_retry=True
-            ))
+        # NOT ENFORCED IN V1:
+        # - Bedrock "pollution" (we observe, user decides)
+        # - Depth threshold (we observe, user decides)
+        # - Blast radius threshold (we observe, user decides)
 
         return violations
 ```
