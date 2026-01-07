@@ -859,6 +859,8 @@ class TemporalSCIPService:
 
         report_progress(0.0, f"Starting parallel indexing of {len(commits)} commits")
         print(f"[TemporalSCIP] Using worktrees: {self._use_worktrees}", file=sys.stderr)
+        if commits:
+            print(f"[TemporalSCIP] Commit range: {commits[0][:8]} (oldest, position 0) → {commits[-1][:8]} (newest, position {len(commits)-1})", file=sys.stderr)
         
         # Check cache first
         cached: Dict[str, IndexedCommit] = {}
@@ -881,6 +883,12 @@ class TemporalSCIPService:
                 report_progress(cache_progress, f"Checking cache: {i + 1}/{total_commits} commits")
         
         report_progress(0.10, f"Cached: {len(cached)}, To index: {len(uncached)}")
+
+        # Clear log message about what will happen
+        if len(cached) == 0 and len(uncached) == total_commits:
+            print(f"[TemporalSCIP] ℹ️ Fresh analysis: No cached indices found. Indexing all {total_commits} commits from position 0.", file=sys.stderr)
+        elif len(uncached) > 0:
+            print(f"[TemporalSCIP] ℹ️ Resuming: Found {len(cached)} cached commits. Indexing {len(uncached)} remaining commits.", file=sys.stderr)
 
         # Check for cancellation after cache check
         check_cancelled()
