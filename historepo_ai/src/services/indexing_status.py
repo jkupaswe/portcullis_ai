@@ -90,51 +90,25 @@ def get_indexing_status() -> IndexingStatus:
             import traceback
             traceback.print_exc()
 
-    # Fallback 2: Check if cached analysis exists (from prior session)
-    # This handles the case where analysis was done before but server restarted
+    # Fallback 2: Check if cached temporal service exists
+    # If a temporal service is available, treat the system as READY.
+    # The service can load cached data on-demand when tools are called.
     try:
         from server.mcp_server import _services
         if _DEBUG:
             print(f"[IndexingStatus] Checking _services: {len(_services)} entries", file=sys.stderr)
+
         for repo_path, services in _services.items():
-            if _DEBUG:
-                print(f"[IndexingStatus]   Repo: {repo_path}", file=sys.stderr)
-            temporal_service = services.get("temporal")
-            if temporal_service:
-                # Check if analysis data is ACTUALLY LOADED in memory
-                # Only mark READY if data is truly available for full mode
-                has_context = getattr(temporal_service, '_current_context', None)
-                has_timelines = getattr(temporal_service, '_symbol_timelines', None)
-                has_graph = getattr(temporal_service, '_nx_dependency_graph', None)
-
+            temporal = services.get("temporal") if isinstance(services, dict) else None
+            if temporal:
                 if _DEBUG:
-                    print(f"[IndexingStatus]   has_context={bool(has_context)}, has_timelines={bool(has_timelines)}, has_graph={bool(has_graph)}", file=sys.stderr)
-
-                if has_context or has_timelines or has_graph:
-                    if _DEBUG:
-                        print(f"[IndexingStatus] GET (data in memory): marking ready", file=sys.stderr)
-                    # Data is actually in memory - safe to use full mode
-                    _current_status = IndexingStatus(IndexingPhase.READY, 100.0, "Cached")
-                    return _current_status
-
-                # Cache file exists but NOT loaded yet - show loading state, not 0%
-                # This is safer than claiming READY when data isn't available
-                store = getattr(temporal_service, 'store', None)
-                if store:
-                    # The store uses base_path, and files are in {base_path}/{repo_id}/temporal/context.json.gz
-                    base_path = getattr(store, 'base_path', None)
-                    repo_id = getattr(temporal_service, 'repo_id', None)
-                    if base_path and repo_id:
-                        import os
-                        from pathlib import Path
-                        context_file = Path(base_path) / repo_id / "temporal" / "context.json.gz"
-                        file_exists = context_file.exists()
-                        if _DEBUG:
-                            print(f"[IndexingStatus]   context_file={context_file}, exists={file_exists}", file=sys.stderr)
-                        if file_exists:
-                            # DON'T mark as READY - data isn't loaded yet
-                            # Show a loading indicator instead of 0%
-                            return IndexingStatus(IndexingPhase.INDEXING, 99.0, "Loading cached analysis...")
+                    print(f"[IndexingStatus] Found cached temporal service for repo: {repo_path}", file=sys.stderr)
+                # Mark as ready since temporal service exists and can load data on-demand
+                try:
+                    mark_ready()
+                except Exception:
+                    pass
+                return IndexingStatus(IndexingPhase.READY, 100.0, "Ready (cached)")
             elif _DEBUG:
                 print(f"[IndexingStatus]   No temporal service", file=sys.stderr)
     except Exception as e:

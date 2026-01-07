@@ -1025,13 +1025,25 @@ async def handle_agentic_tool(
 
         # Define the work function with progress reporting
         async def do_analysis():
-            return await services["temporal"].analyze_repository(
+            result = await services["temporal"].analyze_repository(
                 max_commits=max_commits,
                 languages=languages,
                 incremental=incremental,
                 progress_callback=progress_callback,
                 cancellation_check=is_cancelled  # Pass cancellation checker
             )
+
+            # If we got here without exception, semantic artifacts should be usable.
+            # Mark system READY so tools don't keep falling back to "cached/loading" mode.
+            try:
+                from services.indexing_status import mark_ready
+                mark_ready()
+                print("[IndexingStatus] mark_ready() called after analyze_repository() completion", file=sys.stderr)
+            except Exception:
+                # Never fail the job due to readiness bookkeeping
+                pass
+
+            return result
 
         # Start in background (convert async to sync for executor)
         import asyncio
