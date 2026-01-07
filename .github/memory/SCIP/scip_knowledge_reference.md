@@ -1,6 +1,6 @@
 # SCIP Knowledge Reference
 
-A conceptual reference document for understanding SCIP symbol parsing, cross-file dependency analysis, and temporal architectural intelligence. This document captures key insights and rationale, not implementation details.
+A conceptual reference document for understanding SCIP symbol parsing, cross-file dependency analysis, architectural health metrics, and the strategic vision for code topology intelligence.
 
 ---
 
@@ -11,9 +11,13 @@ A conceptual reference document for understanding SCIP symbol parsing, cross-fil
 3. [Understanding `local N` Symbols](#understanding-local-n-symbols)
 4. [The Hybrid Architecture Rationale](#the-hybrid-architecture-rationale)
 5. [Pre-Computed Index Pattern](#pre-computed-index-pattern)
-6. [Temporal Cross-File Analysis (V1)](#temporal-cross-file-analysis-v1)
-7. [Multi-Language Scalability](#multi-language-scalability)
-8. [Common Pitfalls](#common-pitfalls)
+6. [Temporal Cross-File Analysis](#temporal-cross-file-analysis)
+7. [Architectural Vitals](#architectural-vitals)
+8. [Calibrated Baseline & Golden Zone](#calibrated-baseline--golden-zone)
+9. [The Gatekeeper Loop](#the-gatekeeper-loop)
+10. [The RLAF Framing](#the-rlaf-framing)
+11. [Multi-Language Scalability](#multi-language-scalability)
+12. [Common Pitfalls](#common-pitfalls)
 
 ---
 
@@ -42,7 +46,7 @@ scip-python python . 1.0.0 services.compression/CompressionEngine#compress().
 
 ### Symbol Type Determination
 
-The symbol type is encoded in the **suffix pattern**, not the name. This is the key insight for reliable parsing:
+The symbol type is encoded in the **suffix pattern**, not the name:
 
 | Suffix Pattern | Type | Example |
 |----------------|------|---------|
@@ -103,16 +107,6 @@ Across files:
 - Build full dependency graphs
 - Trace inheritance hierarchies
 
-### Why VS Code Handles This
-
-VS Code's language servers (Pylance, etc.) work in a **live environment**:
-- User has installed dependencies
-- Editor runs on actual working code
-- Build succeeds before analysis
-- Can query at runtime
-
-Historical git commits don't have this luxury.
-
 ---
 
 ## Understanding `local N` Symbols
@@ -128,21 +122,12 @@ Historical git commits don't have this luxury.
 3. **Type inference failures**: Complex patterns the indexer can't follow
 4. **Missing type stubs**: Third-party library without type hints
 
-### Example
-
-```python
-from missing_package import SomeClass  # Not installed
-
-obj = SomeClass()  # SCIP can't resolve → local 99
-obj.method()       # Also local → local 100
-```
-
 ### How to Handle Them
 
 For architectural analysis:
 - **Filter them out**: They're noise for dependency tracking
 - **Don't treat as errors**: This is expected behavior
-- **High `local N` counts** indicate unresolved dependencies (e.g., virtualenv not activated)
+- **High `local N` counts** indicate unresolved dependencies
 
 ---
 
@@ -157,38 +142,15 @@ Use **each tool for what it does best**:
 | SCIP | Qualified symbol IDs | Disambiguation, type detection |
 | Import Parsing | Which symbols a file imports | Scoping search |
 | Ripgrep | Fast text search | Finding usages |
+| Graph Analysis | Structural metrics | Cycles, depth, blast radius |
 
 ### The "Scope-Then-Search" Pattern
-
-Instead of searching the entire codebase:
 
 1. **Parse imports** in each file to build `{symbol: source_module}` map
 2. **Query import map** to find files that import the target symbol
 3. **Ripgrep only those files** for specific usage patterns
 
 This reduces search space from O(n) to O(relevant files).
-
-### Why Not Just Ripgrep Everything?
-
-Searching for `compress` in a large codebase will find:
-- The class we want
-- Unrelated classes with `compress` methods
-- Variables named `compress`
-- String literals containing "compress"
-- Comments
-
-Import awareness eliminates false positives from unrelated code.
-
-### Variable Assignment Tracking
-
-To attribute method calls:
-
-```python
-engine = CompressionEngine()  # Track: engine → CompressionEngine
-engine.compress(data)         # Now we know this calls CompressionEngine.compress
-```
-
-Without this, `.compress()` could be any class's method.
 
 ---
 
@@ -226,30 +188,11 @@ Query Time:
 Time: O(1) per query
 ```
 
-### Break-Even Point
-
-~8 queries make pre-computation worthwhile. For refactoring analysis, this is easily exceeded.
-
-### What to Store
-
-```json
-{
-  "dependents": {
-    "services.compression/CompressionEngine#": [
-      {"file": "app.py", "line": 5, "type": "import"},
-      {"file": "app.py", "line": 45, "type": "instantiation"}
-    ],
-    "services.compression/CompressionEngine#compress().": [
-      {"file": "app.py", "line": 46, "type": "method_call"},
-      {"file": "handlers/upload.py", "line": 23, "type": "method_call"}
-    ]
-  }
-}
-```
+~8 queries make pre-computation worthwhile.
 
 ---
 
-## Temporal Cross-File Analysis (V1)
+## Temporal Cross-File Analysis
 
 ### The Core Insight
 
@@ -262,15 +205,6 @@ Temporal analysis reveals:
 - "X had 8 callers, now has 0" → **Dead code candidate**
 - "X's caller count: 3→7→2→8→3" → **Oscillating API**
 
-### The "Covert Signals" Value Proposition
-
-The real value isn't "who calls this" but:
-- **Is this API stabilizing or churning?**
-- **Is this code becoming more or less important?**
-- **Where is the architecture drifting?**
-
-These insights emerge from **patterns across time**, not static snapshots.
-
 ### Shallow History Approach
 
 **Why "shallow"?** Analyzing full history is computationally prohibitive. Key insight: **recent trends matter more than ancient history**.
@@ -278,8 +212,6 @@ These insights emerge from **patterns across time**, not static snapshots.
 ```python
 LOOKBACK_DEPTH = 20  # commits (typically 2-4 weeks)
 ```
-
-20 commits captures enough trend data while keeping compute bounded.
 
 ### Differential Indexing
 
@@ -290,14 +222,11 @@ Naive:     20 commits × 500 files × 30ms = 5 minutes
 Optimized: 20 commits × ~50 changed files × 30ms = 30 seconds
 ```
 
-**Key insight**: Between commits, only ~10% of files change. Build each snapshot incrementally from the previous one, only re-indexing changed files and their importers.
+**Key insight**: Between commits, only ~10% of files change. Build each snapshot incrementally.
 
 ### Temporal Metrics
 
-**Coupling Velocity**: Rate of change in cross-file callers
-- Positive velocity = accumulating callers
-- Negative velocity = losing callers
-- Normalized by mean to compare across symbols
+**Coupling Velocity**: Rate of change in cross-file callers (normalized slope)
 
 **Trend Classification**:
 - `increasing`: velocity > 0.1
@@ -307,71 +236,181 @@ Optimized: 20 commits × ~50 changed files × 30ms = 30 seconds
 
 **Emerging Hotspot Detection**:
 ```python
-is_hotspot = (
-    velocity > 0.2 and                    # Strong positive velocity
-    current_callers > initial * 1.5       # 50%+ growth
-)
+is_hotspot = velocity > 0.2 and current > initial * 1.5
 ```
 
 **Dead Code Detection**:
 ```python
-is_dead = (
-    recent_callers == 0 and               # Zero callers recently
-    had_callers_historically and          # But DID have callers before
-    zero_for_N_commits                    # Grace period (e.g., 3 commits)
-)
+is_dead = recent_zero and had_callers_historically
 ```
 
-### Architectural Drift
+---
 
-Track how a file's **import graph** changes over the analysis window:
+## Architectural Vitals
 
-```
-File: handlers/payment.py
+### The Health Scorecard
 
-20 commits ago: imports [models, utils, db]
-Now: imports [models, utils, db, auth, cache, notifications]
-
-Drift Score: 0.5 (50% of dependencies are new)
-Insight: "Taking on new responsibilities. May be accumulating concerns."
-```
-
-### Oscillation Detection
-
-Count direction changes in caller count:
+Not a single score, but a **vitals panel** - like a patient's vital signs:
 
 ```
-Caller counts: [3, 7, 2, 8, 3, 9, 2]
-               ↑  ↓  ↑  ↓  ↑  ↓    = 6 direction changes
-
-Interpretation: Unstable/controversial API
+┌─────────────────────────────────────────────────────────────────┐
+│                    Architectural Vitals                          │
+├─────────────────────────────────────────────────────────────────┤
+│  CYCLES                                                          │
+│  ├── is_cycle_free: bool                                         │
+│  ├── cycles: List[CycleInfo]                                     │
+│  │   ├── size (determines severity)                              │
+│  │   └── agent_fixable: bool                                     │
+│  └── cycle_growth_trajectory (temporal)                          │
+│                                                                  │
+│  BEDROCK                                                         │
+│  ├── bedrock_files: Set[str] (foundation files)                  │
+│  ├── bedrock_unpolluted: bool                                    │
+│  └── pollution_events (temporal)                                 │
+│                                                                  │
+│  STRUCTURE                                                       │
+│  ├── max_depth                                                   │
+│  ├── avg_blast_radius                                            │
+│  └── coupling_velocity (temporal)                                │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
-Oscillation suggests:
-- API design uncertainty
-- Frequent refactoring in progress
-- Competing usage patterns
+### Cycle Size as First-Class Metric
 
-### MCP Tool Applications
+Cycle size fundamentally changes severity and remediation:
 
-| Tool | Signal Used | Value |
-|------|-------------|-------|
-| `predict_change_impact` | Velocity, trend | Escalate risk for emerging hotspots |
-| `get_load_bearing_symbols` | High callers + positive velocity | Find critical AND growing APIs |
-| `get_dead_code_candidates` | Zero recent callers | Safe removal candidates |
-| `get_file_drift` | Import changes | Detect scope creep |
-| `get_unstable_apis` | Oscillation count | Identify controversial interfaces |
+| Cycle Size | Severity | Agent Can Fix? | Action |
+|------------|----------|----------------|--------|
+| 2 | LOW | Yes | "Extract shared interface" |
+| 3-5 | MEDIUM | Maybe | Warning + guidance |
+| 6+ | HIGH | No | Human intervention |
+| 10+ | CRITICAL | No | Architectural review |
 
-### Temporal Analysis vs. Temporal Coupling
+**Key insight**: A size-2 cycle is a missing abstraction. A size-30 cycle is architectural entanglement that no agent can untangle.
 
-| Aspect | Temporal Coupling (CouplingService) | Temporal Cross-File (V1) |
-|--------|-------------------------------------|--------------------------|
-| Tracks | File co-changes | Symbol caller evolution |
-| Granularity | File-level | Symbol-level |
-| Question answered | "What files change together?" | "How is this symbol's usage evolving?" |
-| Signal type | Correlation | Trend direction |
+### Bedrock Files
 
-They're complementary: coupling finds relationships, temporal analysis reveals their dynamics.
+**Definition**: Files that import nothing (foundation files like types, interfaces, constants).
+
+**Why track them?** Foundation files should flow **outward** only. If `core/types.py` starts importing `api/views.py`, the architecture is inverting.
+
+**Bedrock pollution** is a critical architectural signal.
+
+---
+
+## Calibrated Baseline & Golden Zone
+
+### The Core Principle
+
+**Don't impose arbitrary rules. Learn thresholds from the repo's own history.**
+
+Instead of "cycles are bad" (dogma), say "you had 0 cycles, now you have 1" (regression). That's defensible.
+
+### Calibrated Baseline
+
+```python
+@dataclass
+class RepositoryBaseline:
+    avg_blast_radius: float
+    max_observed_depth: int
+    cycle_count_history: List[int]  # should be all zeros
+    bedrock_files: Set[str]
+
+    # Thresholds (baseline + tolerance)
+    blast_radius_threshold: float  # avg + 1 std dev
+    depth_threshold: int  # max_observed + 1
+```
+
+### The Golden Zone Concept
+
+A healthy system lives in tension between **opposing metrics**:
+
+| Metric | Pathology if Too Low | Pathology if Too High |
+|--------|---------------------|----------------------|
+| Coupling | Nano-service hell (1000 tiny files) | Monolith (everything depends on everything) |
+| Depth | Flat spaghetti | Fragile deep chains |
+| Cohesion | Scattered logic | God objects |
+
+The **Golden Zone** is where all metrics are balanced. Single metrics get gamed; opposing metrics define healthy tension.
+
+### Why This Matters
+
+- **Defensible**: Based on repo's own history, not arbitrary rules
+- **Adoption-friendly**: No arguments about what "good" means
+- **Repository-specific**: Django app ≠ CLI tool ≠ library
+
+---
+
+## The Gatekeeper Loop
+
+### Why Post-Hoc Validation?
+
+System prompts are crowded. Agents reliably ignore ~30% of instructions. Pre-hoc constraints ("don't create cycles") get forgotten mid-task.
+
+**Post-hoc validation** catches violations after the fact with specific, actionable feedback.
+
+### The Loop
+
+```
+1. Agent submits diff
+2. Portcullis calculates new Vitals
+3. check_diff() compares to baseline
+4. If violations:
+   - Return actionable feedback
+   - Agent retries (if fixable)
+5. If clean: approved
+```
+
+### Actionable Feedback
+
+Scores aren't helpful. "Blast radius increased" doesn't tell the agent what to do.
+
+**Actionable**: "Move the `UserValidator` import from `core/types.py` to `api/validators.py`"
+
+This is the hard part of the Gatekeeper Loop - generating specific remediation guidance.
+
+### Size-Appropriate Feedback
+
+```python
+if cycle.size == 2:
+    return "Extract shared interface - both files can import it"
+elif cycle.size <= 5:
+    return "Identify the weakest link - invert one import"
+else:
+    return "BLOCKED: Human intervention required"
+```
+
+---
+
+## The RLAF Framing
+
+### The Strategic Insight
+
+> Agents know how to write *syntax* (code that runs), but they don't know *structure* (code that lasts).
+
+Every AI coding tool optimizes for:
+- Does it compile?
+- Do tests pass?
+- Does the user accept?
+
+**None ask**: "Did this make the dependency graph worse?"
+
+### Portcullis as Reward Function
+
+If you can mathematically define "good structure," you become **the reward function for AI agents**.
+
+This is RLAF (Reinforcement Learning from Automated Feedback) - not human feedback, but automated structural validation.
+
+### The Vision Sequence
+
+```
+V1: Block bad code (Gatekeeper)
+V2: Better blocking with retry loop
+V3: Custom Golden Zones per repo
+V5: "The Prettier of Architecture" - industry standard
+```
+
+**Reality check**: V2 is "better blocking." V5 is "industry standard." The standard body is a 5-year vision, not V2.
 
 ---
 
@@ -383,8 +422,9 @@ The algorithm doesn't change:
 1. Parse imports
 2. Track variable assignments
 3. Find usages
-4. Store edges
-5. (V1) Analyze trends across commits
+4. Detect cycles
+5. Calculate structural metrics
+6. Analyze trends across commits
 
 ### What Changes Per Language
 
@@ -394,16 +434,10 @@ The algorithm doesn't change:
 - Java: `import x.y.Y;`
 - Go: `import "x/y"`
 
-**Instantiation Patterns**:
-- Python: `Y()`
-- TypeScript/Java: `new Y()`
-- Go: `&Y{}` or `Y{}`
-
-**Inheritance Detection**:
-- Python: `class Foo(Bar):`
-- TypeScript: `class Foo extends Bar`
-- Java: `class Foo extends Bar`
-- Go: Embedded structs
+**Structural Patterns**:
+- Cycle detection works on any DAG
+- Depth calculation is universal
+- Bedrock detection is universal
 
 ### Language Adapter Pattern
 
@@ -412,19 +446,7 @@ Each language implements:
 parse_imports(content) → [ImportInfo]
 get_instantiation_pattern(symbol) → regex
 get_inheritance_pattern(symbol) → regex
-get_method_call_pattern(method) → regex
 ```
-
-The core index builder uses these adapters but remains unchanged.
-
-### SCIP Suffix Patterns Are Language-Specific
-
-Python uses `.`, `#`, `().` etc. Other languages have different conventions:
-- TypeScript: Similar but with different module separators
-- Java: Package notation with `.`
-- Go: Package paths
-
-When adding a new language, study its SCIP output to determine suffix patterns.
 
 ---
 
@@ -432,61 +454,63 @@ When adding a new language, study its SCIP output to determine suffix patterns.
 
 ### Pitfall 1: Regex-Based Type Detection
 
-**Wrong**: Using regex to guess symbol type from the name.
+**Wrong**: Guessing symbol type from the name.
 
-**Right**: Use suffix patterns to deterministically identify type FIRST.
+**Right**: Use SCIP suffix patterns to identify type deterministically.
 
-### Pitfall 2: Destructive String Replacement
-
-**Wrong**:
-```python
-for char in ["#", ".", "/", "(", ")"]:
-    name = name.replace(char, "")  # Destroys ALL occurrences
-```
-
-**Right**: Use index-based slicing between known markers.
-
-### Pitfall 3: Ignoring Aliases
-
-**Wrong**: Only searching for `CompressionEngine` when file uses `from x import CompressionEngine as CE`.
-
-**Right**: Parse aliases and search for both original name and alias.
-
-### Pitfall 4: Query-Time Search
+### Pitfall 2: Query-Time Search
 
 **Wrong**: Running ripgrep on every query.
 
-**Right**: Pre-compute at index time for instant queries.
+**Right**: Pre-compute at index time for O(1) queries.
 
-### Pitfall 5: Treating `local N` as Errors
+### Pitfall 3: Treating `local N` as Errors
 
 **Wrong**: Failing when SCIP returns `local` symbols.
 
-**Right**: Filter them out; they indicate unresolved references (expected for historical commits).
+**Right**: Filter them out; expected for historical commits.
 
-### Pitfall 6: Over-Engineering Disambiguation
+### Pitfall 4: Full-History Compute Trap
 
-**Wrong**: Building complex type inference to handle every edge case.
+**Wrong**: Analyzing entire git history.
 
-**Right**: For architectural analysis, 90% accuracy with confidence scores is sufficient. Over-reporting (false positives) is better than under-reporting (missed dependencies).
+**Right**: Shallow history (20 commits) captures actionable trends.
 
-### Pitfall 7: Full-History Compute Trap (V1)
-
-**Wrong**: Analyzing entire git history for perfect temporal data.
-
-**Right**: Shallow history (20 commits) captures actionable trends without prohibitive compute cost. Recent patterns matter more than ancient history.
-
-### Pitfall 8: Re-Indexing Everything Per Commit
+### Pitfall 5: Re-Indexing Everything Per Commit
 
 **Wrong**: Full repository scan for each historical commit.
 
-**Right**: Differential indexing - only re-index changed files and their importers. 10x speedup.
+**Right**: Differential indexing - only changed files + importers. 10x speedup.
 
-### Pitfall 9: Ignoring Import Graph Changes
+### Pitfall 6: Arbitrary Thresholds
 
-**Wrong**: Only tracking caller counts.
+**Wrong**: "Cycles are bad" or "depth > 5 is bad"
 
-**Right**: Also track which modules a file imports. Changes in import graph reveal architectural drift that caller counts miss.
+**Right**: Calibrate thresholds from repo's own history. "You had 0 cycles, now you have 1."
+
+### Pitfall 7: Single Metrics
+
+**Wrong**: Optimizing for one metric (e.g., minimize coupling).
+
+**Right**: Balance opposing metrics. The Golden Zone is the intersection.
+
+### Pitfall 8: Pre-Hoc Instructions Only
+
+**Wrong**: Telling agents "don't create cycles" in system prompt.
+
+**Right**: Post-hoc validation with actionable feedback. Agents ignore 30% of instructions.
+
+### Pitfall 9: Scores Without Guidance
+
+**Wrong**: "Blast radius increased by 15%"
+
+**Right**: "Move UserValidator import from core/types.py to api/validators.py"
+
+### Pitfall 10: All Cycles Are Equal
+
+**Wrong**: Treating size-2 and size-30 cycles the same.
+
+**Right**: Size determines severity AND agent-fixability. Small cycles are missing abstractions; large cycles are architectural entanglement.
 
 ---
 
@@ -494,19 +518,22 @@ for char in ["#", ".", "/", "(", ")"]:
 
 1. **SCIP is for intra-file analysis**, not cross-file dependency resolution
 2. **Symbol type is in the suffix**, not the name
-3. **`local N` symbols are expected**, not errors
-4. **Pre-compute everything** at index time
-5. **Scope before search** - use import maps to reduce search space
-6. **Track variable assignments** to attribute method calls
-7. **Language adapters** keep the core algorithm generic
-8. **Shallow history (20 commits)** captures actionable trends
-9. **Differential indexing** makes temporal analysis practical
-10. **Temporal signals** reveal architecture health that static snapshots miss
+3. **Pre-compute everything** at index time
+4. **Shallow history (20 commits)** captures actionable trends
+5. **Differential indexing** makes temporal analysis practical
+6. **Calibrate from history**, don't impose arbitrary rules
+7. **Opposing metrics define the Golden Zone**, not single metrics
+8. **Post-hoc validation** beats pre-hoc instructions
+9. **Cycle size determines severity** and agent-fixability
+10. **Bedrock pollution** is a critical architectural signal
+11. **Actionable feedback** is harder than scoring
+12. **Portcullis can be the reward function** for AI structural correctness
 
 ---
 
 ## Related Documents
 
-- `cross_file_dependency_implementation_plan.md` - V1 Shallow-History Cross-File implementation spec
-- `type_first_parsing_implementation_plan.md` - Implementation plan for SCIP symbol parsing
+- `cross_file_dependency_implementation_plan.md` - V1 implementation with Architectural Vitals
+- `v5_code_topology_north_star.md` - Long-term vision document
+- `type_first_parsing_implementation_plan.md` - SCIP symbol parsing implementation
 - `cross_file_dependency_v1_workaround.md` - Original V1 workaround (agent-driven regex)
