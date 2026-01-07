@@ -113,13 +113,16 @@ def get_indexing_status() -> IndexingStatus:
                 # This is safer than claiming READY when data isn't available
                 store = getattr(temporal_service, 'store', None)
                 if store:
-                    cache_path = getattr(store, 'path', None)
-                    if cache_path:
+                    # The store uses base_path, and files are in {base_path}/{repo_id}/temporal/context.json.gz
+                    base_path = getattr(store, 'base_path', None)
+                    repo_id = getattr(temporal_service, 'repo_id', None)
+                    if base_path and repo_id:
                         import os
-                        analysis_file = os.path.join(cache_path, "temporal_analysis.json")
-                        file_exists = os.path.exists(analysis_file)
+                        from pathlib import Path
+                        context_file = Path(base_path) / repo_id / "temporal" / "context.json.gz"
+                        file_exists = context_file.exists()
                         if _DEBUG:
-                            print(f"[IndexingStatus]   cache_path={cache_path}, file_exists={file_exists}", file=sys.stderr)
+                            print(f"[IndexingStatus]   context_file={context_file}, exists={file_exists}", file=sys.stderr)
                         if file_exists:
                             # DON'T mark as READY - data isn't loaded yet
                             # Show a loading indicator instead of 0%

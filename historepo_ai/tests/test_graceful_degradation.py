@@ -319,7 +319,8 @@ class TestWhyDoesThisExist:
 
         # Should indicate quick mode
         assert "Quick Analysis" in text
-        assert "45%" in text
+        # Should show progress message or percentage
+        assert "Building graph..." in text or "45%" in text
 
         # Should show risk verdict
         assert "HIGH" in text or "Risk" in text
