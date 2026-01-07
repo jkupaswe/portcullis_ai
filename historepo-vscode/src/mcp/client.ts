@@ -15,6 +15,7 @@ import {
 import { Logger } from "../utils/logger";
 import { getConfig } from "../utils/config";
 import { telemetry } from "../telemetry";
+import { POSTHOG_API_KEY } from "../telemetry/config";
 
 interface PendingRequest {
   resolve: (result: unknown) => void;
@@ -126,6 +127,8 @@ export class PortcullisMCPClient extends EventEmitter {
             PYTHONUNBUFFERED: "1",
             // Pass extension path so Python can find scip-python in node_modules
             PORTCULLIS_EXTENSION_PATH: extensionPath,
+            // Pass PostHog API key for telemetry
+            PORTCULLIS_POSTHOG_KEY: POSTHOG_API_KEY,
             // Enhanced PATH with scip-python install locations
             PATH: enhancedPath,
             ...(getConfig().groqApiKey

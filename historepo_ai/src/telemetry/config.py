@@ -9,10 +9,9 @@ import os
 
 # PostHog project key - safe to embed (write-only token)
 # Development and production use the same key for now
-# TODO: Replace with actual PostHog project key before production release
 POSTHOG_API_KEY = os.getenv(
     "PORTCULLIS_POSTHOG_KEY",
-    "phc_your_project_key_here"
+    "phc_zcEhIZZrPwB4THRLrPSaL0bB6Vv8l3lFcmvVuv4YUj3"
 )
 
 # PostHog host - use cloud by default

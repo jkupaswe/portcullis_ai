@@ -7,8 +7,7 @@
 
 // PostHog project key - safe to embed (write-only token)
 // Development and production use the same key for now
-// TODO: Replace with actual PostHog project key before production release
-export const POSTHOG_API_KEY = 'phc_your_project_key_here';
+export const POSTHOG_API_KEY = 'phc_zcEhIZZrPwB4THRLrPSaL0bB6Vv8l3lFcmvVuv4YUj3';
 
 // PostHog host - use cloud by default
 export const POSTHOG_HOST = 'https://us.i.posthog.com';
