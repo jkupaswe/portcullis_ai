@@ -99,6 +99,7 @@ Making assertions requires:
 | **Depth** | **OBSERVE** - show number, no threshold | Varies by architecture |
 | **Blast radius** | **OBSERVE** - show number, no threshold | Varies by architecture |
 | **Hotspots** | **OBSERVE** - show trajectory, user decides | Subjective interpretation |
+| **Drift** | **OBSERVE** - show what changed, user interprets | Change ≠ degradation |
 
 Cycles are the **only thing we block in V1** because they're objectively problematic in any codebase. Everything else needs calibration.
 
@@ -106,7 +107,7 @@ Cycles are the **only thing we block in V1** because they're objectively problem
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                    Architectural Vitals v1.2                     │
+│                    Architectural Vitals v1.3                     │
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                  │
 │  CYCLES (Enforced)                                               │
@@ -130,6 +131,13 @@ Cycles are the **only thing we block in V1** because they're objectively problem
 │  ├── max_depth: int  # raw number                                │
 │  ├── avg_blast_radius: float  # raw number                       │
 │  └── coupling_velocity: float  # temporal                        │
+│                                                                  │
+│  DRIFT (Observed - What Changed)                                 │
+│  ├── coupling_delta: float  # change in avg coupling             │
+│  ├── edge_count_delta: int  # net new cross-file edges           │
+│  ├── import_changers: List[Dict]  # files that changed imports   │
+│  ├── coupling_changers: List[Dict]  # files with coupling change │
+│  └── drift_commits: List[Dict]  # commits with largest changes   │
 │                                                                  │
 │  TEMPORAL SIGNALS (Observed)                                     │
 │  ├── emerging_hotspots: List[Dict]                               │
@@ -178,6 +186,56 @@ class BedrockAnalysis:
         return "\n".join(lines)
 ```
 
+### Drift Observation (What Changed Over the Window)
+
+```python
+@dataclass
+class DriftObservation:
+    """Structural changes over the commit window - surfaced, not judged."""
+
+    # Aggregate metrics (repo-level deltas)
+    coupling_delta: float  # change in avg coupling over window
+    edge_count_delta: int  # net new cross-file edges
+    file_count_delta: int  # net new files in graph
+
+    # Significant movers (files that changed most)
+    import_changers: List[Dict]  # files that added/removed imports
+    # Example: {"file": "auth.py", "added": ["user.py", "db.py"], "removed": []}
+
+    coupling_changers: List[Dict]  # files whose coupling changed significantly
+    # Example: {"file": "utils.py", "was": 3, "now": 12, "delta": +9}
+
+    # Temporal (when did drift happen)
+    drift_commits: List[Dict]  # commits with largest structural changes
+    # Example: {"commit": "abc123", "edges_added": 15, "edges_removed": 2, "message": "Add caching"}
+
+    def to_summary(self) -> str:
+        """Human-readable summary - data, not judgment."""
+        lines = ["## Structural Drift (Over 20 Commits)\n"]
+
+        lines.append(f"**Aggregate Changes:**")
+        lines.append(f"  - Coupling delta: {self.coupling_delta:+.2f}")
+        lines.append(f"  - Edge count delta: {self.edge_count_delta:+d}")
+        lines.append(f"  - File count delta: {self.file_count_delta:+d}")
+        lines.append("")
+
+        if self.import_changers:
+            lines.append(f"**Files with Import Changes:** {len(self.import_changers)}")
+            for ic in self.import_changers[:5]:
+                added = len(ic.get('added', []))
+                removed = len(ic.get('removed', []))
+                lines.append(f"  - {ic['file']}: +{added} / -{removed} imports")
+            lines.append("")
+
+        if self.drift_commits:
+            lines.append(f"**Commits with Largest Changes:**")
+            for dc in self.drift_commits[:3]:
+                lines.append(f"  - {dc['commit'][:8]}: +{dc['edges_added']} / -{dc['edges_removed']} edges")
+            lines.append("")
+
+        return "\n".join(lines)
+```
+
 ### What We Surface vs What We DON'T Assert
 
 | Data Point | V1 Output | NOT V1 (Future) |
@@ -188,6 +246,9 @@ class BedrockAnalysis:
 | In-degree ranking | "Sorted by how many files depend on them" | "Risk score: 8.5" |
 | Depth | "max_depth: 7" | "WARNING: depth is unhealthy" |
 | Blast radius | "avg_blast_radius: 4.2" | "CRITICAL: blast radius too high" |
+| **Drift: edge delta** | "15 new cross-file edges added over 20 commits" | "Architecture is degrading" |
+| **Drift: import changes** | "auth.py added imports to 4 new files" | "auth.py is accumulating debt" |
+| **Drift: commit impact** | "Commit abc123 added 12 edges (largest in window)" | "Commit abc123 broke architecture" |
 
 **The user draws conclusions. We provide the data.**
 
@@ -212,7 +273,10 @@ class ArchitecturalVitals:
     max_depth: int
     avg_blast_radius: float
 
-    # Temporal - OBSERVED
+    # Drift - OBSERVED (what changed over window)
+    drift: DriftObservation
+
+    # Temporal Signals - OBSERVED
     coupling_velocity: float
     emerging_hotspots: List[Dict]
     dead_code_candidates: List[Dict]
@@ -675,6 +739,24 @@ After V1, the schema expands to include file-level dependencies, architectural v
     }
   },
 
+  "drift": {
+    "coupling_delta": 1.3,
+    "edge_count_delta": 15,
+    "file_count_delta": 3,
+    "import_changers": [
+      {"file": "src/auth.py", "added": ["db.py", "cache.py"], "removed": []},
+      {"file": "src/api.py", "added": ["metrics.py"], "removed": ["legacy.py"]}
+    ],
+    "coupling_changers": [
+      {"file": "src/utils.py", "was": 3, "now": 12, "delta": 9},
+      {"file": "src/helpers.py", "was": 8, "now": 2, "delta": -6}
+    ],
+    "drift_commits": [
+      {"commit": "abc123", "edges_added": 12, "edges_removed": 2, "message": "Add caching layer"},
+      {"commit": "def456", "edges_added": 5, "edges_removed": 0, "message": "Refactor auth"}
+    ]
+  },
+
   "baseline": {
     "avg_blast_radius": 3.2,
     "std_blast_radius": 1.1,
@@ -703,6 +785,9 @@ After V1, the schema expands to include file-level dependencies, architectural v
 | `vitals.cycles` | Detected cycles with size-based severity | Yes |
 | `temporal.edges` | Per-edge history (velocity, trend, first seen) | Yes |
 | `temporal.files` | Per-file signals (hotspot, dead code candidate) | Yes |
+| `drift` | Structural changes over the commit window (observation only) | Yes |
+| `drift.import_changers` | Files that changed their imports | Yes |
+| `drift.drift_commits` | Commits with largest structural impact | Yes |
 | `baseline` | Calibrated thresholds from shallow history | Yes |
 | `symbol_graph` | Original SCIP data (preserved for drill-down) | No (existing) |
 

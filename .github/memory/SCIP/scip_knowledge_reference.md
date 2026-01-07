@@ -265,12 +265,13 @@ Making assertions requires user trust earned through accurate observation. V1 su
 | **Depth** | **OBSERVE** | Varies by architecture |
 | **Blast radius** | **OBSERVE** | Varies by architecture |
 | **Hotspots** | **OBSERVE** | Subjective interpretation |
+| **Drift** | **OBSERVE** | Change ≠ degradation |
 
 ### Vitals Panel (V1)
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                    Architectural Vitals v1.2                     │
+│                    Architectural Vitals v1.3                     │
 ├─────────────────────────────────────────────────────────────────┤
 │  CYCLES (Enforced)                                               │
 │  ├── is_cycle_free: bool                                         │
@@ -288,6 +289,12 @@ Making assertions requires user trust earned through accurate observation. V1 su
 │  ├── max_depth: int  # raw number                                │
 │  ├── avg_blast_radius: float  # raw number                       │
 │  └── coupling_velocity (temporal)                                │
+│                                                                  │
+│  DRIFT (Observed - What Changed)                                 │
+│  ├── coupling_delta, edge_count_delta, file_count_delta          │
+│  ├── import_changers: List[Dict]  # files that changed imports   │
+│  ├── coupling_changers: List[Dict]  # files with coupling change │
+│  └── drift_commits: List[Dict]  # commits with largest changes   │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -472,6 +479,13 @@ After V1, each commit graph contains:
     "files": { "auth.py": { "is_hotspot": true } }
   },
 
+  "drift": {
+    "coupling_delta": 1.3,
+    "edge_count_delta": 15,
+    "import_changers": [{ "file": "auth.py", "added": ["db.py"], "removed": [] }],
+    "drift_commits": [{ "commit": "abc123", "edges_added": 12, "edges_removed": 2 }]
+  },
+
   "baseline": {
     "avg_blast_radius": 3.2,
     "threshold_blast_radius": 4.3
@@ -488,6 +502,7 @@ After V1, each commit graph contains:
 | `file_graph` | Cross-file dependencies (aggregated from symbols) |
 | `vitals` | Architectural health snapshot |
 | `temporal` | Per-edge and per-file evolution metrics |
+| `drift` | Structural changes over commit window (observation only) |
 | `baseline` | Calibrated thresholds |
 | `symbol_graph` | Original SCIP data (for drill-down) |
 
