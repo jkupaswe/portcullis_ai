@@ -1,6 +1,6 @@
 # SCIP Knowledge Reference
 
-A conceptual reference document for understanding SCIP symbol parsing and cross-file dependency analysis. This document captures key insights and rationale, not implementation details.
+A conceptual reference document for understanding SCIP symbol parsing, cross-file dependency analysis, and temporal architectural intelligence. This document captures key insights and rationale, not implementation details.
 
 ---
 
@@ -11,8 +11,9 @@ A conceptual reference document for understanding SCIP symbol parsing and cross-
 3. [Understanding `local N` Symbols](#understanding-local-n-symbols)
 4. [The Hybrid Architecture Rationale](#the-hybrid-architecture-rationale)
 5. [Pre-Computed Index Pattern](#pre-computed-index-pattern)
-6. [Multi-Language Scalability](#multi-language-scalability)
-7. [Common Pitfalls](#common-pitfalls)
+6. [Temporal Cross-File Analysis (V1)](#temporal-cross-file-analysis-v1)
+7. [Multi-Language Scalability](#multi-language-scalability)
+8. [Common Pitfalls](#common-pitfalls)
 
 ---
 
@@ -89,18 +90,18 @@ When analyzing git history:
 ### What SCIP CAN Do
 
 Within a single file:
-- ✅ Identify classes, methods, functions
-- ✅ Provide qualified symbol IDs
-- ✅ Track local definitions
-- ✅ Handle imports (records them, doesn't resolve cross-file)
+- Identify classes, methods, functions
+- Provide qualified symbol IDs
+- Track local definitions
+- Handle imports (records them, doesn't resolve cross-file)
 
 ### What SCIP CANNOT Do Reliably
 
 Across files:
-- ❌ Resolve `CompressionEngine` to its definition file
-- ❌ Track method call chains across modules
-- ❌ Build full dependency graphs
-- ❌ Trace inheritance hierarchies
+- Resolve `CompressionEngine` to its definition file
+- Track method call chains across modules
+- Build full dependency graphs
+- Trace inheritance hierarchies
 
 ### Why VS Code Handles This
 
@@ -248,6 +249,132 @@ Time: O(1) per query
 
 ---
 
+## Temporal Cross-File Analysis (V1)
+
+### The Core Insight
+
+**Static snapshots tell you WHO depends on a symbol. Temporal analysis tells you HOW those dependencies are EVOLVING.**
+
+A single snapshot: "X has 5 callers"
+
+Temporal analysis reveals:
+- "X had 2 callers 20 commits ago, now has 12" → **Emerging hotspot**
+- "X had 8 callers, now has 0" → **Dead code candidate**
+- "X's caller count: 3→7→2→8→3" → **Oscillating API**
+
+### The "Covert Signals" Value Proposition
+
+The real value isn't "who calls this" but:
+- **Is this API stabilizing or churning?**
+- **Is this code becoming more or less important?**
+- **Where is the architecture drifting?**
+
+These insights emerge from **patterns across time**, not static snapshots.
+
+### Shallow History Approach
+
+**Why "shallow"?** Analyzing full history is computationally prohibitive. Key insight: **recent trends matter more than ancient history**.
+
+```python
+LOOKBACK_DEPTH = 20  # commits (typically 2-4 weeks)
+```
+
+20 commits captures enough trend data while keeping compute bounded.
+
+### Differential Indexing
+
+The optimization that makes temporal analysis practical:
+
+```
+Naive:     20 commits × 500 files × 30ms = 5 minutes
+Optimized: 20 commits × ~50 changed files × 30ms = 30 seconds
+```
+
+**Key insight**: Between commits, only ~10% of files change. Build each snapshot incrementally from the previous one, only re-indexing changed files and their importers.
+
+### Temporal Metrics
+
+**Coupling Velocity**: Rate of change in cross-file callers
+- Positive velocity = accumulating callers
+- Negative velocity = losing callers
+- Normalized by mean to compare across symbols
+
+**Trend Classification**:
+- `increasing`: velocity > 0.1
+- `decreasing`: velocity < -0.1
+- `stable`: velocity near 0
+- `oscillating`: frequent direction changes
+
+**Emerging Hotspot Detection**:
+```python
+is_hotspot = (
+    velocity > 0.2 and                    # Strong positive velocity
+    current_callers > initial * 1.5       # 50%+ growth
+)
+```
+
+**Dead Code Detection**:
+```python
+is_dead = (
+    recent_callers == 0 and               # Zero callers recently
+    had_callers_historically and          # But DID have callers before
+    zero_for_N_commits                    # Grace period (e.g., 3 commits)
+)
+```
+
+### Architectural Drift
+
+Track how a file's **import graph** changes over the analysis window:
+
+```
+File: handlers/payment.py
+
+20 commits ago: imports [models, utils, db]
+Now: imports [models, utils, db, auth, cache, notifications]
+
+Drift Score: 0.5 (50% of dependencies are new)
+Insight: "Taking on new responsibilities. May be accumulating concerns."
+```
+
+### Oscillation Detection
+
+Count direction changes in caller count:
+
+```
+Caller counts: [3, 7, 2, 8, 3, 9, 2]
+               ↑  ↓  ↑  ↓  ↑  ↓    = 6 direction changes
+
+Interpretation: Unstable/controversial API
+```
+
+Oscillation suggests:
+- API design uncertainty
+- Frequent refactoring in progress
+- Competing usage patterns
+
+### MCP Tool Applications
+
+| Tool | Signal Used | Value |
+|------|-------------|-------|
+| `predict_change_impact` | Velocity, trend | Escalate risk for emerging hotspots |
+| `get_load_bearing_symbols` | High callers + positive velocity | Find critical AND growing APIs |
+| `get_dead_code_candidates` | Zero recent callers | Safe removal candidates |
+| `get_file_drift` | Import changes | Detect scope creep |
+| `get_unstable_apis` | Oscillation count | Identify controversial interfaces |
+
+### Temporal Analysis vs. Temporal Coupling
+
+| Aspect | Temporal Coupling (CouplingService) | Temporal Cross-File (V1) |
+|--------|-------------------------------------|--------------------------|
+| Tracks | File co-changes | Symbol caller evolution |
+| Granularity | File-level | Symbol-level |
+| Question answered | "What files change together?" | "How is this symbol's usage evolving?" |
+| Signal type | Correlation | Trend direction |
+
+They're complementary: coupling finds relationships, temporal analysis reveals their dynamics.
+
+---
+
 ## Multi-Language Scalability
 
 ### Core Algorithm is Language-Agnostic
@@ -257,6 +384,7 @@ The algorithm doesn't change:
 2. Track variable assignments
 3. Find usages
 4. Store edges
+5. (V1) Analyze trends across commits
 
 ### What Changes Per Language
 
@@ -342,6 +470,24 @@ for char in ["#", ".", "/", "(", ")"]:
 
 **Right**: For architectural analysis, 90% accuracy with confidence scores is sufficient. Over-reporting (false positives) is better than under-reporting (missed dependencies).
 
+### Pitfall 7: Full-History Compute Trap (V1)
+
+**Wrong**: Analyzing entire git history for perfect temporal data.
+
+**Right**: Shallow history (20 commits) captures actionable trends without prohibitive compute cost. Recent patterns matter more than ancient history.
+
+### Pitfall 8: Re-Indexing Everything Per Commit
+
+**Wrong**: Full repository scan for each historical commit.
+
+**Right**: Differential indexing - only re-index changed files and their importers. 10x speedup.
+
+### Pitfall 9: Ignoring Import Graph Changes
+
+**Wrong**: Only tracking caller counts.
+
+**Right**: Also track which modules a file imports. Changes in import graph reveal architectural drift that caller counts miss.
+
 ---
 
 ## Key Takeaways
@@ -353,11 +499,14 @@ for char in ["#", ".", "/", "(", ")"]:
 5. **Scope before search** - use import maps to reduce search space
 6. **Track variable assignments** to attribute method calls
 7. **Language adapters** keep the core algorithm generic
+8. **Shallow history (20 commits)** captures actionable trends
+9. **Differential indexing** makes temporal analysis practical
+10. **Temporal signals** reveal architecture health that static snapshots miss
 
 ---
 
 ## Related Documents
 
+- `cross_file_dependency_implementation_plan.md` - V1 Shallow-History Cross-File implementation spec
 - `type_first_parsing_implementation_plan.md` - Implementation plan for SCIP symbol parsing
-- `cross_file_dependency_implementation_plan.md` - Implementation plan for pre-computed dependency index
-- `test_scip_parsing_validation.py` - Validation script for type-first parsing
+- `cross_file_dependency_v1_workaround.md` - Original V1 workaround (agent-driven regex)
