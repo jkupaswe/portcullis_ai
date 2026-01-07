@@ -271,7 +271,7 @@ Making assertions requires user trust earned through accurate observation. V1 su
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                    Architectural Vitals v1.3                     │
+│                    Architectural Vitals v1.4                     │
 ├─────────────────────────────────────────────────────────────────┤
 │  CYCLES (Enforced)                                               │
 │  ├── is_cycle_free: bool                                         │
@@ -290,11 +290,11 @@ Making assertions requires user trust earned through accurate observation. V1 su
 │  ├── avg_blast_radius: float  # raw number                       │
 │  └── coupling_velocity (temporal)                                │
 │                                                                  │
-│  DRIFT (Observed - What Changed)                                 │
-│  ├── coupling_delta, edge_count_delta, file_count_delta          │
-│  ├── import_changers: List[Dict]  # files that changed imports   │
-│  ├── coupling_changers: List[Dict]  # files with coupling change │
-│  └── drift_commits: List[Dict]  # commits with largest changes   │
+│  DRIFT (Observed - Raw Edge Changes Only)                        │
+│  ├── total_edges_added, total_edges_removed, net_edge_delta      │
+│  ├── files_with_new_imports: List[Dict]                          │
+│  ├── files_with_removed_imports: List[Dict]                      │
+│  └── high_impact_commits: List[Dict]                             │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -480,10 +480,12 @@ After V1, each commit graph contains:
   },
 
   "drift": {
-    "coupling_delta": 1.3,
-    "edge_count_delta": 15,
-    "import_changers": [{ "file": "auth.py", "added": ["db.py"], "removed": [] }],
-    "drift_commits": [{ "commit": "abc123", "edges_added": 12, "edges_removed": 2 }]
+    "total_edges_added": 17,
+    "total_edges_removed": 2,
+    "net_edge_delta": 15,
+    "files_with_new_imports": [{ "file": "auth.py", "imports_added": ["db.py"] }],
+    "files_with_removed_imports": [{ "file": "legacy.py", "imports_removed": ["old.py"] }],
+    "high_impact_commits": [{ "commit": "abc123", "edges_added": 12, "edges_removed": 2 }]
   },
 
   "baseline": {
@@ -502,7 +504,10 @@ After V1, each commit graph contains:
 | `file_graph` | Cross-file dependencies (aggregated from symbols) |
 | `vitals` | Architectural health snapshot |
 | `temporal` | Per-edge and per-file evolution metrics |
-| `drift` | Structural changes over commit window (observation only) |
+| `drift` | Raw edge changes over commit window (observation only) |
+| `drift.total_edges_*` | Raw edge add/remove counts |
+| `drift.files_with_*_imports` | Files that added/removed imports (split by direction) |
+| `drift.high_impact_commits` | Commits with largest structural impact |
 | `baseline` | Calibrated thresholds |
 | `symbol_graph` | Original SCIP data (for drill-down) |
 
