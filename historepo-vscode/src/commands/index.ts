@@ -306,60 +306,6 @@ export function registerCommands(
         })
     );
 
-    // Why Does This Exist command - explains code purpose
-    context.subscriptions.push(
-        vscode.commands.registerCommand('portcullis.whyDoesThisExist', async () => {
-            if (!mcpClient.isConnected()) {
-                vscode.window.showWarningMessage('Portcullis is not initialized. Run "Portcullis: Initialize" first.');
-                return;
-            }
-
-            const editor = vscode.window.activeTextEditor;
-            if (!editor) {
-                vscode.window.showWarningMessage('No active editor. Open a file to analyze.');
-                return;
-            }
-
-            const filePath = vscode.workspace.asRelativePath(editor.document.uri);
-            const selection = editor.selection;
-
-            // Try to get symbol name from selection or word at cursor
-            let symbolName: string | undefined;
-            if (!selection.isEmpty) {
-                symbolName = editor.document.getText(selection);
-            } else {
-                const wordRange = editor.document.getWordRangeAtPosition(selection.active);
-                if (wordRange) {
-                    symbolName = editor.document.getText(wordRange);
-                }
-            }
-
-            try {
-                const result = await vscode.window.withProgress(
-                    {
-                        location: vscode.ProgressLocation.Notification,
-                        title: 'Analyzing code origin...',
-                        cancellable: false
-                    },
-                    async () => {
-                        return await mcpClient.callTool('historepo_why_does_this_exist', {
-                            file_path: filePath,
-                            symbol_name: symbolName
-                        });
-                    }
-                );
-
-                logger.info(`Why Does This Exist:\n${JSON.stringify(result, null, 2)}`);
-                logger.show();
-            } catch (error) {
-                logger.error('Analysis failed', error);
-                vscode.window.showErrorMessage(
-                    `Analysis failed: ${error instanceof Error ? error.message : 'Unknown error'}`
-                );
-            }
-        })
-    );
-
     // Show Symbol History command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.showSymbolHistory', async () => {
