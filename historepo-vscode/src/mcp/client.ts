@@ -582,4 +582,26 @@ export class PortcullisMCPClient extends EventEmitter {
     const text = (result.content ?? []).map((c) => c.text).join("\n");
     return text;
   }
+
+  async clearCache(): Promise<string> {
+    const result = await this.callTool("historepo_clear_cache", {}, 30000);
+    const text = (result.content ?? []).map((c) => c.text).join("\n");
+    return text;
+  }
+
+  async clearWorktrees(): Promise<string> {
+    const result = await this.callTool("historepo_clear_worktrees", { max_age_hours: 0 }, 60000);
+    const text = (result.content ?? []).map((c) => c.text).join("\n");
+    return text;
+  }
+
+  async cancelJob(jobId: string): Promise<boolean> {
+    try {
+      const result = await this.callTool("historepo_cancel_job", { job_id: jobId }, 10000);
+      const text = (result.content ?? []).map((c) => c.text).join("\n");
+      return text.includes("Cancelled") || text.includes("cancelled");
+    } catch {
+      return false;
+    }
+  }
 }

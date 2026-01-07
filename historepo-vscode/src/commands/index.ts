@@ -152,45 +152,92 @@ export function registerCommands(
         })
     );
 
-    // Cancel job from tree view inline button
-    context.subscriptions.push(
-        vscode.commands.registerCommand('portcullis.cancelJobFromTree', async (treeItem: { id?: string; job?: { id: string } }) => {
-            // The treeItem can be a JobTreeItem with job property or just have an id
-            const jobId = treeItem?.job?.id || treeItem?.id;
-
-            if (!jobId) {
-                logger.warn('Cancel from tree: No job ID found in tree item');
-                vscode.window.showWarningMessage('Unable to identify the job to cancel.');
-                return;
-            }
-
-            const job = jobManager.getJob(jobId);
-            if (!job) {
-                vscode.window.showWarningMessage(`Job ${jobId} not found.`);
-                return;
-            }
-
-            // Confirm if job has made significant progress
-            if (job.status.progress > 0.5) {
-                const confirm = await vscode.window.showWarningMessage(
-                    `This job is ${Math.round(job.status.progress * 100)}% complete. Cancel anyway?`,
-                    'Cancel Job',
-                    'Keep Running'
-                );
-                if (confirm !== 'Cancel Job') {
-                    return;
-                }
-            }
-
-            await jobManager.cancelJob(jobId);
-            logger.info(`Job ${jobId} cancelled from sidebar`);
-        })
-    );
-
     // Show output command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.showOutput', () => {
             logger.show();
+        })
+    );
+
+    // Clear cache command
+    context.subscriptions.push(
+        vscode.commands.registerCommand('portcullis.clearCache', async () => {
+            if (!mcpClient.isConnected()) {
+                vscode.window.showWarningMessage('Portcullis is not connected. Please initialize first.');
+                return;
+            }
+
+            const confirm = await vscode.window.showWarningMessage(
+                'This will delete all cached analysis data for this repository. You will need to run a fresh analysis afterward.',
+                'Clear Cache',
+                'Cancel'
+            );
+
+            if (confirm !== 'Clear Cache') {
+                return;
+            }
+
+            try {
+                await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: 'Clearing cached analysis...',
+                        cancellable: false
+                    },
+                    async () => {
+                        const result = await mcpClient.clearCache();
+                        logger.info('Cache cleared', result);
+                    }
+                );
+
+                // Clear all job history to reset progress counters in UI
+                jobManager.clearAllJobs();
+
+                vscode.window.showInformationMessage('Cached analysis cleared. Run Start Analysis for a fresh analysis.');
+            } catch (error) {
+                logger.error('Failed to clear cache', error);
+                vscode.window.showErrorMessage(`Failed to clear cache: ${error instanceof Error ? error.message : 'Unknown error'}`);
+            }
+        })
+    );
+
+    // Clear worktrees command
+    context.subscriptions.push(
+        vscode.commands.registerCommand('portcullis.clearWorktrees', async () => {
+            if (!mcpClient.isConnected()) {
+                vscode.window.showWarningMessage('Portcullis is not connected. Please initialize first.');
+                return;
+            }
+
+            try {
+                const result = await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: 'Cleaning up orphaned worktrees...',
+                        cancellable: false
+                    },
+                    async () => {
+                        return await mcpClient.clearWorktrees();
+                    }
+                );
+
+                // Parse result to show appropriate message
+                if (result.includes('No orphaned worktrees found')) {
+                    vscode.window.showInformationMessage('No orphaned worktrees found. System is clean!');
+                } else if (result.includes('Directories removed')) {
+                    // Extract the freed space from the result
+                    const match = result.match(/Disk space freed:\*\* ([\d.]+) MB/);
+                    const freedMB = match ? match[1] : 'some';
+                    vscode.window.showInformationMessage(`Worktrees cleaned up. Freed ${freedMB} MB of disk space.`);
+                } else {
+                    vscode.window.showInformationMessage('Worktree cleanup complete.');
+                }
+
+                logger.info('Worktrees cleared', result);
+            } catch (error) {
+                logger.error('Failed to clear worktrees', error);
+                vscode.window.showErrorMessage(`Failed to clear worktrees: ${error instanceof Error ? error.message : 'Unknown error'}`);
+            }
         })
     );
 
@@ -258,60 +305,6 @@ export function registerCommands(
                 logger.error('Safety check failed', error);
                 vscode.window.showErrorMessage(
                     `Safety check failed: ${error instanceof Error ? error.message : 'Unknown error'}`
-                );
-            }
-        })
-    );
-
-    // Why Does This Exist command - explains code purpose
-    context.subscriptions.push(
-        vscode.commands.registerCommand('portcullis.whyDoesThisExist', async () => {
-            if (!mcpClient.isConnected()) {
-                vscode.window.showWarningMessage('Portcullis is not initialized. Run "Portcullis: Initialize" first.');
-                return;
-            }
-
-            const editor = vscode.window.activeTextEditor;
-            if (!editor) {
-                vscode.window.showWarningMessage('No active editor. Open a file to analyze.');
-                return;
-            }
-
-            const filePath = vscode.workspace.asRelativePath(editor.document.uri);
-            const selection = editor.selection;
-
-            // Try to get symbol name from selection or word at cursor
-            let symbolName: string | undefined;
-            if (!selection.isEmpty) {
-                symbolName = editor.document.getText(selection);
-            } else {
-                const wordRange = editor.document.getWordRangeAtPosition(selection.active);
-                if (wordRange) {
-                    symbolName = editor.document.getText(wordRange);
-                }
-            }
-
-            try {
-                const result = await vscode.window.withProgress(
-                    {
-                        location: vscode.ProgressLocation.Notification,
-                        title: 'Analyzing code origin...',
-                        cancellable: false
-                    },
-                    async () => {
-                        return await mcpClient.callTool('historepo_why_does_this_exist', {
-                            file_path: filePath,
-                            symbol_name: symbolName
-                        });
-                    }
-                );
-
-                logger.info(`Why Does This Exist:\n${JSON.stringify(result, null, 2)}`);
-                logger.show();
-            } catch (error) {
-                logger.error('Analysis failed', error);
-                vscode.window.showErrorMessage(
-                    `Analysis failed: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })

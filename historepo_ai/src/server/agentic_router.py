@@ -25,6 +25,7 @@ class JobState(Enum):
     COMPLETED = "completed"
     FAILED = "failed"
     TIMEOUT = "timeout"
+    CANCELLED = "cancelled"
 
 
 @dataclass
@@ -39,6 +40,7 @@ class AnalysisJob:
     error: Optional[str] = None
     progress: float = 0.0
     message: str = ""
+    cancel_requested: bool = False  # Flag to signal cancellation
 
 
 @dataclass
@@ -290,7 +292,67 @@ class AgenticRouter:
                 self._jobs[job_id].progress = progress
                 if message:
                     self._jobs[job_id].message = message
-    
+
+    def cancel_job(self, job_id: str) -> bool:
+        """Request cancellation of a running job.
+
+        Returns True if the job was found and cancellation was requested.
+        The job will check this flag and stop at the next opportunity.
+        """
+        with self._job_lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                return False
+
+            if job.state in (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED):
+                return False  # Already terminal
+
+            job.cancel_requested = True
+            job.state = JobState.CANCELLED
+            job.completed_at = datetime.now(timezone.utc)
+            job.message = "Cancelled by user"
+            print(f"[AgenticRouter] Job {job_id} cancellation requested", file=sys.stderr)
+            return True
+
+    def is_job_cancelled(self, job_id: str) -> bool:
+        """Check if a job has been cancelled.
+
+        Called by long-running tasks to check if they should stop.
+        """
+        with self._job_lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                return False
+            return job.cancel_requested or job.state == JobState.CANCELLED
+
+    def get_active_analysis_progress(self) -> Optional[Dict[str, Any]]:
+        """Get the progress of any active analysis job.
+
+        Returns the most recent running 'full_analysis' job's progress,
+        or None if no analysis is running.
+        """
+        with self._job_lock:
+            # Find any running full_analysis jobs
+            for job in self._jobs.values():
+                if job.state == JobState.RUNNING:
+                    return {
+                        "job_id": job.job_id,
+                        "progress": job.progress,
+                        "message": job.message
+                    }
+            # Check for recently completed jobs (within last 5 seconds)
+            from datetime import timedelta
+            now = datetime.now(timezone.utc)
+            for job in self._jobs.values():
+                if job.state == JobState.COMPLETED and job.completed_at:
+                    if (now - job.completed_at) < timedelta(seconds=5):
+                        return {
+                            "job_id": job.job_id,
+                            "progress": 1.0,
+                            "message": "Complete"
+                        }
+        return None
+
     def cleanup_old_jobs(self, max_age_seconds: int = 3600):
         """Remove completed/failed jobs older than max_age."""
         now = datetime.now(timezone.utc)
@@ -301,9 +363,16 @@ class AgenticRouter:
                     age = (now - job.created_at).total_seconds()
                     if age > max_age_seconds:
                         to_remove.append(job_id)
-            
+
             for job_id in to_remove:
                 del self._jobs[job_id]
+
+    def clear_all_jobs(self):
+        """Clear all jobs. Called when cache is cleared to reset state."""
+        with self._job_lock:
+            job_count = len(self._jobs)
+            self._jobs.clear()
+            print(f"[AgenticRouter] Cleared all {job_count} jobs", file=sys.stderr)
 
 
 # Global router instance
