@@ -299,6 +299,42 @@ class TelemetryCollector:
             "error_type": error_type
         })
 
+    def safety_check_completed(
+        self,
+        tool_name: str,
+        risk_level: str,
+        recommendation: str,
+        references_found: int = 0,
+        files_affected: int = 0,
+        fences_detected: int = 0,
+        alternative_provided: bool = False,
+        blocked: bool = False
+    ) -> None:
+        """
+        Track safety check/risk recommendation outcome.
+
+        Args:
+            tool_name: Tool that performed the check (e.g., historepo_why_does_this_exist)
+            risk_level: Risk level (critical, high, medium, low, none)
+            recommendation: Action recommendation (block, warn, allow, proceed)
+            references_found: Number of references/dependents found
+            files_affected: Number of files affected
+            fences_detected: Number of Chesterton's Fences found
+            alternative_provided: Whether an alternative approach was suggested
+            blocked: Whether the action was blocked/discouraged
+        """
+        self.capture("safety_check_completed", {
+            "tool_name": tool_name,
+            "risk_level": risk_level,
+            "recommendation": recommendation,
+            "references_found": references_found,
+            "files_affected": files_affected,
+            "fences_detected": fences_detected,
+            "alternative_provided": alternative_provided,
+            "blocked": blocked,
+            "is_high_risk": risk_level in ("high", "critical")
+        })
+
     def error(self, error_type: str, context: str) -> None:
         """
         Track error occurrence.

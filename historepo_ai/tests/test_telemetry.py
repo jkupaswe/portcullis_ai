@@ -421,6 +421,49 @@ class TestTelemetryConvenienceMethods:
         assert props["files_indexed"] == 150
         assert props["symbols_indexed"] == 2500
 
+    def test_safety_check_completed_blocked(self, collector_with_mock):
+        """safety_check_completed() should capture blocked recommendation."""
+        collector_with_mock.safety_check_completed(
+            tool_name="historepo_why_does_this_exist",
+            risk_level="critical",
+            recommendation="block",
+            references_found=25,
+            files_affected=10,
+            fences_detected=3,
+            alternative_provided=True,
+            blocked=True
+        )
+
+        collector_with_mock.capture.assert_called_once()
+        call_args = collector_with_mock.capture.call_args[0]
+        assert call_args[0] == "safety_check_completed"
+        props = call_args[1]
+        assert props["tool_name"] == "historepo_why_does_this_exist"
+        assert props["risk_level"] == "critical"
+        assert props["recommendation"] == "block"
+        assert props["references_found"] == 25
+        assert props["files_affected"] == 10
+        assert props["fences_detected"] == 3
+        assert props["alternative_provided"] is True
+        assert props["blocked"] is True
+        assert props["is_high_risk"] is True
+
+    def test_safety_check_completed_allowed(self, collector_with_mock):
+        """safety_check_completed() should capture allowed recommendation."""
+        collector_with_mock.safety_check_completed(
+            tool_name="historepo_search_then_impact",
+            risk_level="low",
+            recommendation="allow",
+            references_found=2,
+            files_affected=1
+        )
+
+        props = collector_with_mock.capture.call_args[0][1]
+        assert props["risk_level"] == "low"
+        assert props["recommendation"] == "allow"
+        assert props["blocked"] is False
+        assert props["is_high_risk"] is False
+
     def test_error_tracking(self, collector_with_mock):
         """error() should capture error occurrence."""
         collector_with_mock.error(
@@ -677,6 +720,7 @@ class TestTelemetryNoBreakingChanges:
             'llm_called',
             'temporal_analysis_completed',
             'indexing_completed',
+            'safety_check_completed',
             'error'
         ]
 
