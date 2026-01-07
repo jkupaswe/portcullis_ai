@@ -1502,7 +1502,19 @@ async def _handle_quick_safety_check(
             for r in profile.get('reverts', [])[:3]:
                 output += f"- `{r.get('revert_commit', '?')}` ({r.get('timestamp', 'unknown')[:10] if r.get('timestamp') else 'unknown'})\n"
                 output += f"  {r.get('reason', 'Unknown reason')[:100]}\n"
-    
+
+    # Track safety check outcome
+    recommendation_action = "block" if final_risk_level == "critical" else "warn" if final_risk_level in ("high", "medium") else "allow"
+    telemetry.safety_check_completed(
+        tool_name="historepo_quick_safety_check",
+        risk_level=final_risk_level,
+        recommendation=recommendation_action,
+        fences_detected=len(fences) if fences else 0,
+        alternative_provided=len(recommendations) > 0,
+        blocked=final_risk_level == "critical"
+    )
+    telemetry.flush()
+
     return output
 
 
