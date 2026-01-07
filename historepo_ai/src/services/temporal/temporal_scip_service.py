@@ -494,6 +494,10 @@ class TemporalSCIPService:
             
             if not commits:
                 report_progress(1.0, "No commits to analyze")
+                # Still mark as ready even with no commits
+                from services.indexing_status import mark_ready
+                mark_ready()
+                print(f"[TemporalSCIP] ✓ No commits to analyze, marked as READY", file=sys.stderr)
                 return TemporalAnalysisResult(
                     success=True,
                     commits_analyzed=0,
@@ -710,6 +714,12 @@ class TemporalSCIPService:
             print(f"[TemporalSCIP] {error_msg}", file=sys.stderr)
             traceback.print_exc(file=sys.stderr)
             report_progress(0.0, f"Analysis failed: {str(e)[:100]}")
+
+            # Still mark as ready so tools can use whatever data was indexed
+            # (graceful degradation will handle missing data)
+            from services.indexing_status import mark_ready
+            mark_ready()
+            print(f"[TemporalSCIP] ✓ Analysis failed but marked as READY for graceful degradation", file=sys.stderr)
 
             return TemporalAnalysisResult(
                 success=False,
