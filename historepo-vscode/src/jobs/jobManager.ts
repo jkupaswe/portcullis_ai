@@ -18,9 +18,11 @@ export class JobManager implements vscode.Disposable {
     private pollingIntervals: Map<string, NodeJS.Timeout> = new Map();
     private _onJobUpdate = new vscode.EventEmitter<TrackedJob>();
     private _onJobComplete = new vscode.EventEmitter<TrackedJob>();
+    private _onJobsClear = new vscode.EventEmitter<void>();
 
     readonly onJobUpdate = this._onJobUpdate.event;
     readonly onJobComplete = this._onJobComplete.event;
+    readonly onJobsClear = this._onJobsClear.event;
 
     constructor(
         private client: PortcullisMCPClient,
@@ -182,6 +184,8 @@ export class JobManager implements vscode.Disposable {
         if (job) {
             job.status.state = JobState.CANCELLED;
             job.status.message = 'Cancelled by user';
+            // Fire BOTH events so status bar gets updated
+            this._onJobUpdate.fire(job);
             this._onJobComplete.fire(job);
         }
     }
@@ -226,17 +230,8 @@ export class JobManager implements vscode.Disposable {
         this.jobs.clear();
         this.logger.info('All jobs cleared, UI should now show empty state');
 
-        // Fire update to refresh UI
-        this._onJobUpdate.fire({
-            id: '',
-            type: 'full_analysis',
-            startedAt: new Date(),
-            status: {
-                state: JobState.COMPLETED,
-                progress: 0,
-                elapsed_seconds: 0
-            }
-        } as TrackedJob);
+        // Fire clear event so status bar and other UI components can reset
+        this._onJobsClear.fire();
     }
 
     async refreshAllJobStatuses(): Promise<void> {
@@ -265,5 +260,6 @@ export class JobManager implements vscode.Disposable {
 
         this._onJobUpdate.dispose();
         this._onJobComplete.dispose();
+        this._onJobsClear.dispose();
     }
 }
