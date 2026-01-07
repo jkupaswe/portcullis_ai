@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
 
-_DEBUG = False  # Set to True for debugging indexing status issues
+_DEBUG = True  # Set to True for debugging indexing status issues
 
 
 class IndexingPhase(Enum):
@@ -43,12 +43,15 @@ def get_indexing_status() -> IndexingStatus:
 
     The status returned will match what the VS Code extension shows.
     """
+    import threading
     global _current_status
 
     # Fast path: already marked as ready
     if _current_status.phase == IndexingPhase.READY:
         if _DEBUG:
-            print(f"[IndexingStatus] GET (ready): phase={_current_status.phase.value}", file=sys.stderr)
+            thread_name = threading.current_thread().name
+            status_id = id(_current_status)
+            print(f"[IndexingStatus] GET (ready): phase={_current_status.phase.value} (thread={thread_name}, status_id={status_id})", file=sys.stderr)
         return _current_status
 
     # Fast path: indexing in progress (trust the phase, even if progress is 0)
@@ -147,10 +150,14 @@ def update_indexing_status(
     message: str = ""
 ) -> None:
     """Update indexing status. Called by temporal_service during analysis."""
+    import threading
     global _current_status
-    if _DEBUG:
-        print(f"[IndexingStatus] SET: phase={phase.value}, progress={progress:.1f}%, msg={message[:30]}...", file=sys.stderr)
+    old_id = id(_current_status)
     _current_status = IndexingStatus(phase, progress, message)
+    new_id = id(_current_status)
+    if _DEBUG:
+        thread_name = threading.current_thread().name
+        print(f"[IndexingStatus] SET: phase={phase.value}, progress={progress:.1f}%, msg={message[:30]}... (thread={thread_name}, old_id={old_id}, new_id={new_id})", file=sys.stderr)
 
 
 def mark_ready() -> None:
