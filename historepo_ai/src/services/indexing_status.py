@@ -36,34 +36,36 @@ _current_status = IndexingStatus(IndexingPhase.NOT_STARTED)
 def get_indexing_status() -> IndexingStatus:
     """Get current indexing status.
 
-    Falls back to checking the agentic router for active analysis jobs
-    if the local status shows no progress. This handles cases where
-    the status module's global wasn't updated (e.g., threading edge cases).
+    This function provides a unified view of indexing status by checking:
+    1. The local _current_status global (set by temporal_service during analysis)
+    2. Active analysis jobs in the agentic router
+    3. Cached analysis state (if analysis was done in a prior session)
+
+    The status returned will match what the VS Code extension shows.
     """
     global _current_status
 
-    # If we have a valid status with progress, return it
+    # Fast path: already marked as ready
     if _current_status.phase == IndexingPhase.READY:
         if _DEBUG:
             print(f"[IndexingStatus] GET (ready): phase={_current_status.phase.value}", file=sys.stderr)
         return _current_status
 
+    # Fast path: indexing in progress with actual progress
     if _current_status.phase == IndexingPhase.INDEXING and _current_status.progress_percent > 0:
         if _DEBUG:
             print(f"[IndexingStatus] GET (indexing): phase={_current_status.phase.value}, progress={_current_status.progress_percent:.1f}%", file=sys.stderr)
         return _current_status
 
-    # Fallback: Check the agentic router for active analysis jobs
+    # Fallback 1: Check the agentic router for active/recent analysis jobs
     try:
         from server.agentic_router import get_agentic_router
         router = get_agentic_router()
         active_job = router.get_active_analysis_progress()
         if active_job:
-            # Sync the status from the router
-            router_progress = active_job["progress"] * 100  # Convert 0-1 to 0-100
+            router_progress = active_job["progress"] * 100
             if _DEBUG:
                 print(f"[IndexingStatus] GET (from router): progress={router_progress:.1f}%", file=sys.stderr)
-            # Return a synthetic status based on router's job progress
             if router_progress >= 100:
                 return IndexingStatus(IndexingPhase.READY, 100.0, "Complete")
             else:
@@ -71,6 +73,41 @@ def get_indexing_status() -> IndexingStatus:
     except Exception as e:
         if _DEBUG:
             print(f"[IndexingStatus] Router fallback failed: {e}", file=sys.stderr)
+
+    # Fallback 2: Check if cached analysis exists (from prior session)
+    # This handles the case where analysis was done before but server restarted
+    try:
+        from server.mcp_server import _services
+        for services in _services.values():
+            temporal_service = services.get("temporal")
+            if temporal_service:
+                # Check if analysis data is loaded or can be loaded from cache
+                has_context = getattr(temporal_service, '_current_context', None)
+                has_timelines = getattr(temporal_service, '_symbol_timelines', None)
+                has_graph = getattr(temporal_service, '_nx_dependency_graph', None)
+
+                if has_context or has_timelines or has_graph:
+                    if _DEBUG:
+                        print(f"[IndexingStatus] GET (from cached data): marking ready", file=sys.stderr)
+                    # Update global so future calls are fast
+                    _current_status = IndexingStatus(IndexingPhase.READY, 100.0, "Cached")
+                    return _current_status
+
+                # Try to detect if cache file exists
+                store = getattr(temporal_service, 'store', None)
+                if store:
+                    cache_path = getattr(store, 'path', None)
+                    if cache_path:
+                        import os
+                        analysis_file = os.path.join(cache_path, "temporal_analysis.json")
+                        if os.path.exists(analysis_file):
+                            if _DEBUG:
+                                print(f"[IndexingStatus] GET (cache file exists): marking ready", file=sys.stderr)
+                            _current_status = IndexingStatus(IndexingPhase.READY, 100.0, "Cached")
+                            return _current_status
+    except Exception as e:
+        if _DEBUG:
+            print(f"[IndexingStatus] Cache check failed: {e}", file=sys.stderr)
 
     if _DEBUG:
         print(f"[IndexingStatus] GET (default): phase={_current_status.phase.value}, progress={_current_status.progress_percent:.1f}%", file=sys.stderr)
