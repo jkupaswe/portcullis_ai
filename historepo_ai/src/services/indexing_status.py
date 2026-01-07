@@ -51,8 +51,9 @@ def get_indexing_status() -> IndexingStatus:
             print(f"[IndexingStatus] GET (ready): phase={_current_status.phase.value}", file=sys.stderr)
         return _current_status
 
-    # Fast path: indexing in progress with actual progress
-    if _current_status.phase == IndexingPhase.INDEXING and _current_status.progress_percent > 0:
+    # Fast path: indexing in progress (trust the phase, even if progress is 0)
+    # The temporal service sets phase=INDEXING when analysis starts
+    if _current_status.phase == IndexingPhase.INDEXING:
         if _DEBUG:
             print(f"[IndexingStatus] GET (indexing): phase={_current_status.phase.value}, progress={_current_status.progress_percent:.1f}%", file=sys.stderr)
         return _current_status
