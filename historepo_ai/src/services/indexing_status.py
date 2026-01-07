@@ -61,6 +61,10 @@ def get_indexing_status() -> IndexingStatus:
     try:
         from server.agentic_router import get_agentic_router
         router = get_agentic_router()
+        if _DEBUG:
+            print(f"[IndexingStatus] Router has {len(router._jobs)} jobs", file=sys.stderr)
+            for jid, job in router._jobs.items():
+                print(f"[IndexingStatus]   Job {jid}: state={job.state.value}, progress={job.progress}", file=sys.stderr)
         active_job = router.get_active_analysis_progress()
         if active_job:
             router_progress = active_job["progress"] * 100
@@ -70,15 +74,23 @@ def get_indexing_status() -> IndexingStatus:
                 return IndexingStatus(IndexingPhase.READY, 100.0, "Complete")
             else:
                 return IndexingStatus(IndexingPhase.INDEXING, router_progress, active_job.get("message", ""))
+        elif _DEBUG:
+            print(f"[IndexingStatus] No active job found in router", file=sys.stderr)
     except Exception as e:
         if _DEBUG:
             print(f"[IndexingStatus] Router fallback failed: {e}", file=sys.stderr)
+            import traceback
+            traceback.print_exc()
 
     # Fallback 2: Check if cached analysis exists (from prior session)
     # This handles the case where analysis was done before but server restarted
     try:
         from server.mcp_server import _services
-        for services in _services.values():
+        if _DEBUG:
+            print(f"[IndexingStatus] Checking _services: {len(_services)} entries", file=sys.stderr)
+        for repo_path, services in _services.items():
+            if _DEBUG:
+                print(f"[IndexingStatus]   Repo: {repo_path}", file=sys.stderr)
             temporal_service = services.get("temporal")
             if temporal_service:
                 # Check if analysis data is ACTUALLY LOADED in memory
@@ -86,6 +98,9 @@ def get_indexing_status() -> IndexingStatus:
                 has_context = getattr(temporal_service, '_current_context', None)
                 has_timelines = getattr(temporal_service, '_symbol_timelines', None)
                 has_graph = getattr(temporal_service, '_nx_dependency_graph', None)
+
+                if _DEBUG:
+                    print(f"[IndexingStatus]   has_context={bool(has_context)}, has_timelines={bool(has_timelines)}, has_graph={bool(has_graph)}", file=sys.stderr)
 
                 if has_context or has_timelines or has_graph:
                     if _DEBUG:
@@ -102,15 +117,20 @@ def get_indexing_status() -> IndexingStatus:
                     if cache_path:
                         import os
                         analysis_file = os.path.join(cache_path, "temporal_analysis.json")
-                        if os.path.exists(analysis_file):
-                            if _DEBUG:
-                                print(f"[IndexingStatus] GET (cache file exists, loading): showing loading state", file=sys.stderr)
+                        file_exists = os.path.exists(analysis_file)
+                        if _DEBUG:
+                            print(f"[IndexingStatus]   cache_path={cache_path}, file_exists={file_exists}", file=sys.stderr)
+                        if file_exists:
                             # DON'T mark as READY - data isn't loaded yet
                             # Show a loading indicator instead of 0%
                             return IndexingStatus(IndexingPhase.INDEXING, 99.0, "Loading cached analysis...")
+            elif _DEBUG:
+                print(f"[IndexingStatus]   No temporal service", file=sys.stderr)
     except Exception as e:
         if _DEBUG:
             print(f"[IndexingStatus] Cache check failed: {e}", file=sys.stderr)
+            import traceback
+            traceback.print_exc()
 
     if _DEBUG:
         print(f"[IndexingStatus] GET (default): phase={_current_status.phase.value}, progress={_current_status.progress_percent:.1f}%", file=sys.stderr)
