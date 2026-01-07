@@ -43,47 +43,54 @@ ARCHITECTURAL_TYPES = frozenset({
 def determine_symbol_type(scip_id: str) -> SymbolType:
     """
     Deterministic type detection using SCIP suffix patterns.
-    Order matters - check most specific patterns first!
+
+    Uses explicit has_hash/has_callable flags for self-documenting decision tree.
+    This makes debugging straightforward - if extraction fails, you know exactly
+    which rule matched and can trace the issue immediately.
     """
     s = scip_id.rstrip()
 
-    # LOCAL: Handled separately (not standard SCIP format)
+    # LOCAL: Not SCIP format, handle first
     if s.startswith("local "):
         return SymbolType.LOCAL
 
-    # PARAMETER: Ends with ().(name) - MUST check before METHOD
+    # PARAMETER: ().(name) - most specific pattern, check first
     # Pattern: ...method().(param_name)
     if s.endswith(')') and '().(' in s:
         return SymbolType.PARAMETER
 
-    # METHOD: Has both # and ends with ().
+    # Extract structural markers for explicit decision tree
+    has_hash = '#' in s          # Class membership indicator
+    has_callable = '()' in s     # Callable indicator (function/method)
+
+    # METHOD: has both # (class member) and () (callable)
     # Pattern: ...ClassName#method_name().
-    if '#' in s and s.endswith('().'):
+    if has_hash and has_callable and s.endswith('().'):
         return SymbolType.METHOD
 
-    # FUNCTION: Ends with (). but NO #
+    # FUNCTION: callable but no class membership
     # Pattern: .../function_name().
-    if s.endswith('().') and '#' not in s:
+    if not has_hash and has_callable and s.endswith('().'):
         return SymbolType.FUNCTION
 
-    # CLASS: Ends with # (no parentheses after)
+    # CLASS: ends with # (class definition, not member access)
     # Pattern: .../ClassName#
     if s.endswith('#'):
         return SymbolType.CLASS
 
-    # PROPERTY: Has # but ends with . (no parentheses)
+    # PROPERTY: class member but not callable
     # Pattern: ...ClassName#property_name.
-    if '#' in s and '()' not in s and s.endswith('.'):
+    if has_hash and not has_callable and s.endswith('.'):
         return SymbolType.PROPERTY
 
-    # MODULE: Ends with /
+    # MODULE: package/module path
     # Pattern: `module.path`/
     if s.endswith('/'):
         return SymbolType.MODULE
 
-    # VARIABLE: Module-level, no #, no (), ends with .
+    # VARIABLE: module-level, not a class member, not callable
     # Pattern: .../variable_name.
-    if s.endswith('.') and '#' not in s and '()' not in s:
+    if s.endswith('.') and not has_hash and not has_callable:
         return SymbolType.VARIABLE
 
     return SymbolType.UNKNOWN
