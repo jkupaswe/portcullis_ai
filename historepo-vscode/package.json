@@ -153,12 +153,6 @@
         "icon": "$(debug-stop)"
       },
       {
-        "command": "portcullis.cancelJobFromTree",
-        "title": "Cancel This Job",
-        "category": "Portcullis",
-        "icon": "$(close)"
-      },
-      {
         "command": "portcullis.setupRepository",
         "title": "Setup Repository for Copilot Agent",
         "category": "Portcullis",
@@ -245,18 +239,7 @@
           "group": "navigation@2"
         }
       ],
-      "view/item/context": [
-        {
-          "command": "portcullis.cancelJobFromTree",
-          "when": "view == portcullis.jobs && viewItem == job-cancellable",
-          "group": "inline"
-        },
-        {
-          "command": "portcullis.cancelJobFromTree",
-          "when": "view == portcullis.jobs && viewItem == job-cancellable",
-          "group": "context@1"
-        }
-      ],
+      "view/item/context": [],
       "commandPalette": [
         {
           "command": "portcullis.startAnalysis",

@@ -152,41 +152,6 @@ export function registerCommands(
         })
     );
 
-    // Cancel job from tree view inline button
-    context.subscriptions.push(
-        vscode.commands.registerCommand('portcullis.cancelJobFromTree', async (treeItem: { id?: string; job?: { id: string } }) => {
-            // The treeItem can be a JobTreeItem with job property or just have an id
-            const jobId = treeItem?.job?.id || treeItem?.id;
-
-            if (!jobId) {
-                logger.warn('Cancel from tree: No job ID found in tree item');
-                vscode.window.showWarningMessage('Unable to identify the job to cancel.');
-                return;
-            }
-
-            const job = jobManager.getJob(jobId);
-            if (!job) {
-                vscode.window.showWarningMessage(`Job ${jobId} not found.`);
-                return;
-            }
-
-            // Confirm if job has made significant progress
-            if (job.status.progress > 0.5) {
-                const confirm = await vscode.window.showWarningMessage(
-                    `This job is ${Math.round(job.status.progress * 100)}% complete. Cancel anyway?`,
-                    'Cancel Job',
-                    'Keep Running'
-                );
-                if (confirm !== 'Cancel Job') {
-                    return;
-                }
-            }
-
-            await jobManager.cancelJob(jobId);
-            logger.info(`Job ${jobId} cancelled from sidebar`);
-        })
-    );
-
     // Show output command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.showOutput', () => {
