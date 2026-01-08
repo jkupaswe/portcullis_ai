@@ -821,12 +821,10 @@ class TemporalSCIPService:
                     duration_ms=cache_check_duration_ms,
                     commit_hash_prefix=commit_hash[:8]
                 )
-                # Track as "cached" indexing type
-                telemetry.commit_indexed(
-                    indexing_type="cached",
+                # Track cache load (distinct from actual indexing)
+                telemetry.commit_cache_loaded(
                     duration_ms=cache_check_duration_ms,
-                    files_indexed=len(cached_index.get("documents", [])),
-                    success=True,
+                    documents_loaded=len(cached_index.get("documents", [])),
                     commit_hash_prefix=commit_hash[:8]
                 )
             else:

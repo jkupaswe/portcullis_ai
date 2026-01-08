@@ -319,6 +319,29 @@ class TelemetryCollector:
             "commit_hash_prefix": commit_hash_prefix
         })
 
+    def commit_cache_loaded(
+        self,
+        duration_ms: float,
+        documents_loaded: int = 0,
+        commit_hash_prefix: Optional[str] = None
+    ) -> None:
+        """
+        Track when a commit's index is loaded from cache (no indexing performed).
+
+        This is distinct from commit_indexed - here we're simply retrieving
+        previously indexed data, not performing any actual indexing work.
+
+        Args:
+            duration_ms: Time to load from cache in milliseconds
+            documents_loaded: Number of documents retrieved from cache
+            commit_hash_prefix: First 8 chars of commit hash (for debugging)
+        """
+        self.capture("commit_cache_loaded", {
+            "duration_ms": round(duration_ms, 2),
+            "documents_loaded": documents_loaded,
+            "commit_hash_prefix": commit_hash_prefix
+        })
+
     def commit_indexed(
         self,
         indexing_type: str,
@@ -330,10 +353,13 @@ class TelemetryCollector:
         error_type: Optional[str] = None
     ) -> None:
         """
-        Track individual commit indexing completion.
+        Track actual commit indexing work (full or incremental).
+
+        Note: This should NOT be used for cache loads - use commit_cache_loaded()
+        for commits retrieved from cache without any indexing work.
 
         Args:
-            indexing_type: Type of indexing ("full", "incremental", "cached")
+            indexing_type: Type of indexing ("full" or "incremental")
             duration_ms: Time to index commit in milliseconds
             files_indexed: Number of files that were indexed
             files_reused: Number of files reused from parent (incremental only)

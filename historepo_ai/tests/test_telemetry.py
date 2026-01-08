@@ -486,20 +486,21 @@ class TestTelemetryConvenienceMethods:
         assert props["files_reused"] == 40
         assert props["is_incremental"] is True
 
-    def test_commit_indexed_cached(self, collector_with_mock):
-        """commit_indexed() should capture cached (from cache) indexing."""
-        collector_with_mock.commit_indexed(
-            indexing_type="cached",
+    def test_commit_cache_loaded(self, collector_with_mock):
+        """commit_cache_loaded() should capture loading from cache (no indexing)."""
+        collector_with_mock.commit_cache_loaded(
             duration_ms=12.0,
-            files_indexed=50,
-            success=True,
+            documents_loaded=50,
             commit_hash_prefix="cch11111"
         )
 
-        props = collector_with_mock.capture.call_args[0][1]
-        assert props["indexing_type"] == "cached"
+        collector_with_mock.capture.assert_called_once()
+        call_args = collector_with_mock.capture.call_args[0]
+        assert call_args[0] == "commit_cache_loaded"
+        props = call_args[1]
         assert props["duration_ms"] == 12.0
-        assert props["is_incremental"] is False
+        assert props["documents_loaded"] == 50
+        assert props["commit_hash_prefix"] == "cch11111"
 
     def test_commit_indexed_failure(self, collector_with_mock):
         """commit_indexed() should capture indexing failure."""
@@ -815,6 +816,7 @@ class TestTelemetryNoBreakingChanges:
             'temporal_analysis_completed',
             'indexing_completed',
             'commit_cache_checked',
+            'commit_cache_loaded',
             'commit_indexed',
             'safety_check_completed',
             'error'
