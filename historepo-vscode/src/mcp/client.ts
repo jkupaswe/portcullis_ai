@@ -585,7 +585,11 @@ export class PortcullisMCPClient extends EventEmitter {
     }
 
     // Check for known error patterns in the response
-    if (text.includes("Temporal service not available") || text.includes("not available")) {
+    // Only match lines that start with ❌ and contain "not available" to avoid false positives
+    const hasServiceUnavailableError = text
+      .split(/\r?\n/)
+      .some((line) => line.trim().startsWith("❌") && line.toLowerCase().includes("not available"));
+    if (text.includes("Temporal service not available") || hasServiceUnavailableError) {
       telemetry.analysisStartFailed({
         failureReason: "service_unavailable",
         errorMessage: "Temporal analysis service is not available",
@@ -597,9 +601,11 @@ export class PortcullisMCPClient extends EventEmitter {
       throw new Error("Temporal analysis service is not available. Please check the server logs and ensure the repository is properly initialized.");
     }
 
-    if (text.includes("❌") || text.toLowerCase().includes("error")) {
+    // Check for explicit error markers - avoid matching the word "error" in normal text
+    // Only match ❌ emoji or lines that look like error messages (e.g., "Error:", "ERROR:")
+    if (text.includes("❌") || /^[ \t]*(?:error|ERROR)\s*:/m.test(text)) {
       // Extract the error message from the response
-      const errorMatch = text.match(/❌\s*(.+?)(?:\n|$)/);
+      const errorMatch = text.match(/(?:❌\s*|^[ \t]*(?:Error|ERROR)\s*:\s*)(.+?)(?:\n|$)/m);
       const errorMessage = errorMatch ? errorMatch[1].trim() : text.substring(0, 200);
 
       telemetry.analysisStartFailed({

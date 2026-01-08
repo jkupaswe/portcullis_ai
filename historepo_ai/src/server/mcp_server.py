@@ -186,7 +186,7 @@ def get_services(repo_path: str = None):
             llm_error = str(e)
             telemetry.service_init_failed(
                 service_name="llm",
-                error_type="ValueError",
+                error_type=type(e).__name__,
                 error_message=str(e),
             )
         except Exception as e:
