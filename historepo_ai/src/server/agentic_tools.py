@@ -465,6 +465,7 @@ async def handle_agentic_tool(
                 output += f"## 📈 Symbol Evolution\n\n*Unable to retrieve: {e}*\n\n"
         
         # Step 4: Get risk profile
+        profile = None  # Initialize before conditional block
         if symbol_name and sentinel_service:
             try:
                 profile = await sentinel_service.get_symbol_risk_profile(
