@@ -544,6 +544,127 @@ class TelemetryCollector:
             "context": context
         })
 
+    def service_init_failed(
+        self,
+        service_name: str,
+        error_type: str,
+        error_message: str,
+        error_traceback: Optional[str] = None,
+        context: Optional[Dict[str, Any]] = None
+    ) -> None:
+        """
+        Track when a service fails to initialize.
+
+        Args:
+            service_name: Name of the service (temporal, sentinel, scip, llm, etc.)
+            error_type: Exception class name
+            error_message: Error message (truncated for privacy)
+            error_traceback: Stack trace (truncated for debugging)
+            context: Optional additional context (repo_path hash, etc.)
+        """
+        self.capture("service_init_failed", {
+            "service_name": service_name,
+            "error_type": error_type,
+            "error_message": error_message[:500] if error_message else None,
+            "error_traceback": error_traceback[:1000] if error_traceback else None,
+            **(context or {})
+        })
+
+    def server_startup_failed(
+        self,
+        phase: str,
+        error_type: str,
+        error_message: str,
+        error_traceback: Optional[str] = None,
+        services_initialized: Optional[List[str]] = None,
+        services_failed: Optional[List[str]] = None
+    ) -> None:
+        """
+        Track when the MCP server fails to start up.
+
+        Args:
+            phase: Phase of startup that failed (init, services, tools, etc.)
+            error_type: Exception class name
+            error_message: Error message
+            error_traceback: Stack trace (truncated)
+            services_initialized: List of services that initialized successfully
+            services_failed: List of services that failed to initialize
+        """
+        self.capture("server_startup_failed", {
+            "phase": phase,
+            "error_type": error_type,
+            "error_message": error_message[:500] if error_message else None,
+            "error_traceback": error_traceback[:1000] if error_traceback else None,
+            "services_initialized": services_initialized,
+            "services_failed": services_failed,
+            "services_initialized_count": len(services_initialized) if services_initialized else 0,
+            "services_failed_count": len(services_failed) if services_failed else 0
+        })
+
+    def tool_call_failed(
+        self,
+        tool_name: str,
+        error_type: str,
+        error_message: str,
+        error_traceback: Optional[str] = None,
+        duration_ms: Optional[float] = None,
+        arguments_summary: Optional[Dict[str, Any]] = None
+    ) -> None:
+        """
+        Track when a tool call fails with detailed exception info.
+
+        Args:
+            tool_name: Name of the tool that failed
+            error_type: Exception class name
+            error_message: Error message
+            error_traceback: Stack trace (truncated)
+            duration_ms: How long the tool ran before failing
+            arguments_summary: Summary of arguments (keys only, no values for privacy)
+        """
+        self.capture("tool_call_failed", {
+            "tool_name": tool_name,
+            "error_type": error_type,
+            "error_message": error_message[:500] if error_message else None,
+            "error_traceback": error_traceback[:1000] if error_traceback else None,
+            "duration_ms": round(duration_ms, 2) if duration_ms else None,
+            "argument_keys": list(arguments_summary.keys()) if arguments_summary else None
+        })
+
+    def analysis_failed(
+        self,
+        failure_reason: str,
+        error_type: str,
+        error_message: str,
+        error_traceback: Optional[str] = None,
+        phase: Optional[str] = None,
+        commits_processed: Optional[int] = None,
+        symbols_processed: Optional[int] = None,
+        duration_ms: Optional[float] = None
+    ) -> None:
+        """
+        Track when analysis fails with detailed context.
+
+        Args:
+            failure_reason: High-level reason (service_unavailable, timeout, exception, etc.)
+            error_type: Exception class name
+            error_message: Error message
+            error_traceback: Stack trace (truncated)
+            phase: Which phase of analysis failed
+            commits_processed: How many commits were processed before failure
+            symbols_processed: How many symbols were processed before failure
+            duration_ms: How long analysis ran before failing
+        """
+        self.capture("analysis_failed", {
+            "failure_reason": failure_reason,
+            "error_type": error_type,
+            "error_message": error_message[:500] if error_message else None,
+            "error_traceback": error_traceback[:1000] if error_traceback else None,
+            "phase": phase,
+            "commits_processed": commits_processed,
+            "symbols_processed": symbols_processed,
+            "duration_ms": round(duration_ms, 2) if duration_ms else None
+        })
+
 
 # Singleton instance
 telemetry = TelemetryCollector()
