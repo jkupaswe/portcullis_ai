@@ -3,7 +3,7 @@
   "displayName": "Portcullis",
   "description": "Temporal Code Intelligence - Understand code history before making changes",
   "version": "0.1.0",
-  "publisher": "portcullis-ai",
+  "publisher": "portcullis",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
