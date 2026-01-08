@@ -8,6 +8,7 @@ import { MCPLifecycleManager } from "../mcp/lifecycle";
 import { Logger } from "../utils/logger";
 import { JobManager } from '../jobs/jobManager';
 import { telemetry } from '../telemetry';
+import { getWorkspaceEditTracker } from '../extension';
 
 const PARTICIPANT_ID = "portcullis.participant";
 
@@ -34,6 +35,12 @@ export function registerChatParticipant(
   ): Promise<vscode.ChatResult> => {
     const startTime = Date.now();
     telemetry.chatParticipantInvoked(request.prompt.length, request.command);
+
+    // Record chat interaction for Copilot edit correlation
+    const editTracker = getWorkspaceEditTracker();
+    if (editTracker) {
+      editTracker.recordChatInteraction();
+    }
 
     // Auto-connect if not already connected
     if (!mcpClient.isConnected()) {

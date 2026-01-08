@@ -334,6 +334,108 @@ class TelemetryService {
             context: context
         });
     }
+
+    // -------------------------------------------------------------------------
+    // Workspace Edit Tracking (Copilot Edit Detection)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Track when a document is changed.
+     * Used to detect potential Copilot edits.
+     */
+    documentChanged(properties: {
+        languageId: string;
+        changeCount: number;
+        totalLinesChanged: number;
+        totalCharsAdded: number;
+        totalCharsRemoved: number;
+        isLargeInsertion: boolean;
+        isMultiLineChange: boolean;
+        timeSinceLastChatMs?: number;
+        likelyCopilotEdit: boolean;
+    }): void {
+        this.capture('document_changed', {
+            language_id: properties.languageId,
+            change_count: properties.changeCount,
+            total_lines_changed: properties.totalLinesChanged,
+            total_chars_added: properties.totalCharsAdded,
+            total_chars_removed: properties.totalCharsRemoved,
+            is_large_insertion: properties.isLargeInsertion,
+            is_multi_line_change: properties.isMultiLineChange,
+            time_since_last_chat_ms: properties.timeSinceLastChatMs,
+            likely_copilot_edit: properties.likelyCopilotEdit
+        });
+    }
+
+    /**
+     * Track when a workspace edit is applied (programmatic edits).
+     * More likely to be from Copilot or other extensions.
+     */
+    workspaceEditApplied(properties: {
+        filesAffected: number;
+        totalEdits: number;
+        hasCreations: boolean;
+        hasDeletions: boolean;
+        hasRenames: boolean;
+        source?: string;
+    }): void {
+        this.capture('workspace_edit_applied', {
+            files_affected: properties.filesAffected,
+            total_edits: properties.totalEdits,
+            has_creations: properties.hasCreations,
+            has_deletions: properties.hasDeletions,
+            has_renames: properties.hasRenames,
+            source: properties.source
+        });
+    }
+
+    /**
+     * Track when a file is created in the workspace.
+     */
+    fileCreated(properties: {
+        languageId?: string;
+        inAgentsDir: boolean;
+        fileExtension: string;
+    }): void {
+        this.capture('file_created', {
+            language_id: properties.languageId,
+            in_agents_dir: properties.inAgentsDir,
+            file_extension: properties.fileExtension
+        });
+    }
+
+    /**
+     * Track detected Copilot edit patterns.
+     * Fired when heuristics suggest an edit came from Copilot.
+     */
+    copilotEditDetected(properties: {
+        editType: 'inline_completion' | 'chat_edit' | 'code_action' | 'unknown';
+        languageId: string;
+        linesInserted: number;
+        charsInserted: number;
+        confidence: 'high' | 'medium' | 'low';
+        triggers: string[];
+    }): void {
+        this.capture('copilot_edit_detected', {
+            edit_type: properties.editType,
+            language_id: properties.languageId,
+            lines_inserted: properties.linesInserted,
+            chars_inserted: properties.charsInserted,
+            confidence: properties.confidence,
+            triggers: properties.triggers
+        });
+    }
+
+    /**
+     * Track Copilot interaction for correlation with edits.
+     * Call this when user interacts with Copilot (inline suggestion, chat, etc.)
+     */
+    copilotInteraction(interactionType: 'inline_shown' | 'inline_accepted' | 'chat_opened' | 'chat_submitted'): void {
+        this.capture('copilot_interaction', {
+            interaction_type: interactionType,
+            timestamp_ms: Date.now()
+        });
+    }
 }
 
 // Singleton export

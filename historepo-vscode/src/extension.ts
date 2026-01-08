@@ -13,6 +13,7 @@ import { registerChatParticipant } from "./chat/participant";
 import { registerMCPServerProvider } from "./mcp/serverProvider";
 import { shouldPromptForSetup, promptAndSetup } from "./utils/agentSetup";
 import { telemetry } from "./telemetry";
+import { WorkspaceEditTracker } from "./tracking";
 
 let mcpClient: PortcullisMCPClient | undefined;
 let lifecycleManager: MCPLifecycleManager | undefined;
@@ -20,6 +21,7 @@ let jobManager: JobManager | undefined;
 let mcpStatusBar: MCPStatusBar | undefined;
 let jobProgressStatusBar: JobProgressStatusBar | undefined;
 let logger: Logger | undefined;
+let workspaceEditTracker: WorkspaceEditTracker | undefined;
 
 export async function activate(
   context: vscode.ExtensionContext
@@ -33,6 +35,11 @@ export async function activate(
 
     // Initialize telemetry early (respects VS Code telemetry consent)
     await telemetry.initialize(context);
+
+    // Initialize workspace edit tracker for Copilot edit detection
+    workspaceEditTracker = new WorkspaceEditTracker();
+    context.subscriptions.push(workspaceEditTracker);
+    logger.info("Workspace edit tracker initialized");
 
     const contextManager = new ContextManager();
     context.subscriptions.push(contextManager);
@@ -230,4 +237,8 @@ export function getJobManager(): JobManager | undefined {
 
 export function getLogger(): Logger | undefined {
   return logger;
+}
+
+export function getWorkspaceEditTracker(): WorkspaceEditTracker | undefined {
+  return workspaceEditTracker;
 }
