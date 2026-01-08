@@ -1,6 +1,6 @@
 ---
 name: Portcullis Agent
-description: Temporal-aware principal engineer for safe, intentional code changes
+description: AI generates. Portcullis validates.
 tools:
   ['vscode', 'execute', 'read', 'edit', 'search', 'web', 'agent', 'portcullis-temporal-intelligence/*', 'todo']
 context:

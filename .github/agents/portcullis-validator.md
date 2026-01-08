@@ -1,6 +1,6 @@
 ---
 name: Portcullis Validator
-description: Temporal-aware principal engineer with mandatory pre-implementation validation
+description: AI generates. Portcullis validates.
 tools:
   - vscode
   - execute
