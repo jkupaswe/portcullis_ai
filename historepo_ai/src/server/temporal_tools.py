@@ -13,6 +13,7 @@ from typing import Dict, List, Any, Optional
 from mcp.types import Tool, TextContent
 
 from services.temporal import TemporalSCIPService, TemporalAnalysisResult
+from telemetry import telemetry
 
 try:
     from models.cross_file_search import (
@@ -360,9 +361,20 @@ async def handle_temporal_tool(
             languages=languages,
             incremental=incremental
         )
-        
+
+        # Track temporal analysis completion
+        telemetry.temporal_analysis_completed(
+            duration_ms=result.analysis_time_seconds * 1000,
+            commits_analyzed=result.commits_analyzed,
+            symbols_discovered=result.symbols_tracked,
+            breaking_changes_detected=result.breaking_changes,
+            success=result.success,
+            error_type=result.errors[0] if result.errors else None
+        )
+        telemetry.flush()  # Ensure temporal analysis event is sent immediately
+
         output = "# 🕐 Temporal Analysis Results\n\n"
-        
+
         if result.success:
             output += "✅ **Analysis completed successfully**\n\n"
         else:

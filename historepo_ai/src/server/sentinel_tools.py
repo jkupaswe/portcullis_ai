@@ -10,6 +10,8 @@ from typing import Dict, List, Any, Optional
 from mcp.types import Tool, TextContent
 from datetime import datetime
 
+from telemetry import telemetry
+
 # Import sentinel services
 from models.sentinel_schemas import RevertType
 from services.sentinel import (
@@ -264,7 +266,7 @@ async def handle_sentinel_tool(
         diff_content = arguments["diff_content"]
         symbol_name = arguments.get("symbol_name")
         commit_message = arguments.get("commit_message", "")
-        
+
         # Get risk assessment
         assessment = await sentinel_service.analyze_patch_risk(
             file_path=file_path,
@@ -272,10 +274,22 @@ async def handle_sentinel_tool(
             symbol_name=symbol_name,
             proposed_message=commit_message
         )
-        
+
+        # Track risk assessment via telemetry
+        signal_scores = {sig.name: sig.value for sig in assessment.signals} if assessment.signals else {}
+        telemetry.risk_assessed(
+            risk_level=assessment.risk_level.name.lower(),
+            risk_score=assessment.risk_score,
+            action="block" if assessment.risk_level.name in ("CRITICAL", "HIGH") else "warn" if assessment.risk_level.name == "MEDIUM" else "allow",
+            signals=signal_scores,
+            dependency_count=assessment.graph_context.get("direct_dependents") if assessment.graph_context else None,
+            revert_count=len(assessment.historical_reverts) if assessment.historical_reverts else 0
+        )
+        telemetry.flush()  # Ensure risk assessment is sent immediately
+
         # Format output based on risk level
         output = _format_risk_assessment(assessment)
-        
+
         return [TextContent(type="text", text=output)]
     
     # ============== get_symbol_risk_profile ==============

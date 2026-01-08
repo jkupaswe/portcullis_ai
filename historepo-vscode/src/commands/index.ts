@@ -7,6 +7,7 @@ import { ContextManager } from '../utils/context';
 import { getConfig } from '../utils/config';
 import { getMCPServerConfig } from '../mcp/serverProvider';
 import { setupAgentFile, agentFileExists, refreshCopilotAgents } from '../utils/agentSetup';
+import { telemetry } from '../telemetry';
 
 interface CommandServices {
     mcpClient: PortcullisMCPClient;
@@ -25,11 +26,15 @@ export function registerCommands(
     // Initialize command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.initialize', async () => {
+            const startTime = Date.now();
+            telemetry.commandExecuted('initialize');
+
             const workspaceRoot = getWorkspaceRoot();
             if (!workspaceRoot) {
                 vscode.window.showErrorMessage(
                     'Portcullis requires an open workspace with a git repository.'
                 );
+                telemetry.error('no_workspace', 'initialize');
                 return;
             }
 
@@ -50,9 +55,20 @@ export function registerCommands(
                     await refreshCopilotAgents();
                 }
 
+                telemetry.capture('command_completed', {
+                    command_name: 'initialize',
+                    duration_ms: Date.now() - startTime,
+                    success: true
+                });
                 vscode.window.showInformationMessage('Portcullis initialized successfully!');
             } catch (error) {
                 logger.error('Failed to initialize Portcullis', error);
+                telemetry.capture('command_completed', {
+                    command_name: 'initialize',
+                    duration_ms: Date.now() - startTime,
+                    success: false,
+                    error_type: error instanceof Error ? error.name : 'unknown'
+                });
                 vscode.window.showErrorMessage(
                     `Failed to initialize Portcullis: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
@@ -63,6 +79,8 @@ export function registerCommands(
     // Start analysis command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.startAnalysis', async () => {
+            telemetry.commandExecuted('start_analysis');
+
             if (!mcpClient.isConnected()) {
                 const action = await vscode.window.showWarningMessage(
                     'Portcullis is not connected. Initialize now?',
@@ -84,6 +102,7 @@ export function registerCommands(
                 await jobManager.startFullAnalysis(config.maxCommitsToAnalyze);
             } catch (error) {
                 logger.error('Failed to start analysis', error);
+                telemetry.error('start_analysis_failed', 'start_analysis');
                 vscode.window.showErrorMessage(
                     `Failed to start analysis: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
@@ -94,6 +113,7 @@ export function registerCommands(
     // Check job status command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.checkJobStatus', async () => {
+            telemetry.commandExecuted('check_job_status');
             const jobs = jobManager.getAllJobs();
 
             if (jobs.length === 0) {
@@ -123,6 +143,7 @@ export function registerCommands(
     // Cancel job command (via command palette / quick pick)
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.cancelJob', async () => {
+            telemetry.commandExecuted('cancel_job');
             const activeJobs = jobManager.getActiveJobs();
 
             if (activeJobs.length === 0) {
@@ -155,6 +176,7 @@ export function registerCommands(
     // Cancel job from tree view inline button
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.cancelJobFromTree', async (treeItem: { id?: string; job?: { id: string } }) => {
+            telemetry.commandExecuted('cancel_job_from_tree', { source: 'tree' });
             // The treeItem can be a JobTreeItem with job property or just have an id
             const jobId = treeItem?.job?.id || treeItem?.id;
 
@@ -190,6 +212,7 @@ export function registerCommands(
     // Show output command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.showOutput', () => {
+            telemetry.commandExecuted('show_output');
             logger.show();
         })
     );
@@ -197,6 +220,7 @@ export function registerCommands(
     // Restart server command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.restartServer', async () => {
+            telemetry.commandExecuted('restart_server');
             try {
                 await vscode.window.withProgress(
                     {
@@ -221,8 +245,12 @@ export function registerCommands(
     // Quick Safety Check command - works on current file/selection
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.quickSafetyCheck', async () => {
+            const startTime = Date.now();
+            telemetry.commandExecuted('quick_safety_check');
+
             if (!mcpClient.isConnected()) {
                 vscode.window.showWarningMessage('Portcullis is not initialized. Run "Portcullis: Initialize" first.');
+                telemetry.error('not_connected', 'quick_safety_check');
                 return;
             }
 
@@ -251,11 +279,20 @@ export function registerCommands(
                     }
                 );
 
+                telemetry.capture('safety_check_completed', {
+                    duration_ms: Date.now() - startTime,
+                    has_selection: !selection.isEmpty
+                });
+
                 // Show result in output channel
                 logger.info(`Safety Check Results:\n${JSON.stringify(result, null, 2)}`);
                 logger.show();
             } catch (error) {
                 logger.error('Safety check failed', error);
+                telemetry.capture('safety_check_failed', {
+                    duration_ms: Date.now() - startTime,
+                    error_type: error instanceof Error ? error.name : 'unknown'
+                });
                 vscode.window.showErrorMessage(
                     `Safety check failed: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
@@ -266,8 +303,12 @@ export function registerCommands(
     // Why Does This Exist command - explains code purpose
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.whyDoesThisExist', async () => {
+            const startTime = Date.now();
+            telemetry.commandExecuted('why_does_this_exist');
+
             if (!mcpClient.isConnected()) {
                 vscode.window.showWarningMessage('Portcullis is not initialized. Run "Portcullis: Initialize" first.');
+                telemetry.error('not_connected', 'why_does_this_exist');
                 return;
             }
 
@@ -306,10 +347,19 @@ export function registerCommands(
                     }
                 );
 
+                telemetry.capture('why_exists_completed', {
+                    duration_ms: Date.now() - startTime,
+                    has_symbol: !!symbolName
+                });
+
                 logger.info(`Why Does This Exist:\n${JSON.stringify(result, null, 2)}`);
                 logger.show();
             } catch (error) {
                 logger.error('Analysis failed', error);
+                telemetry.capture('why_exists_failed', {
+                    duration_ms: Date.now() - startTime,
+                    error_type: error instanceof Error ? error.name : 'unknown'
+                });
                 vscode.window.showErrorMessage(
                     `Analysis failed: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
@@ -320,8 +370,11 @@ export function registerCommands(
     // Show Symbol History command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.showSymbolHistory', async () => {
+            telemetry.commandExecuted('show_symbol_history');
+
             if (!mcpClient.isConnected()) {
                 vscode.window.showWarningMessage('Portcullis is not initialized. Run "Portcullis: Initialize" first.');
+                telemetry.error('not_connected', 'show_symbol_history');
                 return;
             }
 
@@ -384,11 +437,13 @@ export function registerCommands(
     // Refresh Jobs command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.refreshJobs', async () => {
+            telemetry.commandExecuted('refresh_jobs');
             try {
                 await jobManager.refreshAllJobStatuses();
                 vscode.window.showInformationMessage('Job statuses refreshed.');
             } catch (error) {
                 logger.error('Failed to refresh jobs', error);
+                telemetry.error('refresh_jobs_failed', 'refresh_jobs');
                 vscode.window.showErrorMessage(
                     `Failed to refresh jobs: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
@@ -399,6 +454,7 @@ export function registerCommands(
     // Show Jobs View command - reveals the jobs panel in sidebar
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.showJobsView', async () => {
+            telemetry.commandExecuted('show_jobs_view');
             // Reveal the Portcullis view container and focus on jobs view
             // VS Code auto-generates focus commands for tree views as {viewId}.focus
             await vscode.commands.executeCommand('portcullis.jobs.focus');
@@ -408,6 +464,7 @@ export function registerCommands(
     // Stop Backend command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.stopBackend', async () => {
+            telemetry.commandExecuted('stop_backend');
             try {
                 await vscode.window.withProgress(
                     {
@@ -432,6 +489,7 @@ export function registerCommands(
     // Enable MCP Tools command - helps users configure MCP server for Copilot
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.enableMCPTools', async () => {
+            telemetry.commandExecuted('enable_mcp_tools');
             try {
                 const config = vscode.workspace.getConfiguration();
                 const mcpServerConfig = getMCPServerConfig(context);
@@ -477,11 +535,14 @@ export function registerCommands(
     // Setup Repository command - creates the agent file for GitHub Copilot
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.setupRepository', async () => {
+            telemetry.commandExecuted('setup_repository');
+
             const workspaceRoot = getWorkspaceRoot();
             if (!workspaceRoot) {
                 vscode.window.showErrorMessage(
                     'Portcullis requires an open workspace to setup.'
                 );
+                telemetry.error('no_workspace', 'setup_repository');
                 return;
             }
 
@@ -538,11 +599,14 @@ export function registerCommands(
     // Use this if the agent.md file is deleted, corrupted, or manipulated incorrectly
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.setupAgent', async () => {
+            telemetry.commandExecuted('setup_agent');
+
             const workspaceRoot = getWorkspaceRoot();
             if (!workspaceRoot) {
                 vscode.window.showErrorMessage(
                     'Portcullis requires an open workspace to setup the agent.'
                 );
+                telemetry.error('no_workspace', 'setup_agent');
                 return;
             }
 

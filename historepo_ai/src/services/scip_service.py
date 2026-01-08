@@ -9,10 +9,13 @@ Provides:
 """
 import hashlib
 import sys
+import time
 from pathlib import Path
 from datetime import datetime
 from typing import Dict, List, Optional, Any, Tuple, Union
 from dataclasses import dataclass
+
+from telemetry import telemetry
 
 from services.git_service import GitService
 from storage.scip_store import SCIPStore, SCIPIndexMetadata, IncrementalIndexDelta
@@ -172,25 +175,26 @@ class SCIPService:
         return language_counts
     
     async def index_current_commit(
-        self, 
+        self,
         languages: Optional[List[str]] = None
     ) -> Dict[str, Any]:
         """
         Generate SCIP indices for the current HEAD commit.
-        
+
         Returns:
             Dict mapping language -> full index data (not just status summaries)
         """
+        start_time = time.time()
         current_commit = self.git_service.repo.head.commit.hexsha
-        
+
         # Auto-detect languages if not specified
         if languages is None:
             detected = self.detect_project_languages()
             languages = [
-                lang for lang in detected.keys() 
+                lang for lang in detected.keys()
                 if lang in self._extractors
             ]
-        
+
         print(f"[SCIPService.index_current_commit] Indexing commit {current_commit[:8]} for languages: {languages}")
         
         results = {}
@@ -286,14 +290,34 @@ class SCIPService:
                 
                 print(f"[SCIPService.index_current_commit] ✅ Returning result with {len(result_data.get('documents', []))} documents")
                 print(f"[SCIPService.index_current_commit] Result keys: {list(result_data.keys())}")
-                
+
                 results[lang] = result_data
-                    
+
+                # Track successful indexing
+                telemetry.indexing_completed(
+                    language=lang,
+                    duration_ms=(time.time() - start_time) * 1000,
+                    files_indexed=file_count,
+                    symbols_indexed=symbol_count,
+                    success=True
+                )
+                telemetry.flush()  # Ensure indexing event is sent immediately
+
             except Exception as e:
                 import traceback
                 print(f"[SCIPService.index_current_commit] ❌ Error indexing {lang}:")
                 traceback.print_exc()
                 results[lang] = {"status": "error", "message": str(e), "documents": []}
+
+                # Track failed indexing
+                telemetry.indexing_completed(
+                    language=lang,
+                    duration_ms=(time.time() - start_time) * 1000,
+                    files_indexed=0,
+                    success=False,
+                    error_type=type(e).__name__
+                )
+                telemetry.flush()  # Ensure indexing event is sent immediately
         
         print(f"[SCIPService.index_current_commit] 🎯 Final results: {len(results)} languages")
         for lang, data in results.items():

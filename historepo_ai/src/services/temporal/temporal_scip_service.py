@@ -49,6 +49,7 @@ from .worktree_manager import WorktreeManager, WorktreeError
 from .worktree_indexer import WorktreeIndexer, WorktreeIndexTask, WorktreeIndexResult
 from .git_diff_utils import GitDiffUtils, FileDiffInfo
 from services.graph.commit_graph_manager import CommitGraphManager
+from telemetry import telemetry
 
 try:
     from .symbol_name_resolver import SymbolNameResolver, ResolvedSymbolInfo, SymbolCategory
@@ -467,105 +468,368 @@ class TemporalSCIPService:
                     print(f"[TemporalSCIP] Progress callback error: {e}", file=sys.stderr)
         
         report_progress(0.0, f"Starting FULL PARALLEL analysis (max_commits={max_commits}, workers={self.MAX_PARALLEL_INDEXERS})")
-        
+
+        # Constants for phase tracking
+        TOTAL_PHASES = 8
+
         try:
             # Phase 1: Get commit history (0% - 5%)
+            phase1_start = time.time()
+            telemetry.analysis_phase_started(
+                phase_name="commit_history",
+                phase_number=1,
+                total_phases=TOTAL_PHASES,
+                context={"max_commits": max_commits, "incremental": incremental}
+            )
             report_progress(0.02, "Phase 1: Building commit history...")
-            commits = self._get_commits_to_analyze(max_commits, incremental)
-            
-            if not commits:
-                report_progress(1.0, "No commits to analyze")
-                return TemporalAnalysisResult(
+
+            try:
+                commits = self._get_commits_to_analyze(max_commits, incremental)
+                phase1_duration_ms = (time.time() - phase1_start) * 1000
+
+                if not commits:
+                    telemetry.analysis_phase_completed(
+                        phase_name="commit_history",
+                        phase_number=1,
+                        total_phases=TOTAL_PHASES,
+                        duration_ms=phase1_duration_ms,
+                        success=True,
+                        items_output=0,
+                        context={"early_exit": True, "reason": "no_commits_to_analyze"}
+                    )
+                    report_progress(1.0, "No commits to analyze")
+                    return TemporalAnalysisResult(
+                        success=True,
+                        commits_analyzed=0,
+                        commits_indexed=0,
+                        symbols_tracked=0,
+                        dependencies_found=0,
+                        breaking_changes=0,
+                        insights_generated=0,
+                        analysis_time_seconds=time.time() - start_time,
+                        errors=[]
+                    )
+
+                self._commit_order = commits
+                telemetry.analysis_phase_completed(
+                    phase_name="commit_history",
+                    phase_number=1,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase1_duration_ms,
                     success=True,
-                    commits_analyzed=0,
-                    commits_indexed=0,
-                    symbols_tracked=0,
-                    dependencies_found=0,
-                    breaking_changes=0,
-                    insights_generated=0,
-                    analysis_time_seconds=time.time() - start_time,
-                    errors=[]
+                    items_output=len(commits)
                 )
-            
-            self._commit_order = commits
+            except Exception as e:
+                phase1_duration_ms = (time.time() - phase1_start) * 1000
+                telemetry.analysis_phase_completed(
+                    phase_name="commit_history",
+                    phase_number=1,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase1_duration_ms,
+                    success=False,
+                    error_type=type(e).__name__,
+                    error_message=str(e)
+                )
+                raise
+
             report_progress(0.05, f"Found {len(commits)} commits to analyze")
             
             # Phase 2: Index ALL commits in parallel (5% - 50%)
+            phase2_start = time.time()
+            telemetry.analysis_phase_started(
+                phase_name="parallel_indexing",
+                phase_number=2,
+                total_phases=TOTAL_PHASES,
+                context={"commits_to_index": len(commits), "workers": self.MAX_PARALLEL_INDEXERS}
+            )
             report_progress(0.05, "Phase 2: Full parallel SCIP indexing...")
-            index_start = time.time()
-            
+
             # Create a sub-progress callback for the indexing phase
             def index_progress_callback(sub_progress: float, sub_message: str):
                 # Map sub_progress (0-1) to overall progress (0.05-0.50)
                 overall_progress = 0.05 + (sub_progress * 0.45)
                 report_progress(overall_progress, sub_message)
-            
-            indexed_commits = await self._index_all_commits_parallel(
-                commits, languages, errors,
-                progress_callback=index_progress_callback  # Pass sub-progress callback
-            )
-            index_duration = time.time() - index_start
-            report_progress(0.50, f"Indexed {len(indexed_commits)} commits in {index_duration:.1f}s")
+
+            try:
+                indexed_commits = await self._index_all_commits_parallel(
+                    commits, languages, errors,
+                    progress_callback=index_progress_callback  # Pass sub-progress callback
+                )
+                phase2_duration_ms = (time.time() - phase2_start) * 1000
+                telemetry.analysis_phase_completed(
+                    phase_name="parallel_indexing",
+                    phase_number=2,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase2_duration_ms,
+                    success=True,
+                    items_processed=len(commits),
+                    items_output=len(indexed_commits),
+                    context={"indexing_errors": len(errors)}
+                )
+            except Exception as e:
+                phase2_duration_ms = (time.time() - phase2_start) * 1000
+                telemetry.analysis_phase_completed(
+                    phase_name="parallel_indexing",
+                    phase_number=2,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase2_duration_ms,
+                    success=False,
+                    error_type=type(e).__name__,
+                    error_message=str(e)
+                )
+                raise
+
+            report_progress(0.50, f"Indexed {len(indexed_commits)} commits in {phase2_duration_ms/1000:.1f}s")
             
             # Phase 3: Extract complete symbol snapshots (50% - 60%)
+            phase3_start = time.time()
+            telemetry.analysis_phase_started(
+                phase_name="symbol_snapshots",
+                phase_number=3,
+                total_phases=TOTAL_PHASES,
+                context={"commits_to_process": len(indexed_commits)}
+            )
             report_progress(0.50, "Phase 3: Extracting symbol snapshots...")
-            snapshot_start = time.time()
-            await self._extract_all_symbol_snapshots(indexed_commits)
-            snapshot_duration = time.time() - snapshot_start
-            report_progress(0.60, f"Extracted symbols from {len(indexed_commits)} commits in {snapshot_duration:.1f}s")
-            
+
+            try:
+                await self._extract_all_symbol_snapshots(indexed_commits)
+                phase3_duration_ms = (time.time() - phase3_start) * 1000
+                telemetry.analysis_phase_completed(
+                    phase_name="symbol_snapshots",
+                    phase_number=3,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase3_duration_ms,
+                    success=True,
+                    items_processed=len(indexed_commits)
+                )
+            except Exception as e:
+                phase3_duration_ms = (time.time() - phase3_start) * 1000
+                telemetry.analysis_phase_completed(
+                    phase_name="symbol_snapshots",
+                    phase_number=3,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase3_duration_ms,
+                    success=False,
+                    error_type=type(e).__name__,
+                    error_message=str(e)
+                )
+                raise
+
+            report_progress(0.60, f"Extracted symbols from {len(indexed_commits)} commits in {phase3_duration_ms/1000:.1f}s")
+
             # Phase 4: Compute semantic deltas (60% - 70%)
+            phase4_start = time.time()
+            telemetry.analysis_phase_started(
+                phase_name="semantic_deltas",
+                phase_number=4,
+                total_phases=TOTAL_PHASES,
+                context={"commits": len(commits), "indexed_commits": len(indexed_commits)}
+            )
             report_progress(0.60, "Phase 4: Computing semantic deltas...")
-            delta_start = time.time()
-            deltas = await self._compute_all_semantic_deltas(commits, indexed_commits)
-            delta_duration = time.time() - delta_start
-            report_progress(0.70, f"Computed {len(deltas)} semantic deltas in {delta_duration:.1f}s")
-            
+
+            try:
+                deltas = await self._compute_all_semantic_deltas(commits, indexed_commits)
+                phase4_duration_ms = (time.time() - phase4_start) * 1000
+                telemetry.analysis_phase_completed(
+                    phase_name="semantic_deltas",
+                    phase_number=4,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase4_duration_ms,
+                    success=True,
+                    items_processed=len(commits),
+                    items_output=len(deltas)
+                )
+            except Exception as e:
+                phase4_duration_ms = (time.time() - phase4_start) * 1000
+                telemetry.analysis_phase_completed(
+                    phase_name="semantic_deltas",
+                    phase_number=4,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase4_duration_ms,
+                    success=False,
+                    error_type=type(e).__name__,
+                    error_message=str(e)
+                )
+                raise
+
+            report_progress(0.70, f"Computed {len(deltas)} semantic deltas in {phase4_duration_ms/1000:.1f}s")
+
             # Phase 5: Build comprehensive symbol timelines (70% - 75%)
+            phase5_start = time.time()
+            telemetry.analysis_phase_started(
+                phase_name="symbol_timelines",
+                phase_number=5,
+                total_phases=TOTAL_PHASES,
+                context={"commits": len(commits), "deltas": len(deltas)}
+            )
             report_progress(0.70, "Phase 5: Building complete symbol timelines...")
-            timeline_start = time.time()
-            timelines = await self._build_complete_timelines(commits, indexed_commits, deltas)
-            timeline_duration = time.time() - timeline_start
-            report_progress(0.75, f"Built {len(timelines)} symbol timelines in {timeline_duration:.1f}s")
-            
+
+            try:
+                timelines = await self._build_complete_timelines(commits, indexed_commits, deltas)
+                phase5_duration_ms = (time.time() - phase5_start) * 1000
+                telemetry.analysis_phase_completed(
+                    phase_name="symbol_timelines",
+                    phase_number=5,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase5_duration_ms,
+                    success=True,
+                    items_processed=len(deltas),
+                    items_output=len(timelines)
+                )
+            except Exception as e:
+                phase5_duration_ms = (time.time() - phase5_start) * 1000
+                telemetry.analysis_phase_completed(
+                    phase_name="symbol_timelines",
+                    phase_number=5,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase5_duration_ms,
+                    success=False,
+                    error_type=type(e).__name__,
+                    error_message=str(e)
+                )
+                raise
+
+            report_progress(0.75, f"Built {len(timelines)} symbol timelines in {phase5_duration_ms/1000:.1f}s")
+
             # Phase 6: Track complete dependency evolution (75% - 85%)
+            phase6_start = time.time()
+            telemetry.analysis_phase_started(
+                phase_name="dependency_evolution",
+                phase_number=6,
+                total_phases=TOTAL_PHASES,
+                context={"commits": len(commits), "indexed_commits": len(indexed_commits)}
+            )
             report_progress(0.75, "Phase 6: Tracking dependency evolution...")
-            dep_start = time.time()
-            dep_graph, dep_evolution = await self._track_dependency_evolution(commits, indexed_commits)
-            
-            # Handle both IncrementalDependencyGraph and RustworkxDependencyGraph
-            if hasattr(dep_graph, '_graph'):
-                # It's an IncrementalDependencyGraph - get the underlying graph
-                self._nx_dependency_graph = dep_graph._graph
-            else:
-                # It's already a RustworkxDependencyGraph
-                self._nx_dependency_graph = dep_graph
-            
+
+            try:
+                dep_graph, dep_evolution = await self._track_dependency_evolution(commits, indexed_commits)
+
+                # Handle both IncrementalDependencyGraph and RustworkxDependencyGraph
+                if hasattr(dep_graph, '_graph'):
+                    # It's an IncrementalDependencyGraph - get the underlying graph
+                    self._nx_dependency_graph = dep_graph._graph
+                else:
+                    # It's already a RustworkxDependencyGraph
+                    self._nx_dependency_graph = dep_graph
+
+                phase6_duration_ms = (time.time() - phase6_start) * 1000
+                node_count = self._nx_dependency_graph.total_nodes if self._nx_dependency_graph else 0
+                edge_count = dep_graph.total_edges if dep_graph else 0
+                telemetry.analysis_phase_completed(
+                    phase_name="dependency_evolution",
+                    phase_number=6,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase6_duration_ms,
+                    success=True,
+                    items_processed=len(indexed_commits),
+                    items_output=edge_count,
+                    context={"nodes": node_count, "edges": edge_count, "evolution_entries": len(dep_evolution) if dep_evolution else 0}
+                )
+            except Exception as e:
+                phase6_duration_ms = (time.time() - phase6_start) * 1000
+                telemetry.analysis_phase_completed(
+                    phase_name="dependency_evolution",
+                    phase_number=6,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase6_duration_ms,
+                    success=False,
+                    error_type=type(e).__name__,
+                    error_message=str(e)
+                )
+                raise
+
             # Log graph state for debugging
             report_progress(0.85, f"Stored graph: {self._nx_dependency_graph.total_nodes} nodes, "
                   f"{self._nx_dependency_graph.total_edges} edges")
-            
-            dep_duration = time.time() - dep_start
-            edge_count = dep_graph.total_edges if dep_graph else 0
-            report_progress(0.85, f"Tracked dependency evolution in {dep_duration:.1f}s ({edge_count} edges)")
-            
+            report_progress(0.85, f"Tracked dependency evolution in {phase6_duration_ms/1000:.1f}s ({edge_count} edges)")
+
             # Phase 7: Detect breaking changes (85% - 90%)
+            phase7_start = time.time()
+            telemetry.analysis_phase_started(
+                phase_name="breaking_changes",
+                phase_number=7,
+                total_phases=TOTAL_PHASES,
+                context={"timelines": len(timelines), "deltas": len(deltas)}
+            )
             report_progress(0.85, "Phase 7: Detecting breaking changes...")
-            break_start = time.time()
-            breaking_alerts = await self._detect_all_breaking_changes(timelines, deltas, dep_graph)
-            break_duration = time.time() - break_start
-            report_progress(0.90, f"Found {len(breaking_alerts)} breaking changes in {break_duration:.1f}s")
-            
+
+            try:
+                breaking_alerts = await self._detect_all_breaking_changes(timelines, deltas, dep_graph)
+                phase7_duration_ms = (time.time() - phase7_start) * 1000
+                telemetry.analysis_phase_completed(
+                    phase_name="breaking_changes",
+                    phase_number=7,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase7_duration_ms,
+                    success=True,
+                    items_processed=len(timelines),
+                    items_output=len(breaking_alerts)
+                )
+            except Exception as e:
+                phase7_duration_ms = (time.time() - phase7_start) * 1000
+                telemetry.analysis_phase_completed(
+                    phase_name="breaking_changes",
+                    phase_number=7,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=phase7_duration_ms,
+                    success=False,
+                    error_type=type(e).__name__,
+                    error_message=str(e)
+                )
+                raise
+
+            report_progress(0.90, f"Found {len(breaking_alerts)} breaking changes in {phase7_duration_ms/1000:.1f}s")
+
             # Phase 8: Generate deep insights (90% - 98%)
+            phase8_start = time.time()
             insights_count = 0
             if self.insight_accumulator:
-                report_progress(0.90, "Phase 8: Generating deep insights...")
-                insight_start = time.time()
-                insights_count = await self._generate_deep_insights(
-                    timelines, dep_graph, dep_evolution, breaking_alerts, indexed_commits
+                telemetry.analysis_phase_started(
+                    phase_name="deep_insights",
+                    phase_number=8,
+                    total_phases=TOTAL_PHASES,
+                    context={"timelines": len(timelines), "breaking_alerts": len(breaking_alerts)}
                 )
-                insight_duration = time.time() - insight_start
-                report_progress(0.98, f"Generated {insights_count} insights in {insight_duration:.1f}s")
+                report_progress(0.90, "Phase 8: Generating deep insights...")
+
+                try:
+                    insights_count = await self._generate_deep_insights(
+                        timelines, dep_graph, dep_evolution, breaking_alerts, indexed_commits
+                    )
+                    phase8_duration_ms = (time.time() - phase8_start) * 1000
+                    telemetry.analysis_phase_completed(
+                        phase_name="deep_insights",
+                        phase_number=8,
+                        total_phases=TOTAL_PHASES,
+                        duration_ms=phase8_duration_ms,
+                        success=True,
+                        items_processed=len(timelines),
+                        items_output=insights_count
+                    )
+                except Exception as e:
+                    phase8_duration_ms = (time.time() - phase8_start) * 1000
+                    telemetry.analysis_phase_completed(
+                        phase_name="deep_insights",
+                        phase_number=8,
+                        total_phases=TOTAL_PHASES,
+                        duration_ms=phase8_duration_ms,
+                        success=False,
+                        error_type=type(e).__name__,
+                        error_message=str(e)
+                    )
+                    raise
+
+                report_progress(0.98, f"Generated {insights_count} insights in {phase8_duration_ms/1000:.1f}s")
+            else:
+                # No insight accumulator - mark phase as skipped
+                telemetry.analysis_phase_completed(
+                    phase_name="deep_insights",
+                    phase_number=8,
+                    total_phases=TOTAL_PHASES,
+                    duration_ms=0,
+                    success=True,
+                    context={"skipped": True, "reason": "no_insight_accumulator"}
+                )
             
             # Build complete temporal context
             report_progress(0.98, "Finalizing temporal context...")
@@ -805,15 +1069,38 @@ class TemporalSCIPService:
         
         total_commits = len(commits)
         for i, commit_hash in enumerate(commits):
+            cache_check_start = time.time()
             cached_index = await self.store.get_index(self.repo_id, commit_hash)
+            cache_check_duration_ms = (time.time() - cache_check_start) * 1000
+
             if cached_index:
                 print(f"[TemporalSCIP] ✓ Cache hit: {commit_hash[:8]}", file=sys.stderr)
                 indexed = self._create_indexed_commit_from_cache(commit_hash, cached_index)
                 cached[commit_hash] = indexed
+
+                # Track cache hit telemetry
+                telemetry.commit_cache_checked(
+                    cache_hit=True,
+                    duration_ms=cache_check_duration_ms,
+                    commit_hash_prefix=commit_hash[:8]
+                )
+                # Track cache load (distinct from actual indexing)
+                telemetry.commit_cache_loaded(
+                    duration_ms=cache_check_duration_ms,
+                    documents_loaded=len(cached_index.get("documents", [])),
+                    commit_hash_prefix=commit_hash[:8]
+                )
             else:
                 print(f"[TemporalSCIP] ✗ Cache miss: {commit_hash[:8]}", file=sys.stderr)
                 uncached.append(commit_hash)
-            
+
+                # Track cache miss telemetry
+                telemetry.commit_cache_checked(
+                    cache_hit=False,
+                    duration_ms=cache_check_duration_ms,
+                    commit_hash_prefix=commit_hash[:8]
+                )
+
             # Report cache checking progress (0-10% of indexing phase)
             cache_progress = ((i + 1) / total_commits) * 0.10
             if (i + 1) % 10 == 0 or i == total_commits - 1:

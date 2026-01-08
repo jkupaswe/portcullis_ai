@@ -6,12 +6,15 @@ Includes proxy support for pilot deployments.
 import os
 import sys
 import json
+import time
 import httpx
 import asyncio
 from abc import ABC, abstractmethod
 from typing import Optional, Dict, Any
 from dataclasses import dataclass
 from enum import Enum
+
+from telemetry import telemetry
 
 
 # Default proxy URL for pilot deployments (Cloudflare Worker)
@@ -356,7 +359,8 @@ class LLMService:
     
     async def summarize_commits(self, commits_text: str) -> str:
         """Summarize a batch of commits into a narrative."""
-        system_prompt = """You are the Archivist, a code historian. 
+        start_time = time.time()
+        system_prompt = """You are the Archivist, a code historian.
 Your job is to synthesize raw commit data into a clear, concise narrative.
 
 Rules:
@@ -366,7 +370,7 @@ Rules:
 - Use past tense
 - Keep summaries to 2-3 paragraphs maximum
 - Highlight breaking changes or significant refactors"""
-        
+
         prompt = f"""Analyze these commits and provide a narrative summary:
 
 {commits_text}
@@ -375,35 +379,79 @@ Provide a summary that explains:
 1. What was the main goal of these changes?
 2. What architectural decisions were made?
 3. What is the current state after these changes?"""
-        
-        response = await self._provider.complete(prompt, system_prompt)
-        return response.content
+
+        try:
+            response = await self._provider.complete(prompt, system_prompt)
+            duration_ms = (time.time() - start_time) * 1000
+            telemetry.llm_called(
+                model=response.model,
+                purpose="summarize_commits",
+                duration_ms=duration_ms,
+                tokens=response.tokens_used,
+                success=True
+            )
+            telemetry.flush()  # Ensure LLM call is sent immediately
+            return response.content
+        except Exception as e:
+            duration_ms = (time.time() - start_time) * 1000
+            telemetry.llm_called(
+                model=self._provider.get_model_name(),
+                purpose="summarize_commits",
+                duration_ms=duration_ms,
+                success=False,
+                error_type=type(e).__name__
+            )
+            telemetry.flush()  # Ensure LLM call is sent immediately
+            raise
     
     async def analyze_commit_intent(self, commit_message: str, diff_summary: str) -> str:
         """Analyze a single commit's business intent."""
+        start_time = time.time()
         system_prompt = """You are analyzing a code commit to extract business intent.
 Focus on WHY the change was made, not just WHAT changed."""
-        
+
         prompt = f"""Commit Message: {commit_message}
 
 Changes Summary:
 {diff_summary}
 
 Explain the business intent behind this commit in 1-2 sentences."""
-        
-        response = await self._provider.complete(prompt, system_prompt)
-        return response.content
+
+        try:
+            response = await self._provider.complete(prompt, system_prompt)
+            duration_ms = (time.time() - start_time) * 1000
+            telemetry.llm_called(
+                model=response.model,
+                purpose="analyze_commit_intent",
+                duration_ms=duration_ms,
+                tokens=response.tokens_used,
+                success=True
+            )
+            telemetry.flush()  # Ensure LLM call is sent immediately
+            return response.content
+        except Exception as e:
+            duration_ms = (time.time() - start_time) * 1000
+            telemetry.llm_called(
+                model=self._provider.get_model_name(),
+                purpose="analyze_commit_intent",
+                duration_ms=duration_ms,
+                success=False,
+                error_type=type(e).__name__
+            )
+            telemetry.flush()  # Ensure LLM call is sent immediately
+            raise
     
     async def generate_file_narrative(self, file_path: str, epoch_summaries: list) -> str:
         """Generate a complete narrative for a file's evolution."""
+        start_time = time.time()
         system_prompt = """You are creating a "Living Legend" - a narrative history of a code file.
 Write as if you're telling the story of this file's evolution to a new team member."""
-        
+
         summaries_text = "\n\n".join([
-            f"**{s['period']}**: {s['summary']}" 
+            f"**{s['period']}**: {s['summary']}"
             for s in epoch_summaries
         ])
-        
+
         prompt = f"""Create a narrative for the evolution of `{file_path}`:
 
 {summaries_text}
@@ -413,9 +461,30 @@ Write a cohesive story (3-5 paragraphs) that explains:
 2. How it evolved over time
 3. Key turning points in its development
 4. Its current purpose and state"""
-        
-        response = await self._provider.complete(prompt, system_prompt)
-        return response.content
+
+        try:
+            response = await self._provider.complete(prompt, system_prompt)
+            duration_ms = (time.time() - start_time) * 1000
+            telemetry.llm_called(
+                model=response.model,
+                purpose="generate_file_narrative",
+                duration_ms=duration_ms,
+                tokens=response.tokens_used,
+                success=True
+            )
+            telemetry.flush()  # Ensure LLM call is sent immediately
+            return response.content
+        except Exception as e:
+            duration_ms = (time.time() - start_time) * 1000
+            telemetry.llm_called(
+                model=self._provider.get_model_name(),
+                purpose="generate_file_narrative",
+                duration_ms=duration_ms,
+                success=False,
+                error_type=type(e).__name__
+            )
+            telemetry.flush()  # Ensure LLM call is sent immediately
+            raise
     
     def get_provider_info(self) -> Dict[str, str]:
         """Get information about the current provider."""

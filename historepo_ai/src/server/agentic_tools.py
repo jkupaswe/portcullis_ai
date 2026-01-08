@@ -14,6 +14,7 @@ from typing import Dict, List, Any, Optional, Set
 from mcp.types import Tool, TextContent
 
 from .agentic_router import get_agentic_router, JobState
+from telemetry import telemetry
 
 
 def get_agentic_tools() -> List[Tool]:
@@ -464,6 +465,7 @@ async def handle_agentic_tool(
                 output += f"## 📈 Symbol Evolution\n\n*Unable to retrieve: {e}*\n\n"
         
         # Step 4: Get risk profile
+        profile = None  # Initialize before conditional block
         if symbol_name and sentinel_service:
             try:
                 profile = await sentinel_service.get_symbol_risk_profile(
@@ -504,7 +506,23 @@ async def handle_agentic_tool(
         output += "| 🟠 Load-Bearing Legacy | Old but stable | Change with extreme caution |\n"
         output += "| 🟡 Defensive Code | Handles edge cases | Verify before removal |\n"
         output += "| 🟢 Safely Removable | Low risk | Proceed with standard review |\n"
-        
+
+        # Track safety check outcome
+        detected_risk = profile.get('risk_level', 'unknown').lower() if profile else 'unknown'
+        detected_fences = len(fences) if fences else 0
+        is_high_risk = detected_risk in ('high', 'critical') or detected_fences > 0
+        recommendation = "block" if detected_risk == "critical" else "warn" if is_high_risk else "allow"
+
+        telemetry.safety_check_completed(
+            tool_name="historepo_why_does_this_exist",
+            risk_level=detected_risk,
+            recommendation=recommendation,
+            fences_detected=detected_fences,
+            alternative_provided=is_high_risk,  # Alternatives suggested when high risk
+            blocked=detected_risk == "critical"
+        )
+        telemetry.flush()
+
         return [TextContent(type="text", text=output)]
 
     # ============== historepo_architecture_audit ==============
@@ -1060,11 +1078,11 @@ async def _handle_search_then_impact(
         try:
             # Get the dependency graph
             graph = getattr(temporal_service, '_nx_dependency_graph', None)
-            
+
             if graph:
-                # Resolve symbol to SCIP ID
+                # Resolve symbol to SCIP ID using iter_symbols()
                 resolved_id = None
-                for node_id in graph.graph.nodes():
+                for node_id, node_data in graph.iter_symbols():
                     display = graph.get_display_name(node_id)
                     if display == symbol_name or node_id.endswith(symbol_name):
                         resolved_id = node_id
@@ -1235,7 +1253,31 @@ async def _handle_search_then_impact(
         output += "1. 🟢 Standard code review process\n"
         output += "2. Ensure test coverage exists\n"
         output += "3. Verify no dynamic references were missed\n"
-    
+
+    # Track combined impact analysis telemetry (Phase 2 - comprehensive assessment)
+    recommendation = "block" if risk_level == "critical" else "warn" if risk_level in ("high", "medium") else "allow"
+
+    # Check if risk was escalated due to IDE finding more than SCIP
+    risk_was_escalated = (
+        len(ide_refs) > len(scip_refs) * 2 and
+        len(ide_refs) > 3 and
+        "ESCALATED" in risk_msg
+    )
+
+    # Track the comprehensive impact analysis
+    telemetry.impact_analysis_completed(
+        risk_level=risk_level,
+        recommendation=recommendation,
+        scip_references=len(scip_refs),
+        ide_references=len(ide_refs),
+        scip_files=len(scip_files),
+        ide_files=len(ide_files),
+        ide_only_files=len(ide_only_files),
+        risk_escalated=risk_was_escalated,
+        blocked=risk_level == "critical"
+    )
+    telemetry.flush()
+
     return output
 
 
@@ -1472,7 +1514,19 @@ async def _handle_quick_safety_check(
             for r in profile.get('reverts', [])[:3]:
                 output += f"- `{r.get('revert_commit', '?')}` ({r.get('timestamp', 'unknown')[:10] if r.get('timestamp') else 'unknown'})\n"
                 output += f"  {r.get('reason', 'Unknown reason')[:100]}\n"
-    
+
+    # Track safety check outcome
+    recommendation_action = "block" if final_risk_level == "critical" else "warn" if final_risk_level in ("high", "medium") else "allow"
+    telemetry.safety_check_completed(
+        tool_name="historepo_quick_safety_check",
+        risk_level=final_risk_level,
+        recommendation=recommendation_action,
+        fences_detected=len(fences) if fences else 0,
+        alternative_provided=len(recommendations) > 0,
+        blocked=final_risk_level == "critical"
+    )
+    telemetry.flush()
+
     return output
 
 

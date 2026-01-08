@@ -12,6 +12,8 @@ import { JobStatusTreeProvider } from "./views/jobStatusProvider";
 import { registerChatParticipant } from "./chat/participant";
 import { registerMCPServerProvider } from "./mcp/serverProvider";
 import { shouldPromptForSetup, promptAndSetup } from "./utils/agentSetup";
+import { telemetry } from "./telemetry";
+import { WorkspaceEditTracker } from "./tracking";
 
 let mcpClient: PortcullisMCPClient | undefined;
 let lifecycleManager: MCPLifecycleManager | undefined;
@@ -19,6 +21,7 @@ let jobManager: JobManager | undefined;
 let mcpStatusBar: MCPStatusBar | undefined;
 let jobProgressStatusBar: JobProgressStatusBar | undefined;
 let logger: Logger | undefined;
+let workspaceEditTracker: WorkspaceEditTracker | undefined;
 
 export async function activate(
   context: vscode.ExtensionContext
@@ -29,6 +32,14 @@ export async function activate(
   try {
     logger = new Logger("Portcullis");
     logger.info("Activating Portcullis extension...");
+
+    // Initialize telemetry early (respects VS Code telemetry consent)
+    await telemetry.initialize(context);
+
+    // Initialize workspace edit tracker for Copilot edit detection
+    workspaceEditTracker = new WorkspaceEditTracker();
+    context.subscriptions.push(workspaceEditTracker);
+    logger.info("Workspace edit tracker initialized");
 
     const contextManager = new ContextManager();
     context.subscriptions.push(contextManager);
@@ -77,6 +88,15 @@ export async function activate(
         CONTEXT_KEYS.INITIALIZED,
         status === "connected"
       );
+
+      // Track MCP connection events
+      if (status === "connected") {
+        telemetry.mcpConnection("connected");
+      } else if (status === "disconnected") {
+        telemetry.mcpConnection("disconnected");
+      } else if (status === "error") {
+        telemetry.mcpConnection("failed", "connection_error");
+      }
     });
 
     jobManager.onJobUpdate((job) => {
@@ -146,6 +166,7 @@ export async function activate(
         }
       } catch (error) {
         logger.error("Failed to start MCP server on activation", error);
+        telemetry.error("mcp_start_failed", "activation");
 
         const choice = await vscode.window.showErrorMessage(
           "Portcullis failed to start the analysis server. The extension will have limited functionality.",
@@ -175,6 +196,7 @@ export async function activate(
   } catch (error) {
     console.error("🏰 PORTCULLIS: Activation failed!", error);
     logger?.error("Extension activation failed, running in degraded mode", error);
+    telemetry.error("activation_failed", "extension");
     vscode.window.showWarningMessage(
       "Portcullis loaded with limited functionality. Check the Output panel for details.",
       "View Logs"
@@ -215,4 +237,8 @@ export function getJobManager(): JobManager | undefined {
 
 export function getLogger(): Logger | undefined {
   return logger;
+}
+
+export function getWorkspaceEditTracker(): WorkspaceEditTracker | undefined {
+  return workspaceEditTracker;
 }

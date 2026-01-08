@@ -3,6 +3,7 @@ import { PortcullisMCPClient } from '../mcp/client';
 import { JobStatus, JobState } from '../mcp/protocol';
 import { Logger } from '../utils/logger';
 import { getConfig } from '../utils/config';
+import { telemetry } from '../telemetry';
 export { JobState } from '../mcp/protocol';
 
 
@@ -49,6 +50,9 @@ export class JobManager implements vscode.Disposable {
 
         this.jobs.set(jobId, job);
         this.startPolling(jobId);
+
+        // Track job creation
+        telemetry.jobEvent('created', 'full_analysis', { max_commits: maxCommits });
 
         // Only show progress notification popup if user has enabled it
         // By default, we use the non-obtrusive status bar indicator
@@ -127,6 +131,14 @@ export class JobManager implements vscode.Disposable {
                         this.stopPolling(jobId);
                         this._onJobComplete.fire(job);
                         this.logger.info(`Job ${jobId} completed with state: ${status.state}`);
+
+                        // Track job completion
+                        const durationMs = Date.now() - job.startedAt.getTime();
+                        if (status.state === JobState.COMPLETED || status.state === 'completed') {
+                            telemetry.jobEvent('completed', job.type, { duration_ms: durationMs });
+                        } else if (status.state === JobState.FAILED || status.state === 'failed') {
+                            telemetry.jobEvent('failed', job.type, { duration_ms: durationMs });
+                        }
                     }
                 }
             } catch (error) {
@@ -170,8 +182,12 @@ export class JobManager implements vscode.Disposable {
 
         const job = this.jobs.get(jobId);
         if (job) {
+            const durationMs = Date.now() - job.startedAt.getTime();
             job.status.state = JobState.CANCELLED;
             this._onJobComplete.fire(job);
+
+            // Track job cancellation
+            telemetry.jobEvent('cancelled', job.type, { duration_ms: durationMs });
         }
     }
 
