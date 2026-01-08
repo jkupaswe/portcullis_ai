@@ -428,10 +428,7 @@ async def call_tool(name: str, arguments: dict):
     if telemetry_ctx:
         telemetry.set_context(
             session_id=telemetry_ctx.get("session_id"),
-            repo_hash=telemetry_ctx.get("repo_hash"),
-            copilot_agent_mode=telemetry_ctx.get("copilot_agent_mode"),
-            copilot_model=telemetry_ctx.get("copilot_model"),
-            copilot_invocation_source=telemetry_ctx.get("copilot_invocation_source")
+            repo_hash=telemetry_ctx.get("repo_hash")
         )
 
     # === Enhanced logging for repo resolution ===

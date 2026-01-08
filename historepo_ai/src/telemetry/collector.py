@@ -44,12 +44,6 @@ class TelemetryCollector:
         self._machine_id = self._get_machine_id()
         self._enabled = TELEMETRY_ENABLED and bool(POSTHOG_API_KEY) and POSTHOG_API_KEY != "phc_your_project_key_here"
 
-        # Copilot context tracking (passed from VS Code extension)
-        self._copilot_agent_mode = "unknown"
-        self._copilot_model = "unknown"
-        self._copilot_invocation_source = "unknown"
-        self._copilot_context_updated = 0
-
         if self._enabled:
             try:
                 posthog.api_key = POSTHOG_API_KEY
@@ -84,21 +78,15 @@ class TelemetryCollector:
         self,
         repo_path: Optional[str] = None,
         session_id: Optional[str] = None,
-        repo_hash: Optional[str] = None,
-        copilot_agent_mode: Optional[str] = None,
-        copilot_model: Optional[str] = None,
-        copilot_invocation_source: Optional[str] = None
+        repo_hash: Optional[str] = None
     ) -> None:
         """
-        Set context from extension (repo hash, session ID, Copilot context).
+        Set context from extension (repo hash, session ID).
 
         Args:
             repo_path: Repository path (will be hashed)
             session_id: Session ID from extension
             repo_hash: Pre-computed repo hash from extension
-            copilot_agent_mode: Active Copilot agent mode (e.g., 'portcullis-agent', 'portcullis-validator')
-            copilot_model: Model being used (e.g., 'gpt-4', 'gpt-4o', 'claude-3.5-sonnet')
-            copilot_invocation_source: Source of invocation (e.g., 'chat_participant', 'mcp_server')
         """
         if repo_path:
             self._repo_hash = hashlib.sha256(repo_path.encode()).hexdigest()[:12]
@@ -106,15 +94,6 @@ class TelemetryCollector:
             self._repo_hash = repo_hash
         if session_id:
             self._session_id = session_id
-        if copilot_agent_mode:
-            self._copilot_agent_mode = copilot_agent_mode
-        if copilot_model:
-            self._copilot_model = copilot_model
-        if copilot_invocation_source:
-            self._copilot_invocation_source = copilot_invocation_source
-        # Update timestamp when any Copilot context field is set
-        if copilot_agent_mode or copilot_model or copilot_invocation_source:
-            self._copilot_context_updated = time.time()
 
     @property
     def session_id(self) -> str:
@@ -126,18 +105,9 @@ class TelemetryCollector:
         """Get current repo hash."""
         return self._repo_hash
 
-    def _is_copilot_context_stale(self) -> bool:
-        """
-        Check if Copilot context is stale (older than 5 minutes).
-        Stale context suggests the user has moved on to different work.
-        """
-        STALE_THRESHOLD_SECONDS = 5 * 60  # 5 minutes
-        return time.time() - self._copilot_context_updated > STALE_THRESHOLD_SECONDS
-
     def capture(self, event: str, properties: Optional[Dict[str, Any]] = None) -> None:
         """
         Send event to PostHog.
-        Automatically includes Copilot context (agent mode, model, invocation source).
 
         Args:
             event: Event name
@@ -147,25 +117,8 @@ class TelemetryCollector:
             return
 
         try:
-            # Include Copilot context if not stale
-            if self._is_copilot_context_stale():
-                copilot_props = {
-                    "copilot_agent_mode": "unknown",
-                    "copilot_model": "unknown",
-                    "copilot_invocation_source": "unknown",
-                    "copilot_context_stale": True
-                }
-            else:
-                copilot_props = {
-                    "copilot_agent_mode": self._copilot_agent_mode,
-                    "copilot_model": self._copilot_model,
-                    "copilot_invocation_source": self._copilot_invocation_source,
-                    "copilot_context_stale": False
-                }
-
             props = {
                 **(properties or {}),
-                **copilot_props,
                 "session_id": self._session_id,
                 "repo_hash": self._repo_hash,
                 "$session_id": self._session_id,

@@ -461,38 +461,18 @@ export class PortcullisMCPClient extends EventEmitter {
   async callTool(
     name: string,
     args: Record<string, unknown>,
-    timeout: number = 60000,
-    options?: {
-      agentMode?: string;
-      model?: string;
-    }
+    timeout: number = 60000
   ): Promise<MCPToolResult> {
     const startTime = Date.now();
 
-    // Update Copilot context if provided, otherwise mark as MCP server invocation
-    if (options?.agentMode || options?.model) {
-      telemetry.setCopilotContext({
-        agentMode: options.agentMode || telemetry.copilotContext.agentMode,
-        model: options.model || telemetry.copilotContext.model,
-        invocationSource: 'mcp_server'
-      });
-    } else if (telemetry.isCopilotContextStale()) {
-      // If context is stale, we're likely being called by MCP directly (via Copilot agent)
-      telemetry.setInvocationSource('mcp_server');
-    }
-
     telemetry.mcpToolInvoked(name, Object.keys(args).length > 0);
 
-    // Add telemetry context to arguments for session correlation (including Copilot context)
-    const copilotContext = telemetry.copilotContext;
+    // Add telemetry context to arguments for session correlation
     const enrichedArgs = {
       ...args,
       _telemetry: {
         session_id: telemetry.sessionId,
         repo_hash: telemetry.repoHash,
-        copilot_agent_mode: copilotContext.agentMode,
-        copilot_model: copilotContext.model,
-        copilot_invocation_source: copilotContext.invocationSource,
       },
     };
 
