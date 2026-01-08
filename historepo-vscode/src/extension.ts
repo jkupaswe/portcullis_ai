@@ -160,9 +160,28 @@ export async function activate(
           });
         }
 
+        // Auto-start analysis (in a separate try-catch so server failures don't conflate with analysis failures)
         if (config.autoStartAnalysis && mcpClient.isConnected()) {
-          logger.info("Auto-starting analysis...");
-          await jobManager.startFullAnalysis(config.maxCommitsToAnalyze);
+          try {
+            logger.info("Auto-starting analysis...");
+            await jobManager.startFullAnalysis(config.maxCommitsToAnalyze);
+          } catch (analysisError) {
+            // Analysis failed but MCP server is still working - log warning instead of error
+            logger.warn("Auto-start analysis failed (extension will still work)", analysisError);
+            telemetry.error("auto_analysis_failed", "activation");
+
+            // Show a non-blocking warning that explains the situation
+            const errorMessage = analysisError instanceof Error ? analysisError.message : String(analysisError);
+            vscode.window.showWarningMessage(
+              `Portcullis: Auto-analysis could not start. You can manually trigger analysis later. Details: ${errorMessage.substring(0, 100)}`,
+              "View Logs"
+            ).then(choice => {
+              if (choice === "View Logs") {
+                logger?.show();
+              }
+            });
+            // Don't rethrow - analysis failure shouldn't prevent extension from working
+          }
         }
       } catch (error) {
         logger.error("Failed to start MCP server on activation", error);

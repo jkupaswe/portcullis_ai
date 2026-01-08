@@ -513,10 +513,31 @@ export class PortcullisMCPClient extends EventEmitter {
     );
 
     const text = (result.content ?? []).map((c) => c.text).join("\n");
+
+    // Check for error responses from the server
+    if (!text) {
+      throw new Error("Analysis start returned empty response - MCP server may not be responding correctly");
+    }
+
+    // Check for known error patterns in the response
+    if (text.includes("Temporal service not available") || text.includes("not available")) {
+      throw new Error("Temporal analysis service is not available. Please check the server logs and ensure the repository is properly initialized.");
+    }
+
+    if (text.includes("❌") || text.toLowerCase().includes("error")) {
+      // Extract the error message from the response
+      const errorMatch = text.match(/❌\s*(.+?)(?:\n|$)/);
+      const errorMessage = errorMatch ? errorMatch[1].trim() : text.substring(0, 200);
+      throw new Error(`Analysis failed: ${errorMessage}`);
+    }
+
     const jobId = extractJobIdFromText(text);
 
     if (!jobId) {
-      throw new Error("Failed to get job ID from analysis start response");
+      // Include response text in error for debugging
+      const preview = text.substring(0, 300);
+      this.logger.error("Failed to extract job ID from response", { responsePreview: preview });
+      throw new Error(`Failed to get job ID from analysis start response. Response: ${preview}`);
     }
 
     return jobId;
