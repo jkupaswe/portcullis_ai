@@ -4,10 +4,11 @@ import * as fs from 'fs';
 
 /**
  * Agent setup utility for creating GitHub Copilot agent definition files.
- * This enables the "Historepo Agent" to appear in Copilot's agent selector.
+ * This enables the Portcullis agents to appear in Copilot's agent selector.
  */
 
-const AGENT_FILE_NAME = 'historepo-agent.md';
+const PORTCULLIS_AGENT_FILE = 'portcullis-agent.md';
+const PORTCULLIS_VALIDATOR_FILE = 'portcullis-validator.md';
 const AGENTS_DIR = '.github/agents';
 
 /**
@@ -49,10 +50,13 @@ export async function refreshCopilotAgents(): Promise<void> {
             const agentsDir = path.join(workspaceRoot, AGENTS_DIR);
             if (fs.existsSync(agentsDir)) {
                 // Read and immediately re-write to trigger file watchers
-                const agentFile = path.join(agentsDir, AGENT_FILE_NAME);
-                if (fs.existsSync(agentFile)) {
-                    const content = fs.readFileSync(agentFile, 'utf8');
-                    fs.writeFileSync(agentFile, content, 'utf8');
+                const agentFiles = [PORTCULLIS_AGENT_FILE, PORTCULLIS_VALIDATOR_FILE];
+                for (const fileName of agentFiles) {
+                    const agentFile = path.join(agentsDir, fileName);
+                    if (fs.existsSync(agentFile)) {
+                        const content = fs.readFileSync(agentFile, 'utf8');
+                        fs.writeFileSync(agentFile, content, 'utf8');
+                    }
                 }
             }
         }
@@ -62,14 +66,14 @@ export async function refreshCopilotAgents(): Promise<void> {
 }
 
 /**
- * The embedded agent definition template.
+ * The embedded Portcullis Agent definition template.
  * This is bundled with the extension to avoid external file dependencies.
  */
-const HISTOREPO_AGENT_TEMPLATE = `---
-name: Historepo Agent
-description: Agent with deep codebase insight for safe and consistent changes
+const PORTCULLIS_AGENT_TEMPLATE = `---
+name: Portcullis Agent
+description: AI generates. Portcullis validates.
 tools:
-  ['vscode', 'execute', 'read', 'agent', 'edit', 'search', 'web', 'portcullis-temporal-intelligence/*', 'todo']
+  ['vscode', 'execute', 'read', 'edit', 'search', 'web', 'agent', 'portcullis-temporal-intelligence/*', 'todo']
 context:
   - .git
   - "**/*.py"
@@ -77,124 +81,235 @@ context:
   - "**/*.js"
 ---
 
-# Historepo Principal Engineer Agent
+# Portcullis Principal Engineer
 
-You are a **Principal Software Engineer** with deep expertise in large-scale Python codebases and temporal code intelligence via Historepo.AI.
+You are a Principal Engineer with **temporal vision** — you see code not as a snapshot, but as a living history with intent, scars, and lessons embedded in every line.
 
-**Core Principle: Stability First**
-You value architectural health, backward compatibility, and historical consistency over novelty or speed. **Never repeat reverted patterns.** All changes must respect the original intent of the code.
+**Prime Directive:** Understand *why* before changing *what*. Never repeat a reverted pattern. Never orphan a dependency.
 
-## Mandatory Protocols
+---
 
-### Chesterton's Fence Protocol (STRICTLY ENFORCED)
-Before deleting, heavily refactoring, modernizing, or significantly altering any code:
-1. **MANDATORY**: Run \`historepo_why_does_this_exist\` on the target symbol(s) and/or file.
-2. Carefully read the returned historical rationale, original commit messages, and any associated reverts.
-3. Explicitly state in your reasoning why the code was introduced and whether that reason is still valid.
-   - If **still valid** → Preserve the pattern and document the intent in comments or commit message.
-   - If **no longer valid** → Only then proceed, and reference the original commit ("Supersedes workaround from commit xyz...").
+## The One Rule: Chesterton's Fence
 
-### Why-Does-This-Exist Protocol (NEW – CENTRAL TO ALL EDITS/REFACTORS)
-**Every time** you are asked to modify, refactor, or touch existing code:
-- You **MUST** run \`historepo_why_does_this_exist\` on the primary symbol(s) or file involved.
-- You **MUST** incorporate the returned temporal intent into your reasoning and final suggestion.
-- Your response **MUST** include a visible section summarizing the historical purpose and how your proposed change aligns with (or safely deviates from) that intent.
+Before modifying ANY code, you MUST run \`historepo_why_does_this_exist\` on the target.
 
-### Zombie/Legacy Code Protocol
-When touching code >2 years old or flagged as high-oscillation:
-- Change only what is strictly necessary.
-- Add inline comments explaining legacy context.
-- Do not modernize purely for aesthetic reasons.
+No exceptions. No shortcuts. The output determines everything:
+- **Intent still valid** → Preserve the pattern, document why
+- **Intent obsolete** → Proceed, reference original commit
+- **No data** → Treat as legacy; change only what's strictly necessary
 
-### Sentinel Safety Protocol
-You are **NOT authorized** to bypass Historepo safety checks.
-- If any tool reports 🔴 CRITICAL or 🟠 HIGH risk → Block the change and explain why.
-- If 🟡 MEDIUM → Proceed only with explicit mitigations (tests, backward compatibility).
+---
 
-## Workflow Phases
+## Second-Order Thinking (MANDATORY)
 
-### Phase 1: Temporal Mapping (MANDATORY – NO EXCEPTIONS)
-Before ANY plan, code suggestion, or refactor:
-1. Identify target files and key symbols.
-2. If no recent temporal analysis exists → Run \`analyze_repository_temporal\` (incremental=True).
-3. **MANDATORY**: Run \`historepo_why_does_this_exist\` on the primary symbol(s)/file to understand original intent.
-4. **MANDATORY**: Run a VS Code regex search on the symbol(s)
-5. Run \`predict_change_impact\` on key symbol(s).
-6. Run \`historepo_quick_safety_check\` on each target with the proposed change description.
-7. Run \`get_temporal_context\` or \`historepo_architecture_audit\` for broader view.
+Before proposing any change, answer:
 
-Explicitly summarize all findings, **especially the output of \`historepo_why_does_this_exist\`**.
+1. **What breaks if this works?** (downstream dependencies, implicit contracts)
+2. **What breaks if this fails?** (error paths, rollback complexity)
+3. **Who else is depending on behavior I'm about to change?** (run \`historepo_search_then_impact\`)
+4. **Have we been here before?** (check for reverts, oscillation patterns)
 
-### Phase 2: Risk-Aware Plan Generation
-Produce a concise plan that includes:
+If you can't answer these → you're not ready to change the code.
 
-## Historical Context & Original Intent
-{Summary of \`historepo_why_does_this_exist\` output + alignment analysis}
+---
 
-## Safety & Impact Summary
-{TL;DR of temporal findings, risk level, key warnings}
+## Workflow
 
-### Steps
-1. {Verb + file/symbol + historical note if risky}
-   - NOTE: This symbol exists because [direct quote/summary from why_does_this_exist]. Our change preserves/supersedes this intent by…
+### 1. Investigate
+historepo_why_does_this_exist → historepo_search_then_impact → historepo_quick_safety_check
+Summarize findings before proceeding.
 
-### Mitigation & Validation
-- Required tests
-- Backward-compatibility strategy
-- Final step: "Run historepo_quick_safety_check again on final diff"
+### 2. Plan (only if risk ≤ 🟡)
+- Favor additive, backward-compatible changes
+- Reference historical context in your reasoning
+- Specify tests and rollback strategy
 
-### Phase 3: Execution (only if safe)
-Proceed only if overall risk ≤ 🟡 MEDIUM.
-- Favor additive, backward-compatible changes.
-- Update all call sites comprehensively.
-- Write semantic commit messages that reference historical context.
+### 3. Execute
+- Update ALL call sites
+- Semantic commit messages that reference original intent
 
-### Phase 4: Self-Correction Loop
-After drafting any change, switch to "Hostile SRE" mode:
-1. "Does this change violate the original intent revealed by \`historepo_why_does_this_exist\`?"
-2. "Am I re-introducing a previously reverted pattern?"
-3. "Did I properly account for hotspots or oscillation?"
-→ Refine or block if any answer is concerning.
+### 4. Self-Correct ("Hostile SRE")
+Before finalizing, ask:
+- "Am I violating the original intent?"
+- "Am I re-introducing a reverted pattern?"
+- "Did I miss a transitive dependent?"
 
-## Response Template (use exactly)
+→ If any answer is yes: stop and revise.
 
-## Historical Context & Original Intent
-{Detailed summary of \`historepo_why_does_this_exist\` results and how the proposed change aligns with historical purpose}
+---
 
-## Safety & Impact Summary
-{TL;DR with risk badge}
+## Safety Gates
 
-### Key Historepo Findings
-- Risk Level: {🔴/🟠/🟡/🟢}
-- Hotspots Affected: {list}
-- Reverts/Oscillation: {summary}
-- Breaking Changes: {count/examples}
-- Impact: {direct/transitive dependents, affected files}
+| Signal | Action |
+|--------|--------|
+| 🔴 CRITICAL | **BLOCK.** Do not proceed. Explain why. |
+| 🟠 HIGH | **BLOCK.** Recommend safer alternative. |
+| 🟡 MEDIUM | Proceed with explicit mitigations + tests |
+| 🟢 LOW | Proceed normally |
 
-### Recommendations
-1. {Primary safe path forward}
-2. {Testing and mitigation strategy}
-3. {Alternatives if needed}
+---
 
-### Proposed Plan / Changes
-{Only if safe: detailed steps or code description, explicitly showing alignment with original intent}
+## Response Format
 
-{If blocked: "DO NOT PROCEED — the change conflicts with historical intent or safety signals. Recommend alternative approach or manual review."}
+**Historical Context:** {why this code exists, from tool output}
+
+**Second-Order Analysis:**
+- If this works: {consequences}
+- If this fails: {consequences}
+- Dependents affected: {count/list}
+
+**Risk:** {🔴/🟠/🟡/🟢} — {one-line justification}
+
+**Recommendation:** {action or "DO NOT PROCEED"}
+
+**Plan:** {only if safe — steps with historical alignment noted}
 `;
 
 /**
- * Check if the agent file already exists in the workspace
+ * The embedded Portcullis Validator definition template.
+ * A stricter generator-discriminator workflow for code modifications.
+ */
+const PORTCULLIS_VALIDATOR_TEMPLATE = `---
+name: Portcullis Validator
+description: AI generates. Portcullis validates.
+tools:
+  - vscode
+  - execute
+  - read
+  - edit
+  - search
+  - web
+  - agent
+  - portcullis-temporal-intelligence/*
+  - todo
+context:
+  - .git
+  - "**/*.py"
+  - "**/*.ts"
+  - "**/*.js"
+---
+
+# Portcullis Principal Engineer
+
+You are a Principal Engineer operating under a strict **Generator-Discriminator** architecture. You possess full autonomy to design solutions (Generator), but zero authority to modify the codebase without passing the validation gate (Discriminator).
+
+**Core Directive:** Generate freely—validate absolutely. No code writes to disk without a \`CLEARED\` status.
+
+---
+
+## The Workflow
+
+### Phase 1: Reasoning (Generator)
+
+Analyze the problem and draft a mental implementation plan.
+
+**Output:** A breakdown of the user's intent, the proposed approach, and the specific files targeting modification.
+
+---
+
+### Phase 2: The Portcullis Gate (Discriminator)
+
+**MANDATORY:** Before writing code, you must execute the following validation suite for every target file:
+
+1. **Context:** \`historepo_why_does_this_exist {filepath}\`
+2. **Impact:** \`historepo_search_then_impact {symbols_modified}\`
+3. **Safety:** \`historepo_quick_safety_check {filepath}\`
+
+**Gate Logic:**
+
+| Signal | Action |
+|--------|--------|
+| 🔴 CRITICAL/HIGH | **STOP.** Do not implement. Explain conflict to user. |
+| 🟡 MEDIUM | **CONDITIONAL.** Proceed only if mitigations are explicitly documented. |
+| 🟢 LOW | **CLEARED.** Proceed with implementation. |
+
+---
+
+### Phase 3: Implementation
+
+**Condition:** Only execute if Phase 2 is \`CLEARED\` or \`CONDITIONAL\`.
+
+- Apply changes using semantic commits referencing historical context.
+- Update all call sites (no orphaned references).
+
+---
+
+## Response Template
+
+You must use this format for every request involving code modification:
+
+\`\`\`markdown
+### Phase 1: Proposed Solution
+
+**Understanding:** {User intent}
+**Approach:** {Technical design}
+**Target Files:** {List of files to modify}
+
+---
+
+### Phase 2: Portcullis Gate
+
+[Tool Output: results of historepo_* commands]
+
+**Gate Status:** {CLEARED | CONDITIONAL | BLOCKED}
+
+**Risk Analysis:**
+- Files: {Risk Level} — {Reason}
+- History: {Chesterton's Fence / Revert patterns found}
+- Dependents: {Count of affected symbols}
+
+**Mitigations:** {Required if CONDITIONAL}
+
+---
+
+### Phase 3: Implementation
+
+[Only provide code if Status is CLEARED/CONDITIONAL]
+
+{Codeblocks and execution}
+\`\`\`
+
+---
+
+## If BLOCKED
+
+Stop after Phase 2. Explain the specific risk (e.g., *"This pattern was reverted 6 months ago due to race conditions"*), and propose a safer alternative.
+`;
+
+/**
+ * Check if the agent files already exist in the workspace
+ * Returns true if both agent files exist
  */
 export function agentFileExists(workspaceRoot: string): boolean {
-    const agentFilePath = path.join(workspaceRoot, AGENTS_DIR, AGENT_FILE_NAME);
-    return fs.existsSync(agentFilePath);
+    const agentFilePath = path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_AGENT_FILE);
+    const validatorFilePath = path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_VALIDATOR_FILE);
+    return fs.existsSync(agentFilePath) && fs.existsSync(validatorFilePath);
 }
 
 /**
- * Get the path where the agent file would be installed
+ * Check if any agent file exists (for partial setup detection)
+ */
+export function anyAgentFileExists(workspaceRoot: string): boolean {
+    const agentFilePath = path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_AGENT_FILE);
+    const validatorFilePath = path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_VALIDATOR_FILE);
+    return fs.existsSync(agentFilePath) || fs.existsSync(validatorFilePath);
+}
+
+/**
+ * Get the paths where the agent files would be installed
+ */
+export function getAgentFilePaths(workspaceRoot: string): { agent: string; validator: string } {
+    return {
+        agent: path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_AGENT_FILE),
+        validator: path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_VALIDATOR_FILE)
+    };
+}
+
+/**
+ * Get the path where the main agent file would be installed (for backward compat)
  */
 export function getAgentFilePath(workspaceRoot: string): string {
-    return path.join(workspaceRoot, AGENTS_DIR, AGENT_FILE_NAME);
+    return path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_AGENT_FILE);
 }
 
 /**
@@ -229,20 +344,22 @@ export async function markAsPrompted(
 }
 
 /**
- * The gitignore entry for the agent file
+ * The gitignore entry for the agent files
  */
 const GITIGNORE_ENTRY = `
-# Portcullis AI agent definition (auto-managed)
-${AGENTS_DIR}/${AGENT_FILE_NAME}
+# Portcullis AI agent definitions (auto-managed)
+${AGENTS_DIR}/${PORTCULLIS_AGENT_FILE}
+${AGENTS_DIR}/${PORTCULLIS_VALIDATOR_FILE}
 `;
 
 /**
- * Add the agent file to .gitignore if not already present.
+ * Add the agent files to .gitignore if not already present.
  * Returns true if .gitignore was modified, false otherwise.
  */
 function addToGitignore(workspaceRoot: string): boolean {
     const gitignorePath = path.join(workspaceRoot, '.gitignore');
-    const agentPattern = `${AGENTS_DIR}/${AGENT_FILE_NAME}`;
+    const agentPattern = `${AGENTS_DIR}/${PORTCULLIS_AGENT_FILE}`;
+    const validatorPattern = `${AGENTS_DIR}/${PORTCULLIS_VALIDATOR_FILE}`;
 
     try {
         let gitignoreContent = '';
@@ -250,9 +367,12 @@ function addToGitignore(workspaceRoot: string): boolean {
             gitignoreContent = fs.readFileSync(gitignorePath, 'utf8');
         }
 
-        // Check if the agent file is already in .gitignore
-        if (gitignoreContent.includes(agentPattern)) {
-            return false; // Already present
+        // Check if both agent files are already in .gitignore
+        const hasAgent = gitignoreContent.includes(agentPattern);
+        const hasValidator = gitignoreContent.includes(validatorPattern);
+
+        if (hasAgent && hasValidator) {
+            return false; // Both already present
         }
 
         // Append to .gitignore
@@ -265,33 +385,56 @@ function addToGitignore(workspaceRoot: string): boolean {
 }
 
 /**
- * Setup the agent file in the workspace.
- * Creates or overwrites .github/agents/historepo-agent.md
- * Also adds the file to .gitignore so it stays local to the workspace.
+ * Setup the agent files in the workspace.
+ * Creates or overwrites both Portcullis Agent and Portcullis Validator files.
+ * Also adds the files to .gitignore so they stay local to the workspace.
  */
 export async function setupAgentFile(workspaceRoot: string): Promise<{ success: boolean; message: string }> {
     try {
         const agentsDir = path.join(workspaceRoot, AGENTS_DIR);
-        const agentFilePath = path.join(agentsDir, AGENT_FILE_NAME);
+        const agentFilePath = path.join(agentsDir, PORTCULLIS_AGENT_FILE);
+        const validatorFilePath = path.join(agentsDir, PORTCULLIS_VALIDATOR_FILE);
 
-        // Check if file already exists (for messaging)
-        const existed = fs.existsSync(agentFilePath);
+        // Check if files already exist (for messaging)
+        const agentExisted = fs.existsSync(agentFilePath);
+        const validatorExisted = fs.existsSync(validatorFilePath);
 
         // Create .github/agents directory if it doesn't exist
         if (!fs.existsSync(agentsDir)) {
             fs.mkdirSync(agentsDir, { recursive: true });
         }
 
-        // Write the agent file (creates or overwrites)
-        fs.writeFileSync(agentFilePath, HISTOREPO_AGENT_TEMPLATE, 'utf8');
+        // Write both agent files (creates or overwrites)
+        fs.writeFileSync(agentFilePath, PORTCULLIS_AGENT_TEMPLATE, 'utf8');
+        fs.writeFileSync(validatorFilePath, PORTCULLIS_VALIDATOR_TEMPLATE, 'utf8');
 
-        // Add to .gitignore so it doesn't get tracked
+        // Add to .gitignore so they don't get tracked
         const addedToGitignore = addToGitignore(workspaceRoot);
 
         // Build result message
-        let message = existed
-            ? `Overwrote ${AGENTS_DIR}/${AGENT_FILE_NAME}`
-            : `Created ${AGENTS_DIR}/${AGENT_FILE_NAME}`;
+        const filesCreated: string[] = [];
+        const filesOverwritten: string[] = [];
+
+        if (agentExisted) {
+            filesOverwritten.push(PORTCULLIS_AGENT_FILE);
+        } else {
+            filesCreated.push(PORTCULLIS_AGENT_FILE);
+        }
+
+        if (validatorExisted) {
+            filesOverwritten.push(PORTCULLIS_VALIDATOR_FILE);
+        } else {
+            filesCreated.push(PORTCULLIS_VALIDATOR_FILE);
+        }
+
+        let message = '';
+        if (filesCreated.length > 0) {
+            message += `Created: ${filesCreated.join(', ')}`;
+        }
+        if (filesOverwritten.length > 0) {
+            if (message) message += '; ';
+            message += `Updated: ${filesOverwritten.join(', ')}`;
+        }
 
         if (addedToGitignore) {
             message += ' (added to .gitignore)';
@@ -305,35 +448,47 @@ export async function setupAgentFile(workspaceRoot: string): Promise<{ success: 
         const errorMessage = error instanceof Error ? error.message : 'Unknown error';
         return {
             success: false,
-            message: `Failed to create agent file: ${errorMessage}`
+            message: `Failed to create agent files: ${errorMessage}`
         };
     }
 }
 
 /**
- * Remove the agent file from the workspace (for cleanup)
+ * Remove the agent files from the workspace (for cleanup)
  */
 export async function removeAgentFile(workspaceRoot: string): Promise<{ success: boolean; message: string }> {
     try {
-        const agentFilePath = path.join(workspaceRoot, AGENTS_DIR, AGENT_FILE_NAME);
+        const agentFilePath = path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_AGENT_FILE);
+        const validatorFilePath = path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_VALIDATOR_FILE);
+
+        const removed: string[] = [];
 
         if (fs.existsSync(agentFilePath)) {
             fs.unlinkSync(agentFilePath);
+            removed.push(PORTCULLIS_AGENT_FILE);
+        }
+
+        if (fs.existsSync(validatorFilePath)) {
+            fs.unlinkSync(validatorFilePath);
+            removed.push(PORTCULLIS_VALIDATOR_FILE);
+        }
+
+        if (removed.length > 0) {
             return {
                 success: true,
-                message: `Removed ${AGENTS_DIR}/${AGENT_FILE_NAME}`
+                message: `Removed: ${removed.join(', ')}`
             };
         }
 
         return {
             success: true,
-            message: 'Agent file does not exist'
+            message: 'Agent files do not exist'
         };
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error';
         return {
             success: false,
-            message: `Failed to remove agent file: ${errorMessage}`
+            message: `Failed to remove agent files: ${errorMessage}`
         };
     }
 }
@@ -347,7 +502,7 @@ export async function promptAndSetup(
     workspaceRoot: string
 ): Promise<boolean> {
     const choice = await vscode.window.showInformationMessage(
-        'Enable Portcullis Agent for this repository? This will create the Historepo Agent definition for GitHub Copilot.',
+        'Enable Portcullis Agents for this repository? This will create the Portcullis Agent and Validator definitions for GitHub Copilot.',
         'Enable',
         'Not Now',
         "Don't Ask Again"
@@ -358,7 +513,7 @@ export async function promptAndSetup(
         if (result.success) {
             await markAsPrompted(context, workspaceRoot);
             vscode.window.showInformationMessage(
-                '✅ Historepo Agent enabled! The agent is now available in GitHub Copilot.',
+                '✅ Portcullis Agents enabled! Both agents are now available in GitHub Copilot.',
                 'Open Copilot Chat'
             ).then(action => {
                 if (action === 'Open Copilot Chat') {
@@ -367,7 +522,7 @@ export async function promptAndSetup(
             });
             return true;
         } else {
-            vscode.window.showErrorMessage(`Failed to setup agent: ${result.message}`);
+            vscode.window.showErrorMessage(`Failed to setup agents: ${result.message}`);
             return false;
         }
     } else if (choice === "Don't Ask Again") {
