@@ -1062,17 +1062,33 @@ class TemporalSCIPService:
         
         report_progress(0.0, f"Starting parallel indexing of {len(commits)} commits")
         print(f"[TemporalSCIP] Using worktrees: {self._use_worktrees}", file=sys.stderr)
-        
-        # Check cache first
+
+        # Check cache in parallel for faster loading
         cached: Dict[str, IndexedCommit] = {}
         uncached: List[str] = []
-        
-        total_commits = len(commits)
-        for i, commit_hash in enumerate(commits):
-            cache_check_start = time.time()
-            cached_index = await self.store.get_index(self.repo_id, commit_hash)
-            cache_check_duration_ms = (time.time() - cache_check_start) * 1000
 
+        total_commits = len(commits)
+
+        # Parallel cache loading with concurrency limit
+        MAX_CONCURRENT_CACHE_LOADS = 20
+        semaphore = asyncio.Semaphore(MAX_CONCURRENT_CACHE_LOADS)
+
+        async def check_cache_for_commit(commit_hash: str) -> tuple:
+            """Check cache for a single commit, returns (commit_hash, cached_index, duration_ms)."""
+            async with semaphore:
+                cache_check_start = time.time()
+                cached_index = await self.store.get_index(self.repo_id, commit_hash)
+                cache_check_duration_ms = (time.time() - cache_check_start) * 1000
+                return (commit_hash, cached_index, cache_check_duration_ms)
+
+        # Run all cache checks in parallel
+        report_progress(0.02, f"Checking cache for {total_commits} commits (parallel)...")
+        cache_results = await asyncio.gather(*[
+            check_cache_for_commit(commit_hash) for commit_hash in commits
+        ])
+
+        # Process results
+        for commit_hash, cached_index, cache_check_duration_ms in cache_results:
             if cached_index:
                 print(f"[TemporalSCIP] ✓ Cache hit: {commit_hash[:8]}", file=sys.stderr)
                 indexed = self._create_indexed_commit_from_cache(commit_hash, cached_index)
@@ -1101,11 +1117,6 @@ class TemporalSCIPService:
                     commit_hash_prefix=commit_hash[:8]
                 )
 
-            # Report cache checking progress (0-10% of indexing phase)
-            cache_progress = ((i + 1) / total_commits) * 0.10
-            if (i + 1) % 10 == 0 or i == total_commits - 1:
-                report_progress(cache_progress, f"Checking cache: {i + 1}/{total_commits} commits")
-        
         report_progress(0.10, f"Cached: {len(cached)}, To index: {len(uncached)}")
         
         if not uncached:
