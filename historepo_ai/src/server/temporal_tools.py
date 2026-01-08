@@ -15,6 +15,9 @@ from mcp.types import Tool, TextContent
 from services.temporal import TemporalSCIPService, TemporalAnalysisResult
 from telemetry import telemetry
 
+# Maximum commit depth for repository analysis
+MAX_COMMIT_DEPTH = 50
+
 try:
     from models.cross_file_search import (
         CrossFileSearchInstruction,
@@ -66,8 +69,8 @@ Run this once to enable all temporal features. Subsequent runs are incremental.
                 "properties": {
                     "max_commits": {
                         "type": "integer",
-                        "description": "Maximum number of commits to analyze",
-                        "default": 100
+                        "description": "Maximum number of commits to analyze (capped at 50)",
+                        "default": 50
                     },
                     "languages": {
                         "type": "array",
@@ -352,7 +355,9 @@ async def handle_temporal_tool(
     
     # ============== analyze_repository_temporal ==============
     if name == "analyze_repository_temporal":
-        max_commits = arguments.get("max_commits", 100)
+        max_commits = arguments.get("max_commits", MAX_COMMIT_DEPTH)
+        # Enforce maximum commit depth limit
+        max_commits = min(max_commits, MAX_COMMIT_DEPTH)
         languages = arguments.get("languages")
         incremental = arguments.get("incremental", True)
         

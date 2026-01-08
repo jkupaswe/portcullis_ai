@@ -16,6 +16,9 @@ from mcp.types import Tool, TextContent
 from .agentic_router import get_agentic_router, JobState
 from telemetry import telemetry
 
+# Maximum commit depth for repository analysis
+MAX_COMMIT_DEPTH = 50
+
 
 def get_agentic_tools() -> List[Tool]:
     """Return list of high-level agentic MCP tools."""
@@ -274,8 +277,8 @@ Set force_full=true to re-analyze all commits from scratch.
                 "properties": {
                     "max_commits": {
                         "type": "integer",
-                        "description": "Maximum commits to analyze",
-                        "default": 100
+                        "description": "Maximum commits to analyze (capped at 50)",
+                        "default": 50
                     },
                     "languages": {
                         "type": "array",
@@ -892,7 +895,9 @@ async def handle_agentic_tool(
     
         # ============== historepo_start_full_analysis ==============
     elif name == "historepo_start_full_analysis":
-        max_commits = arguments.get("max_commits", 100)
+        max_commits = arguments.get("max_commits", MAX_COMMIT_DEPTH)
+        # Enforce maximum commit depth limit
+        max_commits = min(max_commits, MAX_COMMIT_DEPTH)
         languages = arguments.get("languages")
         force_full = arguments.get("force_full", False)
 
