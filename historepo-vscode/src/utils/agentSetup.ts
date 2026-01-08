@@ -106,7 +106,7 @@ Before proposing any change, answer:
 
 1. **What breaks if this works?** (downstream dependencies, implicit contracts)
 2. **What breaks if this fails?** (error paths, rollback complexity)
-3. **Who else is depending on behavior I'm about to change?** (run \`historepo_search_then_impact\`)
+3. **Who else is depending on behavior I'm about to change?** (run \`analyze_symbol_impact\`)
 4. **Have we been here before?** (check for reverts, oscillation patterns)
 
 If you can't answer these → you're not ready to change the code.
@@ -116,7 +116,7 @@ If you can't answer these → you're not ready to change the code.
 ## Workflow
 
 ### 1. Investigate
-historepo_why_does_this_exist → historepo_search_then_impact → historepo_quick_safety_check
+historepo_why_does_this_exist → analyze_symbol_impact → historepo_quick_safety_check
 Summarize findings before proceeding.
 
 ### 2. Plan (only if risk ≤ 🟡)
@@ -212,7 +212,7 @@ Analyze the problem and draft a mental implementation plan.
 **MANDATORY:** Before writing code, you must execute the following validation suite for every target file:
 
 1. **Context:** \`historepo_why_does_this_exist {filepath}\`
-2. **Impact:** \`historepo_search_then_impact {symbols_modified}\`
+2. **Impact:** \`analyze_symbol_impact {symbols_modified}\`
 3. **Safety:** \`historepo_quick_safety_check {filepath}\`
 
 **Gate Logic:**

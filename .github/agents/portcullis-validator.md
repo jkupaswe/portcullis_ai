@@ -41,7 +41,7 @@ Analyze the problem and draft a mental implementation plan.
 **MANDATORY:** Before writing code, you must execute the following validation suite for every target file:
 
 1. **Context:** `historepo_why_does_this_exist {filepath}`
-2. **Impact:** `historepo_search_then_impact {symbols_modified}`
+2. **Impact:** `analyze_symbol_impact {symbols_modified}`
 3. **Safety:** `historepo_quick_safety_check {filepath}`
 
 **Gate Logic:**
