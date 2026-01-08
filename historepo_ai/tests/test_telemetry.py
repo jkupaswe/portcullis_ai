@@ -621,6 +621,106 @@ class TestTelemetryConvenienceMethods:
             "context": "mcp_tool_execution"
         })
 
+    def test_analysis_phase_started(self, collector_with_mock):
+        """analysis_phase_started() should capture phase start event."""
+        collector_with_mock.analysis_phase_started(
+            phase_name="commit_history",
+            phase_number=1,
+            total_phases=8,
+            context={"max_commits": 100, "incremental": True}
+        )
+
+        collector_with_mock.capture.assert_called_once()
+        call_args = collector_with_mock.capture.call_args[0]
+        assert call_args[0] == "analysis_phase_started"
+        props = call_args[1]
+        assert props["phase_name"] == "commit_history"
+        assert props["phase_number"] == 1
+        assert props["total_phases"] == 8
+        assert props["progress_pct"] == 0.0  # (1-1)/8 * 100 = 0%
+        assert props["max_commits"] == 100
+        assert props["incremental"] is True
+
+    def test_analysis_phase_completed_success(self, collector_with_mock):
+        """analysis_phase_completed() should capture successful phase completion."""
+        collector_with_mock.analysis_phase_completed(
+            phase_name="parallel_indexing",
+            phase_number=2,
+            total_phases=8,
+            duration_ms=45000.0,
+            success=True,
+            items_processed=50,
+            items_output=48,
+            context={"indexing_errors": 2}
+        )
+
+        collector_with_mock.capture.assert_called_once()
+        call_args = collector_with_mock.capture.call_args[0]
+        assert call_args[0] == "analysis_phase_completed"
+        props = call_args[1]
+        assert props["phase_name"] == "parallel_indexing"
+        assert props["phase_number"] == 2
+        assert props["total_phases"] == 8
+        assert props["duration_ms"] == 45000.0
+        assert props["duration_seconds"] == 45.0
+        assert props["success"] is True
+        assert props["items_processed"] == 50
+        assert props["items_output"] == 48
+        assert props["progress_pct"] == 25.0  # 2/8 * 100 = 25%
+        assert props["is_final_phase"] is False
+        assert props["indexing_errors"] == 2
+
+    def test_analysis_phase_completed_failure(self, collector_with_mock):
+        """analysis_phase_completed() should capture phase failure with error details."""
+        collector_with_mock.analysis_phase_completed(
+            phase_name="dependency_evolution",
+            phase_number=6,
+            total_phases=8,
+            duration_ms=12500.0,
+            success=False,
+            error_type="MemoryError",
+            error_message="Unable to allocate memory for graph" * 10  # Long message
+        )
+
+        props = collector_with_mock.capture.call_args[0][1]
+        assert props["phase_name"] == "dependency_evolution"
+        assert props["success"] is False
+        assert props["error_type"] == "MemoryError"
+        # Error message should be truncated to 200 chars
+        assert len(props["error_message"]) <= 200
+        assert props["progress_pct"] == 75.0  # 6/8 * 100 = 75%
+
+    def test_analysis_phase_completed_final_phase(self, collector_with_mock):
+        """analysis_phase_completed() should mark final phase correctly."""
+        collector_with_mock.analysis_phase_completed(
+            phase_name="deep_insights",
+            phase_number=8,
+            total_phases=8,
+            duration_ms=5000.0,
+            success=True,
+            items_output=25
+        )
+
+        props = collector_with_mock.capture.call_args[0][1]
+        assert props["is_final_phase"] is True
+        assert props["progress_pct"] == 100.0  # 8/8 * 100 = 100%
+
+    def test_analysis_phase_completed_skipped(self, collector_with_mock):
+        """analysis_phase_completed() should capture skipped phases."""
+        collector_with_mock.analysis_phase_completed(
+            phase_name="deep_insights",
+            phase_number=8,
+            total_phases=8,
+            duration_ms=0,
+            success=True,
+            context={"skipped": True, "reason": "no_insight_accumulator"}
+        )
+
+        props = collector_with_mock.capture.call_args[0][1]
+        assert props["duration_ms"] == 0
+        assert props["skipped"] is True
+        assert props["reason"] == "no_insight_accumulator"
+
 
 class TestTelemetryTimerContextManager:
     """Test TelemetryTimer context manager."""

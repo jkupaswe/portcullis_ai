@@ -463,6 +463,74 @@ class TelemetryCollector:
             "scip_coverage_gap": ide_only_files > 0  # True if IDE found refs SCIP missed
         })
 
+    def analysis_phase_started(
+        self,
+        phase_name: str,
+        phase_number: int,
+        total_phases: int,
+        context: Optional[Dict[str, Any]] = None
+    ) -> None:
+        """
+        Track when an analysis phase begins.
+
+        Args:
+            phase_name: Human-readable name of the phase (e.g., "commit_history")
+            phase_number: Phase number (1-indexed)
+            total_phases: Total number of phases in the pipeline
+            context: Optional additional context (e.g., max_commits, languages)
+        """
+        self.capture("analysis_phase_started", {
+            "phase_name": phase_name,
+            "phase_number": phase_number,
+            "total_phases": total_phases,
+            "progress_pct": round((phase_number - 1) / total_phases * 100, 1),
+            **(context or {})
+        })
+
+    def analysis_phase_completed(
+        self,
+        phase_name: str,
+        phase_number: int,
+        total_phases: int,
+        duration_ms: float,
+        success: bool = True,
+        error_type: Optional[str] = None,
+        error_message: Optional[str] = None,
+        items_processed: Optional[int] = None,
+        items_output: Optional[int] = None,
+        context: Optional[Dict[str, Any]] = None
+    ) -> None:
+        """
+        Track when an analysis phase completes (success or failure).
+
+        Args:
+            phase_name: Human-readable name of the phase (e.g., "commit_history")
+            phase_number: Phase number (1-indexed)
+            total_phases: Total number of phases in the pipeline
+            duration_ms: How long the phase took in milliseconds
+            success: Whether the phase completed successfully
+            error_type: Type of error if failed (e.g., "IndexError", "TimeoutError")
+            error_message: Error message if failed (truncated for privacy)
+            items_processed: Number of items processed (commits, symbols, etc.)
+            items_output: Number of items produced (deltas, timelines, etc.)
+            context: Optional additional metrics specific to this phase
+        """
+        self.capture("analysis_phase_completed", {
+            "phase_name": phase_name,
+            "phase_number": phase_number,
+            "total_phases": total_phases,
+            "duration_ms": round(duration_ms, 2),
+            "duration_seconds": round(duration_ms / 1000, 2),
+            "success": success,
+            "error_type": error_type,
+            "error_message": error_message[:200] if error_message else None,
+            "items_processed": items_processed,
+            "items_output": items_output,
+            "progress_pct": round(phase_number / total_phases * 100, 1),
+            "is_final_phase": phase_number == total_phases,
+            **(context or {})
+        })
+
     def error(self, error_type: str, context: str) -> None:
         """
         Track error occurrence.
