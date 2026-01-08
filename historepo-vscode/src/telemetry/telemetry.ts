@@ -19,6 +19,20 @@ export interface TelemetryProperties {
     [key: string]: string | number | boolean | string[] | undefined;
 }
 
+/**
+ * Copilot context for tracking which agent/mode and model is active.
+ */
+export interface CopilotContext {
+    /** The active agent mode (e.g., 'portcullis-agent', 'portcullis-validator', 'default', 'unknown') */
+    agentMode: string;
+    /** The model being used (e.g., 'gpt-4', 'gpt-4o', 'claude-3.5-sonnet', 'unknown') */
+    model: string;
+    /** Source of the tool invocation (e.g., 'chat_participant', 'mcp_server', 'command') */
+    invocationSource: string;
+    /** Timestamp when context was last updated */
+    lastUpdated: number;
+}
+
 class TelemetryService {
     private client: PostHog | null = null;
     private distinctId: string = 'anonymous';
@@ -27,6 +41,21 @@ class TelemetryService {
     private enabled: boolean = false;
     private activationTime: number = 0;
     private extensionVersion: string = '';
+
+    // Copilot context tracking
+    private _copilotContext: CopilotContext = {
+        agentMode: 'unknown',
+        model: 'unknown',
+        invocationSource: 'unknown',
+        lastUpdated: 0
+    };
+
+    /**
+     * Get the current Copilot context.
+     */
+    get copilotContext(): CopilotContext {
+        return { ...this._copilotContext };
+    }
 
     /**
      * Get the current session ID for correlation with backend.
@@ -172,8 +201,73 @@ class TelemetryService {
         this._repoHash = this.hashString(repoPath).substring(0, 12);
     }
 
+    // -------------------------------------------------------------------------
+    // Copilot Context Management
+    // -------------------------------------------------------------------------
+
+    /**
+     * Set the full Copilot context.
+     * Call this when you know the agent mode, model, and invocation source.
+     */
+    setCopilotContext(context: Partial<CopilotContext>): void {
+        this._copilotContext = {
+            ...this._copilotContext,
+            ...context,
+            lastUpdated: Date.now()
+        };
+    }
+
+    /**
+     * Set the active agent mode.
+     * @param agentMode The agent mode (e.g., 'portcullis-agent', 'portcullis-validator', 'default')
+     */
+    setAgentMode(agentMode: string): void {
+        this._copilotContext.agentMode = agentMode;
+        this._copilotContext.lastUpdated = Date.now();
+    }
+
+    /**
+     * Set the model being used.
+     * @param model The model identifier (e.g., 'gpt-4', 'gpt-4o', 'claude-3.5-sonnet')
+     */
+    setModel(model: string): void {
+        this._copilotContext.model = model;
+        this._copilotContext.lastUpdated = Date.now();
+    }
+
+    /**
+     * Set the invocation source.
+     * @param source The source of the invocation (e.g., 'chat_participant', 'mcp_server', 'command')
+     */
+    setInvocationSource(source: string): void {
+        this._copilotContext.invocationSource = source;
+        this._copilotContext.lastUpdated = Date.now();
+    }
+
+    /**
+     * Clear the Copilot context (reset to unknown).
+     */
+    clearCopilotContext(): void {
+        this._copilotContext = {
+            agentMode: 'unknown',
+            model: 'unknown',
+            invocationSource: 'unknown',
+            lastUpdated: Date.now()
+        };
+    }
+
+    /**
+     * Check if Copilot context is stale (older than 5 minutes).
+     * Stale context suggests the user has moved on to different work.
+     */
+    isCopilotContextStale(): boolean {
+        const STALE_THRESHOLD_MS = 5 * 60 * 1000; // 5 minutes
+        return Date.now() - this._copilotContext.lastUpdated > STALE_THRESHOLD_MS;
+    }
+
     /**
      * Capture an event.
+     * Automatically includes Copilot context (agent mode, model, invocation source).
      */
     capture(event: string, properties: TelemetryProperties = {}): void {
         if (!this.enabled || !this.client) {
@@ -181,11 +275,25 @@ class TelemetryService {
         }
 
         try {
+            // Include Copilot context if not stale
+            const copilotProps = this.isCopilotContextStale() ? {
+                copilot_agent_mode: 'unknown',
+                copilot_model: 'unknown',
+                copilot_invocation_source: 'unknown',
+                copilot_context_stale: true
+            } : {
+                copilot_agent_mode: this._copilotContext.agentMode,
+                copilot_model: this._copilotContext.model,
+                copilot_invocation_source: this._copilotContext.invocationSource,
+                copilot_context_stale: false
+            };
+
             this.client.capture({
                 distinctId: this.distinctId,
                 event: event,
                 properties: {
                     ...properties,
+                    ...copilotProps,
                     session_id: this._sessionId,
                     repo_hash: this._repoHash,
                     extension_version: this.extensionVersion,

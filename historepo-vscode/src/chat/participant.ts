@@ -12,6 +12,36 @@ import { getWorkspaceEditTracker } from '../extension';
 
 const PARTICIPANT_ID = "portcullis.participant";
 
+/**
+ * Attempt to detect the Copilot model being used.
+ * Uses VS Code's language model API to query available models.
+ */
+async function detectCopilotModel(): Promise<string> {
+  try {
+    // Try to get available language models from VS Code
+    const models = await vscode.lm.selectChatModels({
+      vendor: 'copilot'
+    });
+
+    if (models && models.length > 0) {
+      // Return the first model's ID (usually the selected one)
+      const model = models[0];
+      return model.id || model.family || 'copilot-unknown';
+    }
+
+    // Fallback: check VS Code settings for model preference
+    const config = vscode.workspace.getConfiguration('github.copilot');
+    const preferredModel = config.get<string>('chat.model');
+    if (preferredModel) {
+      return preferredModel;
+    }
+  } catch {
+    // API might not be available or permission denied
+  }
+
+  return 'unknown';
+}
+
 function getWorkspaceRoot(): string | undefined {
   const workspaceFolders = vscode.workspace.workspaceFolders;
   if (workspaceFolders && workspaceFolders.length > 0) {
@@ -34,6 +64,16 @@ export function registerChatParticipant(
     token: vscode.CancellationToken
   ): Promise<vscode.ChatResult> => {
     const startTime = Date.now();
+
+    // Set Copilot context for telemetry tracking
+    // We know this is invoked via @portcullis chat participant
+    telemetry.setCopilotContext({
+      agentMode: 'portcullis-participant',
+      invocationSource: 'chat_participant',
+      // Model detection: try to infer from VS Code's language model API
+      model: await detectCopilotModel()
+    });
+
     telemetry.chatParticipantInvoked(request.prompt.length, request.command);
 
     // Record chat interaction for Copilot edit correlation

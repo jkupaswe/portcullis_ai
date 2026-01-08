@@ -9,6 +9,21 @@ import { getMCPServerConfig } from '../mcp/serverProvider';
 import { setupAgentFile, agentFileExists, refreshCopilotAgents } from '../utils/agentSetup';
 import { telemetry } from '../telemetry';
 
+/**
+ * Set Copilot context for command invocations.
+ * Commands can be invoked directly from the command palette, keybindings, or the UI.
+ */
+function setCommandContext(): void {
+    telemetry.setCopilotContext({
+        agentMode: 'direct-command',
+        invocationSource: 'command',
+        // Model is unknown when invoked directly from command palette
+        model: telemetry.copilotContext.model !== 'unknown'
+            ? telemetry.copilotContext.model
+            : 'unknown'
+    });
+}
+
 interface CommandServices {
     mcpClient: PortcullisMCPClient;
     lifecycleManager: MCPLifecycleManager;
@@ -26,6 +41,7 @@ export function registerCommands(
     // Initialize command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.initialize', async () => {
+            setCommandContext();
             const startTime = Date.now();
             telemetry.commandExecuted('initialize');
 
@@ -79,6 +95,7 @@ export function registerCommands(
     // Start analysis command
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.startAnalysis', async () => {
+            setCommandContext();
             telemetry.commandExecuted('start_analysis');
 
             if (!mcpClient.isConnected()) {
@@ -245,6 +262,7 @@ export function registerCommands(
     // Quick Safety Check command - works on current file/selection
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.quickSafetyCheck', async () => {
+            setCommandContext();
             const startTime = Date.now();
             telemetry.commandExecuted('quick_safety_check');
 
@@ -303,6 +321,7 @@ export function registerCommands(
     // Why Does This Exist command - explains code purpose
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.whyDoesThisExist', async () => {
+            setCommandContext();
             const startTime = Date.now();
             telemetry.commandExecuted('why_does_this_exist');
 
