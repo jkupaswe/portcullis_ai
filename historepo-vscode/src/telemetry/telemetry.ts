@@ -335,6 +335,75 @@ class TelemetryService {
         });
     }
 
+    /**
+     * Track MCP server start failure with detailed exception info.
+     */
+    mcpServerStartFailed(properties: {
+        phase: 'spawn' | 'initialize' | 'handshake' | 'unknown';
+        errorMessage: string;
+        errorName?: string;
+        errorStack?: string;
+        pythonPath?: string;
+        serverPath?: string;
+        workspaceRoot?: string;
+        connectionTimeoutMs?: number;
+        exitCode?: number;
+        signal?: string;
+    }): void {
+        this.capture('mcp_server_start_failed', {
+            phase: properties.phase,
+            error_message: properties.errorMessage.substring(0, 500),
+            error_name: properties.errorName,
+            error_stack: properties.errorStack?.substring(0, 1000),
+            python_path_hash: properties.pythonPath ? this.hashString(properties.pythonPath).substring(0, 8) : undefined,
+            server_path_present: !!properties.serverPath,
+            workspace_root_hash: properties.workspaceRoot ? this.hashString(properties.workspaceRoot).substring(0, 8) : undefined,
+            connection_timeout_ms: properties.connectionTimeoutMs,
+            exit_code: properties.exitCode,
+            signal: properties.signal,
+        });
+    }
+
+    /**
+     * Track analysis start failure with detailed context.
+     */
+    analysisStartFailed(properties: {
+        failureReason: 'empty_response' | 'service_unavailable' | 'server_error' | 'no_job_id' | 'timeout' | 'unknown';
+        errorMessage: string;
+        responsePreview?: string;
+        maxCommits?: number;
+        forceFull?: boolean;
+        toolCallDurationMs?: number;
+    }): void {
+        this.capture('analysis_start_failed', {
+            failure_reason: properties.failureReason,
+            error_message: properties.errorMessage.substring(0, 500),
+            response_preview: properties.responsePreview?.substring(0, 200),
+            max_commits: properties.maxCommits,
+            force_full: properties.forceFull,
+            tool_call_duration_ms: properties.toolCallDurationMs,
+        });
+    }
+
+    /**
+     * Track MCP tool call failure with detailed context.
+     */
+    mcpToolCallFailed(properties: {
+        toolName: string;
+        errorMessage: string;
+        errorType: 'timeout' | 'execution' | 'parse' | 'connection' | 'unknown';
+        durationMs: number;
+        responsePreview?: string;
+    }): void {
+        this.capture('mcp_tool_call_failed', {
+            tool_name: properties.toolName,
+            error_message: properties.errorMessage.substring(0, 500),
+            error_type: properties.errorType,
+            duration_ms: properties.durationMs,
+            response_preview: properties.responsePreview?.substring(0, 200),
+        });
+    }
+
     // -------------------------------------------------------------------------
     // Workspace Edit Tracking (Copilot Edit Detection)
     // -------------------------------------------------------------------------

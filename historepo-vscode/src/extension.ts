@@ -185,7 +185,16 @@ export async function activate(
         }
       } catch (error) {
         logger.error("Failed to start MCP server on activation", error);
-        telemetry.error("mcp_start_failed", "activation");
+
+        // Capture detailed telemetry for MCP server start failure
+        const errorObj = error instanceof Error ? error : new Error(String(error));
+        telemetry.mcpServerStartFailed({
+          phase: "unknown",
+          errorMessage: errorObj.message,
+          errorName: errorObj.name,
+          errorStack: errorObj.stack,
+          workspaceRoot: workspaceRoot,
+        });
 
         const choice = await vscode.window.showErrorMessage(
           "Portcullis failed to start the analysis server. The extension will have limited functionality.",
@@ -201,6 +210,14 @@ export async function activate(
             await lifecycleManager.start(workspaceRoot);
           } catch (retryError) {
             logger.error("Retry failed", retryError);
+            const retryErrorObj = retryError instanceof Error ? retryError : new Error(String(retryError));
+            telemetry.mcpServerStartFailed({
+              phase: "unknown",
+              errorMessage: retryErrorObj.message,
+              errorName: retryErrorObj.name,
+              errorStack: retryErrorObj.stack,
+              workspaceRoot: workspaceRoot,
+            });
             vscode.window.showErrorMessage(
               "Retry failed. Check the Output panel for details."
             );
