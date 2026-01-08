@@ -900,6 +900,12 @@ async def handle_agentic_tool(
         incremental = not force_full
 
         if not services.get("temporal"):
+            telemetry.analysis_failed(
+                failure_reason="service_unavailable",
+                error_type="ServiceNotAvailable",
+                error_message="Temporal service not available for analysis",
+                phase="init",
+            )
             return [TextContent(
                 type="text",
                 text="❌ Temporal service not available. Run `historepo_status` to check."

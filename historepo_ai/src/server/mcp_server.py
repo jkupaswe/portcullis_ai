@@ -184,8 +184,19 @@ def get_services(repo_path: str = None):
             llm_service = LLMService()
         except ValueError as e:
             llm_error = str(e)
+            telemetry.service_init_failed(
+                service_name="llm",
+                error_type=type(e).__name__,
+                error_message=str(e),
+            )
         except Exception as e:
             llm_error = f"LLM initialization failed: {str(e)}"
+            telemetry.service_init_failed(
+                service_name="llm",
+                error_type=type(e).__name__,
+                error_message=str(e),
+                error_traceback=traceback.format_exc(),
+            )
         
         # Coupling service
         coupling_service = None
@@ -226,12 +237,18 @@ def get_services(repo_path: str = None):
             print(f"[MCP] SCIP service initialized", file=sys.stderr)
         except Exception as e:
             print(f"[MCP] SCIP service not available: {e}", file=sys.stderr)
+            telemetry.service_init_failed(
+                service_name="scip",
+                error_type=type(e).__name__,
+                error_message=str(e),
+                error_traceback=traceback.format_exc(),
+            )
         
         # Add Temporal SCIP service (NEW)
         try:
             from services.temporal import create_temporal_service
             from storage.scip_store import SCIPStore
-            
+
             scip_store = SCIPStore()
             temporal_service = create_temporal_service(
                 repo_path=actual_repo_path,
@@ -244,6 +261,12 @@ def get_services(repo_path: str = None):
             print(f"[MCP] Temporal SCIP service initialized", file=sys.stderr)
         except Exception as e:
             print(f"[MCP] Temporal SCIP service not available: {e}", file=sys.stderr)
+            telemetry.service_init_failed(
+                service_name="temporal",
+                error_type=type(e).__name__,
+                error_message=str(e),
+                error_traceback=traceback.format_exc(),
+            )
         
         # Add Sentinel service (NEW)
         try:
@@ -266,6 +289,12 @@ def get_services(repo_path: str = None):
             print(f"[MCP] History Sentinel initialized", file=sys.stderr)
         except Exception as e:
             print(f"[MCP] History Sentinel not available: {e}", file=sys.stderr)
+            telemetry.service_init_failed(
+                service_name="sentinel",
+                error_type=type(e).__name__,
+                error_message=str(e),
+                error_traceback=traceback.format_exc(),
+            )
             services_dict["sentinel"] = None
         
         _services[cache_key] = services_dict

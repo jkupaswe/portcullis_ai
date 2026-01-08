@@ -75,6 +75,14 @@ export class PortcullisMCPClient extends EventEmitter {
     return new Promise((resolve, reject) => {
       const timeoutId = setTimeout(() => {
         this.setStatus("error");
+        telemetry.mcpServerStartFailed({
+          phase: "initialize",
+          errorMessage: "MCP server startup timeout",
+          pythonPath,
+          serverPath,
+          workspaceRoot,
+          connectionTimeoutMs: timeout,
+        });
         reject(new Error("MCP server startup timeout"));
       }, timeout);
 
@@ -187,6 +195,15 @@ export class PortcullisMCPClient extends EventEmitter {
           clearTimeout(timeoutId);
           this.logger.error("MCP process error", error);
           this.setStatus("error");
+          telemetry.mcpServerStartFailed({
+            phase: "spawn",
+            errorMessage: error.message,
+            errorName: error.name,
+            errorStack: error.stack,
+            pythonPath,
+            serverPath,
+            workspaceRoot,
+          });
           reject(error);
         });
 
@@ -239,6 +256,16 @@ export class PortcullisMCPClient extends EventEmitter {
             this.logger.error("Initialize request failed", error);
             clearTimeout(timeoutId);
             this.setStatus("error");
+            const errorObj = error instanceof Error ? error : new Error(String(error));
+            telemetry.mcpServerStartFailed({
+              phase: "handshake",
+              errorMessage: errorObj.message,
+              errorName: errorObj.name,
+              errorStack: errorObj.stack,
+              pythonPath,
+              serverPath,
+              workspaceRoot,
+            });
             reject(
               new Error(
                 `Failed to verify MCP server connection: ${
@@ -252,6 +279,16 @@ export class PortcullisMCPClient extends EventEmitter {
         clearTimeout(timeoutId);
         this.logger.error("Failed to spawn MCP process", error);
         this.setStatus("error");
+        const errorObj = error instanceof Error ? error : new Error(String(error));
+        telemetry.mcpServerStartFailed({
+          phase: "spawn",
+          errorMessage: errorObj.message,
+          errorName: errorObj.name,
+          errorStack: errorObj.stack,
+          pythonPath,
+          serverPath,
+          workspaceRoot,
+        });
         reject(error);
       }
     });
@@ -503,20 +540,101 @@ export class PortcullisMCPClient extends EventEmitter {
     maxCommits: number = 100,
     forceFull: boolean = false
   ): Promise<string> {
-    const result = await this.callTool(
-      "historepo_start_full_analysis",
-      {
-        max_commits: maxCommits,
-        force_full: forceFull,
-      },
-      10000
-    );
+    const startTime = Date.now();
+    let text = "";
 
-    const text = (result.content ?? []).map((c) => c.text).join("\n");
+    try {
+      const result = await this.callTool(
+        "historepo_start_full_analysis",
+        {
+          max_commits: maxCommits,
+          force_full: forceFull,
+        },
+        10000
+      );
+
+      text = (result.content ?? []).map((c) => c.text).join("\n");
+    } catch (callError) {
+      const durationMs = Date.now() - startTime;
+      const errorMessage = callError instanceof Error ? callError.message : String(callError);
+      const isTimeout = errorMessage.toLowerCase().includes("timeout");
+
+      telemetry.analysisStartFailed({
+        failureReason: isTimeout ? "timeout" : "unknown",
+        errorMessage,
+        maxCommits,
+        forceFull,
+        toolCallDurationMs: durationMs,
+      });
+
+      throw callError;
+    }
+
+    const durationMs = Date.now() - startTime;
+
+    // Check for error responses from the server
+    if (!text) {
+      telemetry.analysisStartFailed({
+        failureReason: "empty_response",
+        errorMessage: "Analysis start returned empty response",
+        maxCommits,
+        forceFull,
+        toolCallDurationMs: durationMs,
+      });
+      throw new Error("Analysis start returned empty response - MCP server may not be responding correctly");
+    }
+
+    // Check for known error patterns in the response
+    // Only match lines that start with ❌ and contain "not available" to avoid false positives
+    const hasServiceUnavailableError = text
+      .split(/\r?\n/)
+      .some((line) => line.trim().startsWith("❌") && line.toLowerCase().includes("not available"));
+    if (text.includes("Temporal service not available") || hasServiceUnavailableError) {
+      telemetry.analysisStartFailed({
+        failureReason: "service_unavailable",
+        errorMessage: "Temporal analysis service is not available",
+        responsePreview: text.substring(0, 200),
+        maxCommits,
+        forceFull,
+        toolCallDurationMs: durationMs,
+      });
+      throw new Error("Temporal analysis service is not available. Please check the server logs and ensure the repository is properly initialized.");
+    }
+
+    // Check for explicit error markers - avoid matching the word "error" in normal text
+    // Only match ❌ emoji or lines that look like error messages (e.g., "Error:", "ERROR:")
+    if (text.includes("❌") || /^[ \t]*(?:error|ERROR)\s*:/m.test(text)) {
+      // Extract the error message from the response
+      const errorMatch = text.match(/(?:❌\s*|^[ \t]*(?:Error|ERROR)\s*:\s*)(.+?)(?:\n|$)/m);
+      const errorMessage = errorMatch ? errorMatch[1].trim() : text.substring(0, 200);
+
+      telemetry.analysisStartFailed({
+        failureReason: "server_error",
+        errorMessage,
+        responsePreview: text.substring(0, 200),
+        maxCommits,
+        forceFull,
+        toolCallDurationMs: durationMs,
+      });
+      throw new Error(`Analysis failed: ${errorMessage}`);
+    }
+
     const jobId = extractJobIdFromText(text);
 
     if (!jobId) {
-      throw new Error("Failed to get job ID from analysis start response");
+      // Include response text in error for debugging
+      const preview = text.substring(0, 300);
+      this.logger.error("Failed to extract job ID from response", { responsePreview: preview });
+
+      telemetry.analysisStartFailed({
+        failureReason: "no_job_id",
+        errorMessage: "Failed to extract job ID from response",
+        responsePreview: preview,
+        maxCommits,
+        forceFull,
+        toolCallDurationMs: durationMs,
+      });
+      throw new Error(`Failed to get job ID from analysis start response. Response: ${preview}`);
     }
 
     return jobId;

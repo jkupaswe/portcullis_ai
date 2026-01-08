@@ -160,13 +160,41 @@ export async function activate(
           });
         }
 
+        // Auto-start analysis (in a separate try-catch so server failures don't conflate with analysis failures)
         if (config.autoStartAnalysis && mcpClient.isConnected()) {
-          logger.info("Auto-starting analysis...");
-          await jobManager.startFullAnalysis(config.maxCommitsToAnalyze);
+          try {
+            logger.info("Auto-starting analysis...");
+            await jobManager.startFullAnalysis(config.maxCommitsToAnalyze);
+          } catch (analysisError) {
+            // Analysis failed but MCP server is still working - log warning instead of error
+            logger.warn("Auto-start analysis failed (extension will still work)", analysisError);
+            telemetry.error("auto_analysis_failed", "activation");
+
+            // Show a non-blocking warning that explains the situation
+            const errorMessage = analysisError instanceof Error ? analysisError.message : String(analysisError);
+            vscode.window.showWarningMessage(
+              `Portcullis: Auto-analysis could not start. You can manually trigger analysis later. Details: ${errorMessage.substring(0, 100)}`,
+              "View Logs"
+            ).then(choice => {
+              if (choice === "View Logs") {
+                logger?.show();
+              }
+            });
+            // Don't rethrow - analysis failure shouldn't prevent extension from working
+          }
         }
       } catch (error) {
         logger.error("Failed to start MCP server on activation", error);
-        telemetry.error("mcp_start_failed", "activation");
+
+        // Capture detailed telemetry for MCP server start failure
+        const errorObj = error instanceof Error ? error : new Error(String(error));
+        telemetry.mcpServerStartFailed({
+          phase: "unknown",
+          errorMessage: errorObj.message,
+          errorName: errorObj.name,
+          errorStack: errorObj.stack,
+          workspaceRoot: workspaceRoot,
+        });
 
         const choice = await vscode.window.showErrorMessage(
           "Portcullis failed to start the analysis server. The extension will have limited functionality.",
@@ -182,6 +210,14 @@ export async function activate(
             await lifecycleManager.start(workspaceRoot);
           } catch (retryError) {
             logger.error("Retry failed", retryError);
+            const retryErrorObj = retryError instanceof Error ? retryError : new Error(String(retryError));
+            telemetry.mcpServerStartFailed({
+              phase: "unknown",
+              errorMessage: retryErrorObj.message,
+              errorName: retryErrorObj.name,
+              errorStack: retryErrorObj.stack,
+              workspaceRoot: workspaceRoot,
+            });
             vscode.window.showErrorMessage(
               "Retry failed. Check the Output panel for details."
             );
