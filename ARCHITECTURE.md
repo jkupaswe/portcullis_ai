@@ -860,19 +860,6 @@ For pilot deployments without API keys:
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-### Hybrid Analysis Accuracy
-
-Portcullis uses a hybrid approach to maximize both accuracy and coverage:
-
-| Method | Purpose | Accuracy | Speed |
-|--------|---------|----------|-------|
-| **SCIP** | Ground truth definitions | 100% | Fast |
-| **Import Parser** | Who imports what | 99% | Fast |
-| **Scoped Ripgrep** | Find usages in importers | 95-99% | ~1ms query |
-| **Pre-computed Index** | O(1) lookup at query time | Combined | Sub-ms |
-
-This approach achieves **95-99% accuracy** with **100% coverage** and **sub-millisecond query times**, making it suitable for real-time AI agent validation.
-
 ### SCIP Confidence Assessment
 
 **File:** `src/services/temporal/scip_confidence.py`
