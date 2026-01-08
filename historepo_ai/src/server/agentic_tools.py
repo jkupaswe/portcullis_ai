@@ -1077,11 +1077,11 @@ async def _handle_search_then_impact(
         try:
             # Get the dependency graph
             graph = getattr(temporal_service, '_nx_dependency_graph', None)
-            
+
             if graph:
-                # Resolve symbol to SCIP ID
+                # Resolve symbol to SCIP ID using iter_symbols()
                 resolved_id = None
-                for node_id in graph.graph.nodes():
+                for node_id, node_data in graph.iter_symbols():
                     display = graph.get_display_name(node_id)
                     if display == symbol_name or node_id.endswith(symbol_name):
                         resolved_id = node_id
