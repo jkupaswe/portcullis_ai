@@ -559,6 +559,56 @@ class TestTelemetryConvenienceMethods:
         assert props["blocked"] is False
         assert props["is_high_risk"] is False
 
+    def test_impact_analysis_completed_critical(self, collector_with_mock):
+        """impact_analysis_completed() should capture combined analysis with SCIP coverage gap."""
+        collector_with_mock.impact_analysis_completed(
+            risk_level="critical",
+            recommendation="block",
+            scip_references=0,
+            ide_references=12,
+            scip_files=0,
+            ide_files=5,
+            ide_only_files=5,
+            risk_escalated=True,
+            blocked=True
+        )
+
+        collector_with_mock.capture.assert_called_once()
+        call_args = collector_with_mock.capture.call_args[0]
+        assert call_args[0] == "impact_analysis_completed"
+        props = call_args[1]
+        assert props["risk_level"] == "critical"
+        assert props["recommendation"] == "block"
+        assert props["scip_references"] == 0
+        assert props["ide_references"] == 12
+        assert props["combined_references"] == 12
+        assert props["ide_only_files"] == 5
+        assert props["risk_escalated"] is True
+        assert props["blocked"] is True
+        assert props["is_high_risk"] is True
+        assert props["scip_coverage_gap"] is True  # IDE found refs SCIP missed
+
+    def test_impact_analysis_completed_low_risk(self, collector_with_mock):
+        """impact_analysis_completed() should capture low risk analysis."""
+        collector_with_mock.impact_analysis_completed(
+            risk_level="low",
+            recommendation="allow",
+            scip_references=2,
+            ide_references=2,
+            scip_files=1,
+            ide_files=1,
+            ide_only_files=0,
+            risk_escalated=False,
+            blocked=False
+        )
+
+        props = collector_with_mock.capture.call_args[0][1]
+        assert props["risk_level"] == "low"
+        assert props["combined_references"] == 4
+        assert props["ide_only_files"] == 0
+        assert props["risk_escalated"] is False
+        assert props["scip_coverage_gap"] is False  # IDE didn't find anything SCIP missed
+
     def test_error_tracking(self, collector_with_mock):
         """error() should capture error occurrence."""
         collector_with_mock.error(
@@ -819,6 +869,7 @@ class TestTelemetryNoBreakingChanges:
             'commit_cache_loaded',
             'commit_indexed',
             'safety_check_completed',
+            'impact_analysis_completed',
             'error'
         ]
 

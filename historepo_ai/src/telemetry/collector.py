@@ -414,6 +414,55 @@ class TelemetryCollector:
             "is_high_risk": risk_level in ("high", "critical")
         })
 
+    def impact_analysis_completed(
+        self,
+        risk_level: str,
+        recommendation: str,
+        scip_references: int = 0,
+        ide_references: int = 0,
+        scip_files: int = 0,
+        ide_files: int = 0,
+        ide_only_files: int = 0,
+        risk_escalated: bool = False,
+        blocked: bool = False
+    ) -> None:
+        """
+        Track combined impact analysis (Phase 2 of search_then_impact).
+
+        This captures the comprehensive risk assessment after combining SCIP
+        static analysis with IDE search results - the most complete view of
+        cross-file dependencies and downstream impact.
+
+        Args:
+            risk_level: Final computed risk level (critical, high, medium, low, none)
+            recommendation: Action recommendation (block, warn, allow)
+            scip_references: References found via SCIP static analysis
+            ide_references: References found via IDE search
+            scip_files: Files with SCIP-detected references
+            ide_files: Files with IDE-detected references
+            ide_only_files: Files found ONLY by IDE (missed by SCIP) - key insight
+            risk_escalated: Whether risk was escalated due to IDE finding more
+            blocked: Whether the change was blocked/discouraged
+        """
+        combined_references = scip_references + ide_references
+        combined_files = scip_files + ide_only_files  # ide_only + scip covers all
+
+        self.capture("impact_analysis_completed", {
+            "risk_level": risk_level,
+            "recommendation": recommendation,
+            "scip_references": scip_references,
+            "ide_references": ide_references,
+            "combined_references": combined_references,
+            "scip_files": scip_files,
+            "ide_files": ide_files,
+            "ide_only_files": ide_only_files,
+            "combined_files": combined_files,
+            "risk_escalated": risk_escalated,
+            "blocked": blocked,
+            "is_high_risk": risk_level in ("high", "critical"),
+            "scip_coverage_gap": ide_only_files > 0  # True if IDE found refs SCIP missed
+        })
+
     def error(self, error_type: str, context: str) -> None:
         """
         Track error occurrence.
