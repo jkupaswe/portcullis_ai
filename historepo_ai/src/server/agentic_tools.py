@@ -1253,15 +1253,26 @@ async def _handle_search_then_impact(
         output += "2. Ensure test coverage exists\n"
         output += "3. Verify no dynamic references were missed\n"
 
-    # Track safety check outcome
+    # Track combined impact analysis telemetry (Phase 2 - comprehensive assessment)
     recommendation = "block" if risk_level == "critical" else "warn" if risk_level in ("high", "medium") else "allow"
-    telemetry.safety_check_completed(
-        tool_name="historepo_search_then_impact",
+
+    # Check if risk was escalated due to IDE finding more than SCIP
+    risk_was_escalated = (
+        len(ide_refs) > len(scip_refs) * 2 and
+        len(ide_refs) > 3 and
+        "ESCALATED" in risk_msg
+    )
+
+    # Track the comprehensive impact analysis
+    telemetry.impact_analysis_completed(
         risk_level=risk_level,
         recommendation=recommendation,
-        references_found=total_refs,
-        files_affected=total_files,
-        alternative_provided=risk_level == "critical",  # Alternative suggested for critical
+        scip_references=len(scip_refs),
+        ide_references=len(ide_refs),
+        scip_files=len(scip_files),
+        ide_files=len(ide_files),
+        ide_only_files=len(ide_only_files),
+        risk_escalated=risk_was_escalated,
         blocked=risk_level == "critical"
     )
     telemetry.flush()

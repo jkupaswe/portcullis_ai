@@ -486,20 +486,21 @@ class TestTelemetryConvenienceMethods:
         assert props["files_reused"] == 40
         assert props["is_incremental"] is True
 
-    def test_commit_indexed_cached(self, collector_with_mock):
-        """commit_indexed() should capture cached (from cache) indexing."""
-        collector_with_mock.commit_indexed(
-            indexing_type="cached",
+    def test_commit_cache_loaded(self, collector_with_mock):
+        """commit_cache_loaded() should capture loading from cache (no indexing)."""
+        collector_with_mock.commit_cache_loaded(
             duration_ms=12.0,
-            files_indexed=50,
-            success=True,
+            documents_loaded=50,
             commit_hash_prefix="cch11111"
         )
 
-        props = collector_with_mock.capture.call_args[0][1]
-        assert props["indexing_type"] == "cached"
+        collector_with_mock.capture.assert_called_once()
+        call_args = collector_with_mock.capture.call_args[0]
+        assert call_args[0] == "commit_cache_loaded"
+        props = call_args[1]
         assert props["duration_ms"] == 12.0
-        assert props["is_incremental"] is False
+        assert props["documents_loaded"] == 50
+        assert props["commit_hash_prefix"] == "cch11111"
 
     def test_commit_indexed_failure(self, collector_with_mock):
         """commit_indexed() should capture indexing failure."""
@@ -557,6 +558,56 @@ class TestTelemetryConvenienceMethods:
         assert props["recommendation"] == "allow"
         assert props["blocked"] is False
         assert props["is_high_risk"] is False
+
+    def test_impact_analysis_completed_critical(self, collector_with_mock):
+        """impact_analysis_completed() should capture combined analysis with SCIP coverage gap."""
+        collector_with_mock.impact_analysis_completed(
+            risk_level="critical",
+            recommendation="block",
+            scip_references=0,
+            ide_references=12,
+            scip_files=0,
+            ide_files=5,
+            ide_only_files=5,
+            risk_escalated=True,
+            blocked=True
+        )
+
+        collector_with_mock.capture.assert_called_once()
+        call_args = collector_with_mock.capture.call_args[0]
+        assert call_args[0] == "impact_analysis_completed"
+        props = call_args[1]
+        assert props["risk_level"] == "critical"
+        assert props["recommendation"] == "block"
+        assert props["scip_references"] == 0
+        assert props["ide_references"] == 12
+        assert props["combined_references"] == 12
+        assert props["ide_only_files"] == 5
+        assert props["risk_escalated"] is True
+        assert props["blocked"] is True
+        assert props["is_high_risk"] is True
+        assert props["scip_coverage_gap"] is True  # IDE found refs SCIP missed
+
+    def test_impact_analysis_completed_low_risk(self, collector_with_mock):
+        """impact_analysis_completed() should capture low risk analysis."""
+        collector_with_mock.impact_analysis_completed(
+            risk_level="low",
+            recommendation="allow",
+            scip_references=2,
+            ide_references=2,
+            scip_files=1,
+            ide_files=1,
+            ide_only_files=0,
+            risk_escalated=False,
+            blocked=False
+        )
+
+        props = collector_with_mock.capture.call_args[0][1]
+        assert props["risk_level"] == "low"
+        assert props["combined_references"] == 4
+        assert props["ide_only_files"] == 0
+        assert props["risk_escalated"] is False
+        assert props["scip_coverage_gap"] is False  # IDE didn't find anything SCIP missed
 
     def test_error_tracking(self, collector_with_mock):
         """error() should capture error occurrence."""
@@ -815,8 +866,10 @@ class TestTelemetryNoBreakingChanges:
             'temporal_analysis_completed',
             'indexing_completed',
             'commit_cache_checked',
+            'commit_cache_loaded',
             'commit_indexed',
             'safety_check_completed',
+            'impact_analysis_completed',
             'error'
         ]
 

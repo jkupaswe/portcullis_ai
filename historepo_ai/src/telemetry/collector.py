@@ -319,6 +319,29 @@ class TelemetryCollector:
             "commit_hash_prefix": commit_hash_prefix
         })
 
+    def commit_cache_loaded(
+        self,
+        duration_ms: float,
+        documents_loaded: int = 0,
+        commit_hash_prefix: Optional[str] = None
+    ) -> None:
+        """
+        Track when a commit's index is loaded from cache (no indexing performed).
+
+        This is distinct from commit_indexed - here we're simply retrieving
+        previously indexed data, not performing any actual indexing work.
+
+        Args:
+            duration_ms: Time to load from cache in milliseconds
+            documents_loaded: Number of documents retrieved from cache
+            commit_hash_prefix: First 8 chars of commit hash (for debugging)
+        """
+        self.capture("commit_cache_loaded", {
+            "duration_ms": round(duration_ms, 2),
+            "documents_loaded": documents_loaded,
+            "commit_hash_prefix": commit_hash_prefix
+        })
+
     def commit_indexed(
         self,
         indexing_type: str,
@@ -330,10 +353,13 @@ class TelemetryCollector:
         error_type: Optional[str] = None
     ) -> None:
         """
-        Track individual commit indexing completion.
+        Track actual commit indexing work (full or incremental).
+
+        Note: This should NOT be used for cache loads - use commit_cache_loaded()
+        for commits retrieved from cache without any indexing work.
 
         Args:
-            indexing_type: Type of indexing ("full", "incremental", "cached")
+            indexing_type: Type of indexing ("full" or "incremental")
             duration_ms: Time to index commit in milliseconds
             files_indexed: Number of files that were indexed
             files_reused: Number of files reused from parent (incremental only)
@@ -386,6 +412,55 @@ class TelemetryCollector:
             "alternative_provided": alternative_provided,
             "blocked": blocked,
             "is_high_risk": risk_level in ("high", "critical")
+        })
+
+    def impact_analysis_completed(
+        self,
+        risk_level: str,
+        recommendation: str,
+        scip_references: int = 0,
+        ide_references: int = 0,
+        scip_files: int = 0,
+        ide_files: int = 0,
+        ide_only_files: int = 0,
+        risk_escalated: bool = False,
+        blocked: bool = False
+    ) -> None:
+        """
+        Track combined impact analysis (Phase 2 of search_then_impact).
+
+        This captures the comprehensive risk assessment after combining SCIP
+        static analysis with IDE search results - the most complete view of
+        cross-file dependencies and downstream impact.
+
+        Args:
+            risk_level: Final computed risk level (critical, high, medium, low, none)
+            recommendation: Action recommendation (block, warn, allow)
+            scip_references: References found via SCIP static analysis
+            ide_references: References found via IDE search
+            scip_files: Files with SCIP-detected references
+            ide_files: Files with IDE-detected references
+            ide_only_files: Files found ONLY by IDE (missed by SCIP) - key insight
+            risk_escalated: Whether risk was escalated due to IDE finding more
+            blocked: Whether the change was blocked/discouraged
+        """
+        combined_references = scip_references + ide_references
+        combined_files = scip_files + ide_only_files  # ide_only + scip covers all
+
+        self.capture("impact_analysis_completed", {
+            "risk_level": risk_level,
+            "recommendation": recommendation,
+            "scip_references": scip_references,
+            "ide_references": ide_references,
+            "combined_references": combined_references,
+            "scip_files": scip_files,
+            "ide_files": ide_files,
+            "ide_only_files": ide_only_files,
+            "combined_files": combined_files,
+            "risk_escalated": risk_escalated,
+            "blocked": blocked,
+            "is_high_risk": risk_level in ("high", "critical"),
+            "scip_coverage_gap": ide_only_files > 0  # True if IDE found refs SCIP missed
         })
 
     def error(self, error_type: str, context: str) -> None:
