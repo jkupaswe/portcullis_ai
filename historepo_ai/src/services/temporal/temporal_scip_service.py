@@ -1119,11 +1119,24 @@ class TemporalSCIPService:
             report_progress(overall_progress, sub_message)
         
         # Index uncached commits using worktrees
+        # Use incremental indexing if we have cached commits to use as base
         if self._use_worktrees:
-            indexed_data, index_errors = await self._index_with_worktrees(
-                uncached, languages, 
-                progress_callback=indexing_progress_callback  # Pass progress callback
-            )
+            if cached:
+                # We have cached commits - use incremental indexing
+                print(f"[TemporalSCIP] Using INCREMENTAL indexing with {len(cached)} cached commits as base", file=sys.stderr)
+                indexing_plan = await self._build_incremental_indexing_plan(
+                    uncached, cached, languages
+                )
+                indexed_data, index_errors = await self._index_with_worktrees_incremental(
+                    indexing_plan, languages
+                )
+            else:
+                # No cached commits - must do full indexing
+                print(f"[TemporalSCIP] No cached commits - using full indexing", file=sys.stderr)
+                indexed_data, index_errors = await self._index_with_worktrees(
+                    uncached, languages,
+                    progress_callback=indexing_progress_callback  # Pass progress callback
+                )
         else:
             indexed_data, index_errors = await self._index_sequential_fallback(
                 uncached, languages,

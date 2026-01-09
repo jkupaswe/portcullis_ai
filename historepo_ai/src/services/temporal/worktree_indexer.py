@@ -1082,13 +1082,33 @@ class WorktreeIndexer:
                 error_msg = f"Timeout indexing {commit_hash[:8]} after {self.timeout_seconds}s"
                 errors.append(error_msg)
                 print(f"[WorktreeIndexer] ✗ {error_msg}", file=sys.stderr)
-                
+
+                # Track timeout error telemetry
+                telemetry.commit_indexed(
+                    indexing_type="incremental" if plan.get("is_incremental") else "full",
+                    duration_ms=self.timeout_seconds * 1000,
+                    success=False,
+                    commit_hash_prefix=commit_hash[:8],
+                    error_type="timeout"
+                )
+
             elif isinstance(result, Exception):
                 error_msg = f"Exception indexing {commit_hash[:8]}: {str(result)[:200]}"
                 errors.append(error_msg)
                 print(f"[WorktreeIndexer] ✗ {error_msg}", file=sys.stderr)
+
+                # Track exception error telemetry
+                telemetry.commit_indexed(
+                    indexing_type="incremental" if plan.get("is_incremental") else "full",
+                    duration_ms=0,
+                    success=False,
+                    commit_hash_prefix=commit_hash[:8],
+                    error_type=type(result).__name__
+                )
                 
             elif isinstance(result, WorktreeIndexResult):
+                duration_ms = result.duration_seconds * 1000
+
                 if result.success and result.index:
                     # For incremental: merge with base index
                     if plan.get("is_incremental") and plan.get("base_index"):
@@ -1099,20 +1119,54 @@ class WorktreeIndexer:
                             commit_hash=commit_hash
                         )
                         indexed_data[commit_hash] = merged_index
-                        
-                        files_changed = len(plan.get("changed_files", []))
+
+                        # Extract merge stats for telemetry
+                        merge_stats = merged_index.get("metadata", {}).get("merge_stats", {})
+                        files_indexed = merge_stats.get("added", len(plan.get("changed_files", [])))
+                        files_reused = merge_stats.get("kept", 0)
+
                         print(f"[WorktreeIndexer] ✓ Incremental: {commit_hash[:8]} "
-                              f"({files_changed} files) in {result.duration_seconds:.1f}s", 
+                              f"({files_indexed} indexed, {files_reused} reused) in {result.duration_seconds:.1f}s",
                               file=sys.stderr)
+
+                        # Track incremental indexing telemetry
+                        telemetry.commit_indexed(
+                            indexing_type="incremental",
+                            duration_ms=duration_ms,
+                            files_indexed=files_indexed,
+                            files_reused=files_reused,
+                            success=True,
+                            commit_hash_prefix=commit_hash[:8]
+                        )
                     else:
                         indexed_data[commit_hash] = result.index
+                        doc_count = len(result.index.get("documents", []))
                         print(f"[WorktreeIndexer] ✓ Full: {commit_hash[:8]} "
-                              f"in {result.duration_seconds:.1f}s", file=sys.stderr)
-                        
+                              f"({doc_count} docs) in {result.duration_seconds:.1f}s", file=sys.stderr)
+
+                        # Track full indexing telemetry
+                        telemetry.commit_indexed(
+                            indexing_type="full",
+                            duration_ms=duration_ms,
+                            files_indexed=doc_count,
+                            files_reused=0,
+                            success=True,
+                            commit_hash_prefix=commit_hash[:8]
+                        )
+
                 elif result.error:
                     errors.append(result.error)
-                    print(f"[WorktreeIndexer] ✗ Failed {commit_hash[:8]}: {result.error[:100]}", 
+                    print(f"[WorktreeIndexer] ✗ Failed {commit_hash[:8]}: {result.error[:100]}",
                           file=sys.stderr)
+
+                    # Track failed indexing telemetry
+                    telemetry.commit_indexed(
+                        indexing_type="incremental" if plan.get("is_incremental") else "full",
+                        duration_ms=duration_ms,
+                        success=False,
+                        commit_hash_prefix=commit_hash[:8],
+                        error_type="indexing_error"
+                    )
             else:
                 error_msg = f"Unknown result type for {commit_hash[:8]}: {type(result)}"
                 errors.append(error_msg)
