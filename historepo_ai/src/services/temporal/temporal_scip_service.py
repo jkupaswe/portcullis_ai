@@ -1118,48 +1118,36 @@ class TemporalSCIPService:
             overall_progress = 0.10 + (sub_progress * 0.90)
             report_progress(overall_progress, sub_message)
         
-        # Index uncached commits using worktrees
-        # Use incremental indexing if we have cached commits to use as base
+        # Index uncached commits using wave-based incremental indexing
+        # This progressively builds up bases so each wave can use results from previous waves
         if self._use_worktrees:
-            if cached:
-                # We have cached commits - use incremental indexing
-                print(f"[TemporalSCIP] Using INCREMENTAL indexing with {len(cached)} cached commits as base", file=sys.stderr)
-                indexing_plan = await self._build_incremental_indexing_plan(
-                    uncached, cached, languages
-                )
-                indexed_data, index_errors = await self._index_with_worktrees_incremental(
-                    indexing_plan, languages
-                )
-            else:
-                # No cached commits - must do full indexing
-                print(f"[TemporalSCIP] No cached commits - using full indexing", file=sys.stderr)
-                indexed_data, index_errors = await self._index_with_worktrees(
-                    uncached, languages,
-                    progress_callback=indexing_progress_callback  # Pass progress callback
-                )
+            indexed_data, index_errors = await self._index_with_worktrees_waves(
+                uncached, cached, languages,
+                progress_callback=indexing_progress_callback
+            )
         else:
             indexed_data, index_errors = await self._index_sequential_fallback(
                 uncached, languages,
                 progress_callback=indexing_progress_callback  # Pass progress callback
             )
-        
+
         errors.extend(index_errors)
-        
+
         # CRITICAL: Convert indexed data to IndexedCommit objects
         # This is where dependencies get extracted!
         total_to_convert = len(indexed_data)
         for i, (commit_hash, index_data) in enumerate(indexed_data.items()):
             print(f"[TemporalSCIP] Creating IndexedCommit for {commit_hash[:8]}", file=sys.stderr)
-            
+
             # Save to cache
             await self._cache_index(commit_hash, index_data)
-            
+
             # Create IndexedCommit WITH dependency extraction
             indexed = self._create_indexed_commit(commit_hash, index_data)
             cached[commit_hash] = indexed
-            
+
             print(f"[TemporalSCIP] IndexedCommit {commit_hash[:8]}: "
-                  f"{len(indexed.symbols)} symbols, {len(indexed.dependencies)} deps", 
+                  f"{len(indexed.symbols)} symbols, {len(indexed.dependencies)} deps",
                   file=sys.stderr)
         
         report_progress(1.0, f"Total indexed: {len(cached)}")
@@ -1203,10 +1191,153 @@ class TemporalSCIPService:
         except Exception as e:
             print(f"[TemporalSCIP] Worktree indexing failed: {e}", file=sys.stderr)
             print(f"[TemporalSCIP] Falling back to sequential indexing", file=sys.stderr)
-            
+
             # Fallback to sequential
             return await self._index_sequential_fallback(commits, languages, progress_callback)
-        
+
+    async def _index_with_worktrees_waves(
+        self,
+        uncached_commits: List[str],
+        cached_commits: Dict[str, 'IndexedCommit'],
+        languages: Optional[List[str]],
+        progress_callback: Optional[Callable[[float, str], None]] = None
+    ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
+        """
+        Index commits in waves, progressively building up base indices.
+
+        This enables incremental indexing even during a fresh run by:
+        1. First wave: Index commits without available parent bases (full index)
+        2. Add wave results to available bases
+        3. Next waves: Index remaining commits incrementally using new bases
+        4. Repeat until all commits are indexed
+
+        Args:
+            uncached_commits: Commits to index (ordered oldest-first)
+            cached_commits: Already cached IndexedCommit objects
+            languages: Languages to index
+            progress_callback: Optional progress callback
+
+        Returns:
+            Tuple of (all_indexed_data, all_errors)
+        """
+        print(f"[TemporalSCIP] Using WAVE-BASED incremental indexing for {len(uncached_commits)} commits",
+              file=sys.stderr)
+
+        # Build parent map for uncached commits
+        commit_parents = self._get_commit_parents(uncached_commits)
+
+        # Available bases: start with cached commits' raw index data
+        # We need the raw index dict, not the IndexedCommit wrapper
+        available_bases: Dict[str, Dict[str, Any]] = {}
+        for commit_hash, indexed_commit in cached_commits.items():
+            available_bases[commit_hash] = indexed_commit.index
+
+        print(f"[TemporalSCIP] Starting with {len(available_bases)} cached bases", file=sys.stderr)
+
+        all_indexed_data: Dict[str, Dict[str, Any]] = {}
+        all_errors: List[str] = []
+        remaining = set(uncached_commits)
+        wave_num = 0
+        total_commits = len(uncached_commits)
+
+        while remaining:
+            wave_num += 1
+
+            # Find commits ready to process in this wave
+            # A commit is ready if its parent is in available_bases OR it has no parent in our set
+            ready_for_wave = []
+            for commit_hash in list(remaining):
+                parent = commit_parents.get(commit_hash)
+                if parent is None or parent in available_bases or parent not in remaining:
+                    ready_for_wave.append(commit_hash)
+
+            if not ready_for_wave:
+                # Shouldn't happen with linear history, but handle circular deps
+                print(f"[TemporalSCIP] WARNING: No commits ready, forcing remaining {len(remaining)}",
+                      file=sys.stderr)
+                ready_for_wave = list(remaining)
+
+            print(f"[TemporalSCIP] Wave {wave_num}: Processing {len(ready_for_wave)} commits "
+                  f"({len(remaining)} remaining)", file=sys.stderr)
+
+            # Build incremental plan for this wave using current available_bases
+            # Create a temporary dict that looks like cached_commits for the plan builder
+            temp_cached = {}
+            for ch, idx in available_bases.items():
+                # Create a minimal object with .index attribute
+                temp_cached[ch] = type('TempIndexed', (), {'index': idx})()
+
+            indexing_plan = await self._build_incremental_indexing_plan(
+                ready_for_wave, temp_cached, languages
+            )
+
+            # Count incremental vs full in this wave
+            incremental_in_wave = sum(1 for p in indexing_plan if p.get("is_incremental"))
+            print(f"[TemporalSCIP] Wave {wave_num}: {incremental_in_wave} incremental, "
+                  f"{len(ready_for_wave) - incremental_in_wave} full", file=sys.stderr)
+
+            # Index this wave
+            wave_data, wave_errors = await self._index_with_worktrees_incremental(
+                indexing_plan, languages
+            )
+
+            # Add wave results to available bases and all_indexed_data
+            for commit_hash, index_data in wave_data.items():
+                available_bases[commit_hash] = index_data
+                all_indexed_data[commit_hash] = index_data
+                remaining.discard(commit_hash)
+
+            all_errors.extend(wave_errors)
+
+            # Handle failed commits - remove from remaining to avoid infinite loop
+            for plan_item in indexing_plan:
+                commit_hash = plan_item["commit_hash"]
+                if commit_hash not in wave_data and commit_hash in remaining:
+                    print(f"[TemporalSCIP] Wave {wave_num}: Failed {commit_hash[:8]}, removing",
+                          file=sys.stderr)
+                    remaining.discard(commit_hash)
+
+            # Report progress
+            completed = total_commits - len(remaining)
+            if progress_callback:
+                progress = completed / total_commits
+                progress_callback(progress, f"Wave {wave_num}: {completed}/{total_commits} commits")
+
+        print(f"[TemporalSCIP] Wave-based indexing complete: {len(all_indexed_data)} indexed in {wave_num} waves",
+              file=sys.stderr)
+
+        return all_indexed_data, all_errors
+
+    def _get_commit_parents(self, commits: List[str]) -> Dict[str, Optional[str]]:
+        """
+        Get the parent commit for each commit in the list.
+
+        Returns:
+            Dict mapping commit_hash -> parent_hash (or None if no parent)
+        """
+        parents = {}
+        commit_set = set(commits)
+
+        for commit_hash in commits:
+            try:
+                result = subprocess.run(
+                    ["git", "rev-parse", f"{commit_hash}^"],
+                    capture_output=True,
+                    cwd=self.repo_path,
+                    timeout=5
+                )
+                if result.returncode == 0:
+                    parent = result.stdout.decode().strip()
+                    # Only track parent if it's in our commit set (for incremental relevance)
+                    parents[commit_hash] = parent if parent else None
+                else:
+                    # No parent (root commit)
+                    parents[commit_hash] = None
+            except Exception:
+                parents[commit_hash] = None
+
+        return parents
+
     async def _index_sequential_fallback(
         self,
         commits: List[str],
