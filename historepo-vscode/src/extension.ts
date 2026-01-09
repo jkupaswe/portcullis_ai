@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { PortcullisMCPClient } from "./mcp/client";
+import { PortcullisMCPClient, MCPDisconnectContext } from "./mcp/client";
 import { MCPLifecycleManager } from "./mcp/lifecycle";
 import { JobManager } from "./jobs/jobManager";
 import { MCPStatusBar } from "./statusBar/mcpStatus";
@@ -90,13 +90,23 @@ export async function activate(
       );
 
       // Track MCP connection events
+      // Note: Disconnects are tracked via onDisconnectWithContext for detailed telemetry
       if (status === "connected") {
         telemetry.mcpConnection("connected");
-      } else if (status === "disconnected") {
-        telemetry.mcpConnection("disconnected");
       } else if (status === "error") {
         telemetry.mcpConnection("failed", "connection_error");
       }
+      // 'disconnected' status is handled by onDisconnectWithContext below
+    });
+
+    // Wire up detailed disconnect telemetry
+    mcpClient.onDisconnectWithContext((context: MCPDisconnectContext) => {
+      telemetry.mcpDisconnectedWithContext(context);
+      logger?.info(
+        `MCP disconnected: reason=${context.reason}, intentional=${context.wasIntentional}, ` +
+        `exitCode=${context.exitCode ?? 'N/A'}, signal=${context.signal ?? 'N/A'}, ` +
+        `duration=${context.connectionDurationMs ?? 'N/A'}ms`
+      );
     });
 
     jobManager.onJobUpdate((job) => {

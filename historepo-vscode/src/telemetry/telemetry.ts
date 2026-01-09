@@ -273,11 +273,34 @@ class TelemetryService {
     }
 
     /**
-     * Track MCP connection event.
+     * Track MCP connection event (basic).
      */
     mcpConnection(event: 'connected' | 'disconnected' | 'failed', errorType?: string): void {
         this.capture(`mcp_${event}`, {
             error_type: errorType
+        });
+    }
+
+    /**
+     * Track MCP disconnect with detailed context for debugging.
+     */
+    mcpDisconnectedWithContext(context: {
+        reason: 'intentional' | 'process_exit' | 'process_error' | 'connection_closed' | 'unknown';
+        exitCode?: number | null;
+        signal?: string | null;
+        wasIntentional: boolean;
+        connectionDurationMs?: number;
+        lastError?: string;
+        pendingRequestsAborted?: number;
+    }): void {
+        this.capture('mcp_disconnected', {
+            disconnect_reason: context.reason,
+            exit_code: context.exitCode ?? undefined,
+            signal: context.signal ?? undefined,
+            was_intentional: context.wasIntentional,
+            connection_duration_ms: context.connectionDurationMs,
+            last_error: context.lastError?.substring(0, 500),
+            pending_requests_aborted: context.pendingRequestsAborted,
         });
     }
 
