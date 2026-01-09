@@ -1,218 +1,313 @@
-### Historepo.AI: Temporal Code Intelligence for AI-Assisted Development
+# Portcullis AI: The Architectural Constable for AI-Assisted Development
 
-**Transform Git commit histories into actionable 3D insights: code structure × time × intent.**
+**Agents optimize locally, destroy globally. Portcullis enforces what no LLM can see.**
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![GitHub stars](https://img.shields.io/github/stars/jkupaswe/historepo_ai.svg?style=social&label=Star)](https://github.com/jkupaswe/historepo_ai)
+[![VS Code](https://img.shields.io/badge/VS%20Code-Extension-007ACC.svg)](https://marketplace.visualstudio.com/)
 
-Historepo.AI empowers GitHub Copilot and other AI coding assistants with deep temporal understanding of your codebase. Unlike static analyzers that only see the current snapshot, Historepo.AI indexes git history to reveal *how* and *why* code evolved—enabling queries like "What breaks if I refactor this class?" or "What's the story behind this function's changes?"
+Portcullis AI (formerly Historepo.AI) provides an **independent security and validation layer** for AI-generated code. Before any change is applied, Portcullis validates it against historical patterns, dependency graphs, and architectural rules—enabling AI agents to self-correct with actionable feedback.
 
-Built as an MCP (Model Context Protocol) server, it integrates seamlessly into VS Code or any MCP-compatible IDE, exposing tools for semantic search, impact analysis, and narrative generation powered by SCIP indexing and LLMs.
+Built as an MCP (Model Context Protocol) server with a VS Code extension, it integrates seamlessly with GitHub Copilot and other AI coding assistants, exposing 35+ tools for safety checks, impact analysis, and temporal code intelligence.
 
-#### Quick Start
-1. **Install**: `pip install historepo-ai`
-2. **Set up SCIP indexers**: Run `./scripts/install_indexers.sh`
-3. **Start server**: `python run_server.py` (auto-detects git repo)
-4. **In VS Code**: Add to `settings.json`:
+---
+
+## The Core Thesis
+
+> **Agents optimize locally, destroy globally.** Portcullis is the Architectural Constable, using graph theory and temporal intelligence to enforce what no LLM can see: the historical patterns, dependency structures, and evolutionary context that make code safe to change.
+
+### Why Post-Hoc Validation?
+
+Research shows agents ignore approximately **30% of system prompt instructions**. Rather than trying to prevent bad changes through pre-hoc instructions, Portcullis validates after the agent writes code and provides actionable feedback:
+
+- **More reliable**: No instruction-following variance
+- **Self-correcting**: Agents can retry with specific feedback
+- **Measurable**: Validation results are binary (pass/fail with reasons)
+
+---
+
+## Quick Start
+
+### Option 1: VS Code Extension (Recommended)
+
+1. **Install the Extension**: Search "Portcullis" in VS Code Marketplace
+2. **Open a Git Repository**: Extension auto-detects and connects
+3. **Start Analysis**: Use `@portcullis /analyze` in Copilot Chat
+4. **Query**: `@portcullis /safety` before making changes
+
+### Option 2: Manual Setup
+
+1. **Install**:
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+2. **Set up SCIP indexers**:
+   ```bash
+   ./scripts/install_indexers.sh
+   ```
+
+3. **Configure environment**:
+   ```bash
+   cp .env.example .env
+   # Add your GROQ_API_KEY (or OPENAI_API_KEY)
+   ```
+
+4. **Start server**:
+   ```bash
+   python run_server.py  # Auto-detects git repo
+   ```
+
+5. **In VS Code** (add to `settings.json`):
    ```json
    {
      "mcp.servers": {
-       "historepo-ai": {
-         "command": "python", "args": ["run_server.py"],
+       "portcullis": {
+         "command": "python",
+         "args": ["run_server.py"],
          "env": { "GROQ_API_KEY": "your-key" }
        }
      }
    }
    ```
-5. **Query via Copilot**: "@historepo-ai Analyze impact of changing WaterfallCompressor"
-
-Expected output: Risk assessment, affected files, and migration tips.
-
-#### Core Features
-- **Temporal Analysis**: Track symbol evolution across commits.
-- **Dependency Graphs**: Visualize impact with NetworkX (rustworkx-compatible).
-- **Living Legends**: LLM-generated narratives for file histories.
-- **Breaking Change Detection**: Proactive alerts on risky refactors.
-- **MCP Tools**: 20+ tools for Copilot integration.
-
-| Feature | Description | Key Tool |
-|---------|-------------|----------|
-| Symbol Impact | Transitive dependency analysis | `analyze_symbol_impact` |
-| File Evolution | Narrative summaries | `get_living_legend` |
-| Coupling Stats | Co-change patterns | `get_impact_analysis` |
-| Historical Queries | Commit-specific searches | `get_breaking_changes_since` |
 
 ---
 
-### Comprehensive Documentation for Historepo.AI: A Deep Dive into Temporal Code Intelligence
+## Core Capabilities
 
-Historepo.AI represents a paradigm shift in developer tooling, bridging the gap between static code analysis and dynamic AI assistance. By leveraging the Semantic Code Intelligence Protocol (SCIP), git worktrees for parallel historical indexing, and large language models (LLMs) for intent inference, it constructs a "3D" view of codebases: structure (semantic graphs), time (commit timelines), and intent (narrative insights). This document expands on the project's core value proposition, providing exhaustive guidance for installation, usage, architecture, extensibility, and maintenance. Drawing from established open-source best practices, it ensures Historepo.AI is accessible to solo developers while scalable for enterprise teams.
+### Four-Layer Architecture
 
-#### Project Motivation and Scope
-In modern software development, AI tools like GitHub Copilot excel at syntax generation but falter on context—particularly historical context. A function's current implementation might be elegant, but without understanding its evolution (e.g., why a parameter was added in commit #47 to fix a race condition), AI suggestions risk introducing regressions. Historepo.AI addresses this by transforming opaque git logs into queryable intelligence.
+| Layer | Component | Purpose |
+|-------|-----------|---------|
+| **4. Agentic** | Composite Tools | One-click workflows for AI agents |
+| **3. Sentinel** | History Guardian | Risk detection, zombie patterns, Chesterton's Fences |
+| **2. Temporal** | Evolution Analysis | Symbol timelines, dependency graphs, breaking changes |
+| **1. Foundation** | SCIP + Git + Ripgrep | Semantic indexing, git history, fast text search |
 
-**Target Users**:
-- **Individual Developers**: Quick impact checks during refactors.
-- **Teams**: Architectural reviews via coupling metrics and breaking change alerts.
-- **AI Integrators**: MCP-compatible tools for custom agents.
+### Key Features
 
-**Non-Goals for MVP**:
-- Full polyglot support (Python-first; TypeScript/Go in v2).
-- Real-time live indexing (batch-focused; future webhooks planned).
-- GUI dashboard (CLI/MCP emphasis).
+| Feature | Description | Primary Tool |
+|---------|-------------|--------------|
+| **Safety Checks** | Pre-flight validation before code changes | `historepo_quick_safety_check` |
+| **Chesterton's Fence** | Understand why code exists before removing | `historepo_why_does_this_exist` |
+| **Impact Analysis** | Dependency graphs with blast radius | `historepo_search_then_impact` |
+| **Breaking Changes** | Detect risky refactors proactively | `get_breaking_changes_since` |
+| **Living Legends** | LLM-generated file narratives | `historepo_file_deep_dive` |
+| **Zombie Detection** | Find reintroduced deleted code | `check_zombie_pattern` |
+| **Oscillation Tracking** | Detect flip-flop code patterns | `get_symbol_risk_profile` |
 
-The project is MIT-licensed, encouraging community contributions while maintaining a lightweight footprint (~50MB installed).
+---
 
-#### Installation and Setup
-Historepo.AI requires Python 3.10+ and git 2.20+. It depends on external SCIP indexers (Node.js-based for Python/TypeScript) and an optional LLM provider (Groq recommended for speed).
+## Quick Reference: Which Tool to Use
 
-##### Prerequisites
-- **Python Environment**: Use `pyenv` or `conda` for isolation.
-- **Git**: Ensure worktree support (`git worktree list`).
-- **Node.js 16+**: For SCIP indexers.
-- **LLM API Key**: Groq (free tier) or OpenAI.
+| Scenario | Recommended Tool |
+|----------|------------------|
+| Before modifying any code | `historepo_quick_safety_check` |
+| Before deleting "unused" code | `historepo_why_does_this_exist` |
+| Understanding a file's history | `historepo_file_deep_dive` |
+| Checking refactor safety | `validate_refactor_safety` |
+| Comprehensive impact analysis | `historepo_search_then_impact` |
+| Architectural review | `historepo_architecture_audit` |
+| Initial repository setup | `install_scip_indexer` → `historepo_start_full_analysis` |
+| Checking for breaking changes | `get_breaking_changes_since` |
 
-##### Step-by-Step Installation
-1. **Clone and Install**:
-   ```bash
-   git clone https://github.com/jkupaswe/historepo_ai.git
-   cd historepo_ai
-   pip install -r requirements.txt  # Or `pip install .` for editable
-   ```
+---
 
-2. **Install SCIP Indexers** (one-time):
-   ```bash
-   # Bash script (Linux/macOS)
-   ./scripts/install_indexers.sh
-   
-   # Or Python fallback
-   python scripts/setup_indexers.py --languages python typescript
-   ```
-   This installs `@sourcegraph/scip-python` via npm and verifies binaries.
+## The Validation Loop
 
-3. **Configure Environment**:
-   Copy `.env.example` to `.env`:
-   ```
-   GROQ_API_KEY=your-groq-key
-   HISTOREPO_STORAGE_PATH=~/.historepo  # Default
-   MAX_PARALLEL_INDEXERS=4
-   ```
-   For OpenAI: `OPENAI_API_KEY=your-key`.
+When an AI agent proposes a code change, Portcullis intercepts and validates:
 
-4. **Verify Setup**:
-   ```bash
-   python -m historepo_ai status  # In a git repo
-   ```
-   Output: Services active, storage ready.
-
-##### Troubleshooting
-- **SCIP Not Found**: Ensure `scip-python` in PATH; re-run installer.
-- **Worktree Errors**: Git <2.20; upgrade or disable `USE_WORKTREES=False`.
-- **LLM Rate Limits**: Fallback to local models via `llm_service.py` config.
-
-| Dependency | Version | Purpose | Install Command |
-|------------|---------|---------|-----------------|
-| networkx | 3.1+ | Dependency graphs | `pip install networkx` |
-| pydantic | 2.5+ | Data models | Included in reqs |
-| asyncio | stdlib | Parallel indexing | Python 3.10+ |
-| groq | 0.4+ | LLM narratives | `pip install groq` |
-
-#### Usage Guide
-Historepo.AI runs as an MCP server, exposing tools to GitHub Copilot. Start with `python run_server.py` in your repo root—it auto-detects via `git rev-parse --show-toplevel`.
-
-##### Basic Workflow
-1. **Index Repo**: First run triggers full analysis (5-10min for 100 commits).
-2. **Query via Copilot**: Prefix with `@historepo-ai` in comments.
-3. **CLI Fallback**: `python -m historepo_ai --tool analyze_symbol_impact --name MyClass`.
-
-##### Example Queries (from Demos)
-These leverage the tool matrix; responses include Markdown-formatted insights.
-
-- **File History Narrative**:
-  ```
-  @historepo-ai Tell me the living legend of input_optimizer/engine/waterfall_compressor.py
-  ```
-  Output: Epoch summaries, evolution arc (e.g., "growing complexity"), key functions.
-
-- **Coupling Analysis**:
-  ```
-  @historepo-ai What files change together with waterfall_compressor.py?
-  ```
-  Output: Table of 100% coupled files (e.g., tests, adapters), warnings for unchecked deps.
-
-- **Impact Assessment**:
-  ```
-  @historepo-ai Analyze the impact of modifying the WaterfallCompressor class
-  ```
-  Output: 🔴 Critical risk (29 usages, 14 files), recommendations (adapters, deprecations).
-
-- **Breaking Changes**:
-  ```
-  @historepo-ai Show me any breaking changes from the first commit to the 20th commit
-  ```
-  Output: 18 critical deletions (e.g., `cached_estimate_tokens`), migration steps.
-
-##### Advanced Usage
-- **Scoped Analysis**: `analyze_repository_temporal --scope "src/engine/" --max-commits 50`.
-- **Custom LLM**: Swap Groq for Anthropic in `llm_service.py`.
-- **Background Mode**: `nohup python run_server.py &` for persistent server.
-
-| Tool Category | Example Prompt | Output Type | Requires Index? |
-|---------------|----------------|-------------|-----------------|
-| Semantic | "find_symbol WaterfallCompressor" | Locations + docs | Yes |
-| Temporal | "get_symbol_evolution compress" | Timeline changes | Yes |
-| Original | "get_file_history waterfall_compressor.py" | Commit diffs | No |
-| Installer | "install_scip_indexer python" | Binary paths | No |
-
-#### Architecture Overview
-Historepo.AI follows a layered design: MCP Server → Services → Storage → Extractors. Core innovation: Worktree-based parallel indexing for historical SCIP snapshots, transformed into incremental timelines and graphs.
-
-##### High-Level Diagram
 ```
-MCP Client (Copilot)
-    ↓ stdio
-MCP Server (mcp_server.py) → Tool Routing
+Step 1: AGENT REQUEST
+    Developer asks AI assistant to modify code
+                    ↓
+Step 2: CONTEXT INJECTION
+    Portcullis provides historical context:
+    • Current architectural state
+    • Symbol stability scores
+    • Chesterton's Fence warnings
+                    ↓
+Step 3: AGENT WRITES CODE
+    AI generates the proposed changes
+                    ↓
+Step 4: VALIDATE DIFF
+    Portcullis checks against:
+    • Cycle detection
+    • Historical patterns (reverted before?)
+    • Zombie detection
+    • Dependency impact
+                    ↓
+Step 5: RESULT
+    ✅ APPROVED  → Commit the change
+    🔄 FIXABLE   → Agent retries with feedback
+    🚫 BLOCKED   → Requires human review
+```
+
+---
+
+## Example Queries
+
+### Safety Check Before Changes
+```
+@portcullis /safety
+```
+Output: Risk assessment with dependents, historical reverts, and recommendations.
+
+### Understanding Code History
+```
+@portcullis /why does UserAuthenticator exist?
+```
+Output: When it was added, what bug prompted it, whether removal was attempted before.
+
+### Impact Analysis
+```
+@portcullis Analyze the impact of modifying the CompressionEngine class
+```
+Output: 🔴 Critical risk (29 usages, 14 files), affected files, migration tips.
+
+### Breaking Changes
+```
+@portcullis Show breaking changes in the last 20 commits
+```
+Output: Critical deletions, signature changes, and migration steps.
+
+---
+
+## The Calibrated Baseline Principle
+
+Portcullis does **not impose arbitrary rules**. Instead, it learns thresholds from each repository's own history:
+
+```
+Threshold = average + 1 standard deviation (learned from repo history)
+```
+
+**Examples:**
+- "You had 0 cycles, now you have 1" → **Regression (actionable)**
+- "Cycles are bad" → **Dogma (not actionable)**
+
+This makes enforcement **defensible** and **adoption-friendly**.
+
+---
+
+## Technology Stack
+
+| Layer | Technology |
+|-------|------------|
+| **Frontend** | VS Code Extension (TypeScript) |
+| **Protocol** | MCP (Model Context Protocol) |
+| **Backend** | Python 3.10+ (AsyncIO) |
+| **Indexing** | SCIP (scip-python, scip-typescript, etc.) |
+| **Graphs** | Rustworkx (5-50x faster) / NetworkX |
+| **LLM** | Groq (default), OpenAI, Anthropic, Ollama |
+| **Storage** | JSON + gzip (~/.historepo) |
+| **Telemetry** | PostHog (optional, privacy-respecting) |
+
+---
+
+## Installation Details
+
+### Prerequisites
+- **Python 3.10+** with pip
+- **Git 2.20+** (worktree support required)
+- **Node.js 16+** (for SCIP indexers)
+- **LLM API Key**: Groq (free tier) or OpenAI
+
+### Install SCIP Indexers
+
+```bash
+# Bash script (Linux/macOS)
+./scripts/install_indexers.sh
+
+# Or Python fallback
+python scripts/setup_indexers.py --languages python typescript
+```
+
+### Environment Configuration
+
+Create `.env` file:
+```bash
+GROQ_API_KEY=your-groq-key           # Or OPENAI_API_KEY
+HISTOREPO_STORAGE_PATH=~/.historepo  # Default storage
+MAX_PARALLEL_INDEXERS=4              # Concurrent worktrees
+```
+
+### Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| SCIP Not Found | Ensure `scip-python` in PATH; re-run installer |
+| Worktree Errors | Git <2.20; upgrade or set `USE_WORKTREES=False` |
+| LLM Rate Limits | Switch to local models or Ollama |
+
+---
+
+## Architecture Overview
+
+```
+VS Code Extension (portcullis-vscode)
+    ↓ stdio (JSON-RPC 2.0)
+MCP Server (mcp_server.py)
+    ├── Agentic Tools (8)   → One-click workflows
+    ├── Temporal Tools (10) → Symbol evolution
+    ├── Sentinel Tools (6)  → Safety guardrails
+    ├── Semantic Tools (4)  → Code queries
+    ├── SCIP Tools (4)      → Indexing
+    └── Installer Tools (3) → Setup
     ↓
 Services Layer:
-- TemporalSCIPService: Orchestrates analysis
-- DependencyTracker: Builds graphs from deltas
-- LegendService: LLM narratives
+    ├── TemporalSCIPService  → 8-phase analysis pipeline
+    ├── SentinelService      → Risk detection
+    ├── DependencyTracker    → Graph building
+    └── LegendService        → LLM narratives
     ↓
-Graph Layer (rustworkx/NetworkX): Nodes (symbols), Edges (deps)
-    ↓
-Storage (~/.historepo): SCIP .gz, timelines JSON, graphs pickle
-    ↓
-Extractors: scip-python + Tree-sitter fallback
+Storage (~/.historepo):
+    ├── SCIP indices (.gz)
+    ├── Dependency graphs
+    └── Living Legends (JSON)
 ```
 
-##### Key Workflows
-- **Indexing**: Async `worktree_indexer.py` creates isolated checkouts; extracts symbols via `_extract_symbols_from_index` (sync CPU-bound).
-- **Graph Building**: From SCIP → snapshots → deltas → incremental updates in `dependency_tracker.py`.
-- **Queries**: Sync traversals (e.g., `analyze_impact` BFS) on cached graphs.
+---
 
-**Sync vs. Async**: I/O (indexing, LLM) async; CPU (resolution, traversal) sync.
+## Performance
 
-##### Data Models
-Pydantic schemas in `models/`: `SymbolSnapshot`, `SemanticDelta`, `LivingLegend`. Normalized for efficiency (lazy graph queries).
+| Operation | Time | Notes |
+|-----------|------|-------|
+| Full index (100 commits) | 60-90s | 4 parallel worktrees |
+| Incremental index | 2-5s | Changed files only |
+| Safety check query | <500ms | Cached graphs |
+| Impact analysis | <1s | BFS traversal |
 
-#### Performance and Scaling
-- **MVP Limits**: 100 commits, 10k symbols (rustworkx upgrade recommended for 100k+).
-- **Optimizations**: Incremental deltas, pre-computed hotspots.
-- **Metrics**: Indexing: 1-2s/commit (changed files only); Queries: <500ms.
+---
 
-#### Contributing
-1. Fork → Branch (`feat/symbol-rename-tracking`).
-2. Install dev deps: `pip install -r requirements-dev.txt`.
-3. Run tests: `pytest tests/ --cov=src`.
-4. Lint: `ruff check src/`.
-5. Submit PR with changelog entry.
+## Contributing
 
-**Code of Conduct**: Inclusive, respectful—see [Contributor Covenant](https://www.contributor-covenant.org/).
+1. Fork → Branch (`feat/your-feature`)
+2. Install dev deps: `pip install -r requirements-dev.txt`
+3. Run tests: `pytest tests/ --cov=src`
+4. Lint: `ruff check src/`
+5. Submit PR with changelog entry
 
-#### License and Acknowledgments
-MIT License—use freely, attribute back.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed guidelines.
 
-Inspired by SCIP (Sourcegraph), MCP (Anthropic), and NetworkX. Thanks to jkupaswe for solo development.
+---
 
-For issues: [GitHub Issues](https://github.com/jkupaswe/historepo_ai/issues).
+## Documentation
+
+- **[ARCHITECTURE.md](ARCHITECTURE.md)** - System architecture for CTO onboarding
+- **[TECHNICAL_WHITEPAPER.md](TECHNICAL_WHITEPAPER.md)** - Exhaustive technical reference
+- **[PRIVACY_POLICY.md](PRIVACY_POLICY.md)** - Data handling practices
+
+---
+
+## License
+
+MIT License — use freely, attribute back.
+
+Inspired by SCIP (Sourcegraph), MCP (Anthropic), and the principle that **understanding history prevents repeating mistakes**.
+
+---
+
+## Support
+
+- **Issues**: [GitHub Issues](https://github.com/jkupaswe/portcullis_ai/issues)
+- **Documentation**: See ARCHITECTURE.md and TECHNICAL_WHITEPAPER.md
