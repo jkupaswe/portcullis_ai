@@ -23,6 +23,27 @@ interface PendingRequest {
   timeout: NodeJS.Timeout;
 }
 
+/**
+ * Context about why an MCP disconnect occurred.
+ * Used for telemetry and debugging.
+ */
+export interface MCPDisconnectContext {
+  /** The reason for the disconnect */
+  reason: 'intentional' | 'process_exit' | 'process_error' | 'connection_closed' | 'unknown';
+  /** Process exit code if available */
+  exitCode?: number | null;
+  /** Process signal if available (e.g., SIGTERM, SIGKILL) */
+  signal?: string | null;
+  /** Whether the disconnect was user-initiated */
+  wasIntentional: boolean;
+  /** Duration of the connection in milliseconds */
+  connectionDurationMs?: number;
+  /** Last error message if any */
+  lastError?: string;
+  /** Number of pending requests that were aborted */
+  pendingRequestsAborted?: number;
+}
+
 export class PortcullisMCPClient extends EventEmitter {
   private process: ChildProcess | null = null;
   private requestId = 0;
@@ -32,6 +53,9 @@ export class PortcullisMCPClient extends EventEmitter {
   private readline: readline.Interface | null = null;
   private buffer: string = "";
   private intentionalDisconnect = false;
+  private connectionStartTime: number | null = null;
+  private lastProcessError: string | null = null;
+  private lastDisconnectContext: MCPDisconnectContext | null = null;
 
   constructor(private logger: Logger) {
     super();
@@ -50,12 +74,28 @@ export class PortcullisMCPClient extends EventEmitter {
     this.on("unexpectedExit", listener);
   }
 
+  /**
+   * Listen for disconnect events with full context.
+   * This provides detailed information about why the disconnect occurred.
+   */
+  onDisconnectWithContext(listener: (context: MCPDisconnectContext) => void): void {
+    this.on("disconnectWithContext", listener);
+  }
+
   getConnectionStatus(): MCPConnectionStatus {
     return this.status;
   }
 
   isConnected(): boolean {
     return this.status === "connected";
+  }
+
+  /**
+   * Get the context from the last disconnect event.
+   * Useful for telemetry and debugging.
+   */
+  getLastDisconnectContext(): MCPDisconnectContext | null {
+    return this.lastDisconnectContext;
   }
 
   async connect(
@@ -194,7 +234,14 @@ export class PortcullisMCPClient extends EventEmitter {
         this.process.on("error", (error) => {
           clearTimeout(timeoutId);
           this.logger.error("MCP process error", error);
-          this.setStatus("error");
+          this.lastProcessError = error.message;
+          this.setStatusWithDisconnectContext("error", {
+            reason: 'process_error',
+            wasIntentional: false,
+            lastError: error.message,
+            connectionDurationMs: this.connectionStartTime ? Date.now() - this.connectionStartTime : undefined,
+            pendingRequestsAborted: this.pendingRequests.size,
+          });
           telemetry.mcpServerStartFailed({
             phase: "spawn",
             errorMessage: error.message,
@@ -212,8 +259,22 @@ export class PortcullisMCPClient extends EventEmitter {
             `MCP process exited: code=${code}, signal=${signal}`
           );
           const wasUnexpected = !this.intentionalDisconnect;
+          const connectionDuration = this.connectionStartTime ? Date.now() - this.connectionStartTime : undefined;
+          const pendingCount = this.pendingRequests.size;
+
+          // Build detailed disconnect context for telemetry
+          const disconnectContext: MCPDisconnectContext = {
+            reason: 'process_exit',
+            exitCode: code,
+            signal: signal,
+            wasIntentional: this.intentionalDisconnect,
+            connectionDurationMs: connectionDuration,
+            lastError: this.lastProcessError ?? undefined,
+            pendingRequestsAborted: pendingCount,
+          };
+
           this.cleanup();
-          this.setStatus("disconnected");
+          this.setStatusWithDisconnectContext("disconnected", disconnectContext);
 
           // Emit event for unexpected exits (crashes, SIGTERM from outside, etc.)
           if (wasUnexpected) {
@@ -249,6 +310,9 @@ export class PortcullisMCPClient extends EventEmitter {
 
             clearTimeout(timeoutId);
             this.logger.info("MCP server initialized successfully", result);
+            this.connectionStartTime = Date.now();
+            this.lastProcessError = null;
+            this.lastDisconnectContext = null;
             this.setStatus("connected");
             resolve();
           } catch (error) {
@@ -301,13 +365,19 @@ export class PortcullisMCPClient extends EventEmitter {
       // Mark as intentional so we don't trigger auto-restart
       this.intentionalDisconnect = true;
 
+      // Capture connection duration before disconnect
+      const connectionDuration = this.connectionStartTime ? Date.now() - this.connectionStartTime : undefined;
+      const pendingCount = this.pendingRequests.size;
+
       // Give the process a chance to exit gracefully
       this.process.kill("SIGTERM");
 
+      let wasKilled = false;
       await new Promise<void>((resolve) => {
         const timeout = setTimeout(() => {
           if (this.process) {
             this.process.kill("SIGKILL");
+            wasKilled = true;
           }
           resolve();
         }, 5000);
@@ -322,6 +392,20 @@ export class PortcullisMCPClient extends EventEmitter {
           resolve();
         }
       });
+
+      // Note: The exit handler will emit the disconnect context with process exit details.
+      // If the process didn't exit (no exit handler), we emit context here.
+      if (!this.lastDisconnectContext || this.lastDisconnectContext.reason !== 'process_exit') {
+        const context: MCPDisconnectContext = {
+          reason: 'intentional',
+          wasIntentional: true,
+          connectionDurationMs: connectionDuration,
+          pendingRequestsAborted: pendingCount,
+          signal: wasKilled ? 'SIGKILL' : 'SIGTERM',
+        };
+        this.lastDisconnectContext = context;
+        this.emit("disconnectWithContext", context);
+      }
 
       this.cleanup();
     }
@@ -342,6 +426,9 @@ export class PortcullisMCPClient extends EventEmitter {
 
     this.process = null;
     this.buffer = "";
+    this.connectionStartTime = null;
+    // Note: Don't reset lastProcessError or lastDisconnectContext here
+    // as they may be needed after cleanup for telemetry
   }
 
   /**
@@ -398,6 +485,34 @@ export class PortcullisMCPClient extends EventEmitter {
       this.status = status;
       this.emit("statusChange", status);
     }
+  }
+
+  /**
+   * Set status with disconnect context for detailed telemetry.
+   * Emits both 'statusChange' and 'disconnectWithContext' events.
+   */
+  private setStatusWithDisconnectContext(
+    status: MCPConnectionStatus,
+    context: MCPDisconnectContext
+  ): void {
+    this.lastDisconnectContext = context;
+
+    // Log detailed disconnect information
+    this.logger.info(
+      `MCP disconnect context: reason=${context.reason}, ` +
+      `exitCode=${context.exitCode ?? 'N/A'}, signal=${context.signal ?? 'N/A'}, ` +
+      `intentional=${context.wasIntentional}, duration=${context.connectionDurationMs ?? 'N/A'}ms, ` +
+      `pendingAborted=${context.pendingRequestsAborted ?? 0}` +
+      (context.lastError ? `, lastError=${context.lastError}` : '')
+    );
+
+    if (this.status !== status) {
+      this.status = status;
+      this.emit("statusChange", status);
+    }
+
+    // Emit disconnect context for telemetry consumers
+    this.emit("disconnectWithContext", context);
   }
 
   private handleServerLine(line: string): void {
