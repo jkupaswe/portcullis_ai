@@ -12,6 +12,7 @@
   "engines": {
     "vscode": "^1.90.0"
   },
+  "extensionKind": ["workspace"],
   "categories": [
     "Programming Languages",
     "Other"
