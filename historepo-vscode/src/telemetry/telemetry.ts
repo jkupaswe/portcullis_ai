@@ -295,8 +295,8 @@ class TelemetryService {
     }): void {
         this.capture('mcp_disconnected', {
             disconnect_reason: context.reason,
-            exit_code: context.exitCode ?? undefined,
-            signal: context.signal ?? undefined,
+            exit_code: context.exitCode,
+            signal: context.signal,
             was_intentional: context.wasIntentional,
             connection_duration_ms: context.connectionDurationMs,
             last_error: context.lastError?.substring(0, 500),
