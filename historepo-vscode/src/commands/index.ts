@@ -1,4 +1,7 @@
 import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as os from 'os';
 import { PortcullisMCPClient } from '../mcp/client';
 import { MCPLifecycleManager } from '../mcp/lifecycle';
 import { JobManager } from '../jobs/jobManager';
@@ -645,6 +648,185 @@ export function registerCommands(
             }
         })
     );
+
+    // Clear Cache command - removes all locally cached data for a fresh start
+    context.subscriptions.push(
+        vscode.commands.registerCommand('portcullis.clearCache', async () => {
+            telemetry.commandExecuted('clear_cache');
+
+            // Confirm with user
+            const confirm = await vscode.window.showWarningMessage(
+                'This will delete all Portcullis cached data including SCIP indices, analysis history, and temporal data. You will need to re-run analysis after clearing. Continue?',
+                { modal: true },
+                'Clear Cache',
+                'Cancel'
+            );
+
+            if (confirm !== 'Clear Cache') {
+                return;
+            }
+
+            try {
+                await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: 'Clearing Portcullis cache...',
+                        cancellable: false
+                    },
+                    async (progress) => {
+                        // Stop the backend first to avoid file locks
+                        if (mcpClient.isConnected()) {
+                            progress.report({ message: 'Stopping backend...' });
+                            await lifecycleManager.stop();
+                        }
+
+                        progress.report({ message: 'Removing cached data...' });
+
+                        const stats = await clearPortcullisCache(logger);
+
+                        logger.info(`Cache cleared: ${stats.directoriesRemoved} directories, ${stats.bytesFreed} bytes freed`);
+
+                        return stats;
+                    }
+                );
+
+                const restartChoice = await vscode.window.showInformationMessage(
+                    'Portcullis cache cleared successfully. Would you like to restart the backend?',
+                    'Restart',
+                    'Later'
+                );
+
+                if (restartChoice === 'Restart') {
+                    const workspaceRoot = getWorkspaceRoot();
+                    if (workspaceRoot) {
+                        await lifecycleManager.start(workspaceRoot);
+                        vscode.window.showInformationMessage('Portcullis restarted. Run "Start Full Analysis" to rebuild the index.');
+                    }
+                }
+            } catch (error) {
+                logger.error('Failed to clear cache', error);
+                telemetry.error('clear_cache_failed', 'clear_cache');
+                vscode.window.showErrorMessage(
+                    `Failed to clear cache: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
+
+    // Restart server command (restartServer already exists, but adding restartBackend as an alias)
+    context.subscriptions.push(
+        vscode.commands.registerCommand('portcullis.restartBackend', async () => {
+            await vscode.commands.executeCommand('portcullis.restartServer');
+        })
+    );
+}
+
+/**
+ * Clear all Portcullis cached data.
+ *
+ * Storage locations:
+ * - ~/.historepo/ - Main storage (JSONStore, SCIPStore subdirectories)
+ *   - {repo_hash}/ - Per-repo JSONStore data (legends, metadata, coupling graphs)
+ *   - scip_indices/{repo_id}/ - SCIP indices, timelines, graphs, insights
+ *   - sentinel/{repo_id}/ - Revert detection, oscillation, risk cache
+ * - /tmp/historepo_worktrees_* - Temporary git worktrees for parallel indexing
+ */
+async function clearPortcullisCache(logger: Logger): Promise<{ directoriesRemoved: number; bytesFreed: number }> {
+    let directoriesRemoved = 0;
+    let bytesFreed = 0;
+
+    // Get the main storage path (respects HISTOREPO_STORAGE_PATH env var)
+    const historepoPath = process.env.HISTOREPO_STORAGE_PATH || path.join(os.homedir(), '.historepo');
+
+    // Clear main .historepo directory
+    if (fs.existsSync(historepoPath)) {
+        const stats = await getDirectorySize(historepoPath);
+        bytesFreed += stats.size;
+
+        await removeDirectoryRecursive(historepoPath);
+        directoriesRemoved++;
+        logger.info(`Removed main storage: ${historepoPath} (${formatBytes(stats.size)})`);
+    }
+
+    // Clear temporary worktree directories
+    const tempDir = os.tmpdir();
+    try {
+        const tempEntries = fs.readdirSync(tempDir);
+        for (const entry of tempEntries) {
+            if (entry.startsWith('historepo_worktrees_')) {
+                const worktreePath = path.join(tempDir, entry);
+                try {
+                    const stats = await getDirectorySize(worktreePath);
+                    bytesFreed += stats.size;
+                    await removeDirectoryRecursive(worktreePath);
+                    directoriesRemoved++;
+                    logger.info(`Removed worktree: ${worktreePath}`);
+                } catch (err) {
+                    logger.warn(`Failed to remove worktree ${worktreePath}: ${err}`);
+                }
+            }
+        }
+    } catch (err) {
+        logger.warn(`Failed to scan temp directory: ${err}`);
+    }
+
+    return { directoriesRemoved, bytesFreed };
+}
+
+/**
+ * Get the total size of a directory recursively.
+ */
+async function getDirectorySize(dirPath: string): Promise<{ size: number; fileCount: number }> {
+    let size = 0;
+    let fileCount = 0;
+
+    const processDirectory = (currentPath: string) => {
+        try {
+            const entries = fs.readdirSync(currentPath, { withFileTypes: true });
+            for (const entry of entries) {
+                const fullPath = path.join(currentPath, entry.name);
+                if (entry.isDirectory()) {
+                    processDirectory(fullPath);
+                } else if (entry.isFile()) {
+                    try {
+                        const stats = fs.statSync(fullPath);
+                        size += stats.size;
+                        fileCount++;
+                    } catch {
+                        // Ignore files we can't stat
+                    }
+                }
+            }
+        } catch {
+            // Ignore directories we can't read
+        }
+    };
+
+    processDirectory(dirPath);
+    return { size, fileCount };
+}
+
+/**
+ * Remove a directory and all its contents recursively.
+ */
+async function removeDirectoryRecursive(dirPath: string): Promise<void> {
+    if (!fs.existsSync(dirPath)) {
+        return;
+    }
+
+    // Use fs.rm with recursive option (Node 14.14+)
+    await fs.promises.rm(dirPath, { recursive: true, force: true });
+}
+
+/**
+ * Format bytes as human-readable string.
+ */
+function formatBytes(bytes: number): string {
+    if (bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
 }
 
 function getWorkspaceRoot(): string | undefined {

@@ -170,6 +170,12 @@
         "title": "Setup Agent",
         "category": "Portcullis",
         "icon": "$(hubot)"
+      },
+      {
+        "command": "portcullis.clearCache",
+        "title": "Clear Cache",
+        "category": "Portcullis",
+        "icon": "$(trash)"
       }
     ],
     "viewsContainers": {
