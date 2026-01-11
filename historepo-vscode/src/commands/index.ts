@@ -652,6 +652,7 @@ export function registerCommands(
     // Clear Cache command - removes Portcullis extension cache stored on this machine
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.clearCache', async () => {
+            const startTime = Date.now();
             telemetry.commandExecuted('clear_cache');
 
             // Confirm with user
@@ -692,6 +693,14 @@ export function registerCommands(
                     }
                 );
 
+                telemetry.capture('command_completed', {
+                    command_name: 'clear_cache',
+                    duration_ms: Date.now() - startTime,
+                    success: true,
+                    directories_removed: cacheStats.directoriesRemoved,
+                    bytes_freed: cacheStats.bytesFreed
+                });
+
                 const freedMessage = cacheStats.bytesFreed > 0
                     ? ` Freed ${formatBytes(cacheStats.bytesFreed)}.`
                     : '';
@@ -711,7 +720,12 @@ export function registerCommands(
                 }
             } catch (error) {
                 logger.error('Failed to clear cache', error);
-                telemetry.error('clear_cache_failed', 'clear_cache');
+                telemetry.capture('command_completed', {
+                    command_name: 'clear_cache',
+                    duration_ms: Date.now() - startTime,
+                    success: false,
+                    error_type: error instanceof Error ? error.name : 'unknown'
+                });
                 vscode.window.showErrorMessage(
                     `Failed to clear cache: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
@@ -778,7 +792,8 @@ function isValidCachePath(cachePath: string): boolean {
     const resolved = path.resolve(cachePath);
     const homeDir = os.homedir();
 
-    // List of paths that should never be deleted
+    // List of paths that should never be deleted.
+    // Note: /tmp is forbidden here but subdirectories (historepo_worktrees_*) are cleaned separately.
     const forbiddenPaths = [
         '/',
         '/etc',
@@ -804,12 +819,6 @@ function isValidCachePath(cachePath: string): boolean {
 
     // Check if the path is a forbidden path
     if (forbiddenPaths.includes(resolved)) {
-        return false;
-    }
-
-    // Path must be at least 2 levels deep from root or home
-    const relativePath = path.relative(homeDir, resolved);
-    if (!relativePath.startsWith('..') && relativePath.split(path.sep).length < 1) {
         return false;
     }
 
