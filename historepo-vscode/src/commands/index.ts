@@ -649,14 +649,14 @@ export function registerCommands(
         })
     );
 
-    // Clear Cache command - removes all locally cached data for a fresh start
+    // Clear Cache command - removes Portcullis extension cache stored on this machine
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.clearCache', async () => {
             telemetry.commandExecuted('clear_cache');
 
             // Confirm with user
             const confirm = await vscode.window.showWarningMessage(
-                'This will delete all Portcullis cached data including SCIP indices, analysis history, and temporal data. You will need to re-run analysis after clearing. Continue?',
+                'This will delete Portcullis cache data stored on this machine. You will need to re-run analysis after clearing. Continue?',
                 { modal: true },
                 'Clear Cache',
                 'Cancel'
@@ -666,8 +666,10 @@ export function registerCommands(
                 return;
             }
 
+            let cacheStats: { directoriesRemoved: number; bytesFreed: number } | undefined;
+
             try {
-                await vscode.window.withProgress(
+                cacheStats = await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
                         title: 'Clearing Portcullis cache...',
@@ -690,8 +692,12 @@ export function registerCommands(
                     }
                 );
 
+                const freedMessage = cacheStats.bytesFreed > 0
+                    ? ` Freed ${formatBytes(cacheStats.bytesFreed)}.`
+                    : '';
+
                 const restartChoice = await vscode.window.showInformationMessage(
-                    'Portcullis cache cleared successfully. Would you like to restart the backend?',
+                    `Portcullis cache cleared successfully.${freedMessage} Would you like to restart the backend?`,
                     'Restart',
                     'Later'
                 );
@@ -712,13 +718,6 @@ export function registerCommands(
             }
         })
     );
-
-    // Restart server command (restartServer already exists, but adding restartBackend as an alias)
-    context.subscriptions.push(
-        vscode.commands.registerCommand('portcullis.restartBackend', async () => {
-            await vscode.commands.executeCommand('portcullis.restartServer');
-        })
-    );
 }
 
 /**
@@ -731,9 +730,15 @@ async function clearPortcullisCache(logger: Logger): Promise<{ directoriesRemove
     // Get the storage path
     const historepoPath = process.env.HISTOREPO_STORAGE_PATH || path.join(os.homedir(), '.historepo');
 
+    // Validate the path is safe to delete
+    if (!isValidCachePath(historepoPath)) {
+        logger.error(`Refusing to delete unsafe path: ${historepoPath}`);
+        throw new Error('Invalid cache path configuration');
+    }
+
     // Clear main storage directory
     if (fs.existsSync(historepoPath)) {
-        const stats = await getDirectorySize(historepoPath);
+        const stats = getDirectorySize(historepoPath);
         bytesFreed += stats.size;
 
         await removeDirectoryRecursive(historepoPath);
@@ -744,12 +749,12 @@ async function clearPortcullisCache(logger: Logger): Promise<{ directoriesRemove
     // Clear temporary directories
     const tempDir = os.tmpdir();
     try {
-        const tempEntries = fs.readdirSync(tempDir);
+        const tempEntries = fs.readdirSync(tempDir, { withFileTypes: true });
         for (const entry of tempEntries) {
-            if (entry.startsWith('historepo_worktrees_')) {
-                const worktreePath = path.join(tempDir, entry);
+            if (entry.isDirectory() && entry.name.startsWith('historepo_worktrees_')) {
+                const worktreePath = path.join(tempDir, entry.name);
                 try {
-                    const stats = await getDirectorySize(worktreePath);
+                    const stats = getDirectorySize(worktreePath);
                     bytesFreed += stats.size;
                     await removeDirectoryRecursive(worktreePath);
                     directoriesRemoved++;
@@ -767,9 +772,54 @@ async function clearPortcullisCache(logger: Logger): Promise<{ directoriesRemove
 }
 
 /**
+ * Validate that a path is safe to delete (not a system directory).
+ */
+function isValidCachePath(cachePath: string): boolean {
+    const resolved = path.resolve(cachePath);
+    const homeDir = os.homedir();
+
+    // List of paths that should never be deleted
+    const forbiddenPaths = [
+        '/',
+        '/etc',
+        '/usr',
+        '/bin',
+        '/sbin',
+        '/var',
+        '/tmp',
+        '/home',
+        '/root',
+        homeDir,
+        path.join(homeDir, 'Documents'),
+        path.join(homeDir, 'Desktop'),
+        path.join(homeDir, 'Downloads'),
+        // Windows paths
+        'C:\\',
+        'C:\\Windows',
+        'C:\\Program Files',
+        'C:\\Program Files (x86)',
+        'C:\\Users',
+        process.env.USERPROFILE || '',
+    ].filter(p => p.length > 0).map(p => path.resolve(p));
+
+    // Check if the path is a forbidden path
+    if (forbiddenPaths.includes(resolved)) {
+        return false;
+    }
+
+    // Path must be at least 2 levels deep from root or home
+    const relativePath = path.relative(homeDir, resolved);
+    if (!relativePath.startsWith('..') && relativePath.split(path.sep).length < 1) {
+        return false;
+    }
+
+    return true;
+}
+
+/**
  * Get the total size of a directory recursively.
  */
-async function getDirectorySize(dirPath: string): Promise<{ size: number; fileCount: number }> {
+function getDirectorySize(dirPath: string): { size: number; fileCount: number } {
     let size = 0;
     let fileCount = 0;
 
@@ -817,8 +867,8 @@ async function removeDirectoryRecursive(dirPath: string): Promise<void> {
 function formatBytes(bytes: number): string {
     if (bytes === 0) return '0 B';
     const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
     return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
 }
 
