@@ -787,38 +787,70 @@ async function clearPortcullisCache(logger: Logger): Promise<{ directoriesRemove
 
 /**
  * Validate that a path is safe to delete (not a system directory).
+ * Guards against subdirectory attacks and symlink bypasses.
  */
 function isValidCachePath(cachePath: string): boolean {
     const resolved = path.resolve(cachePath);
     const homeDir = os.homedir();
 
-    // List of paths that should never be deleted.
-    // Note: /tmp is forbidden here but subdirectories (historepo_worktrees_*) are cleaned separately.
-    const forbiddenPaths = [
-        '/',
+    // Resolve symlinks to get the real path (if the path exists)
+    let realPath = resolved;
+    try {
+        realPath = fs.realpathSync(resolved);
+    } catch {
+        // Path doesn't exist yet, use resolved path
+    }
+
+    // Forbidden root directories - the path must not be inside these
+    // Note: /home is not included because user home directories are inside /home
+    const forbiddenRoots = [
         '/etc',
         '/usr',
         '/bin',
         '/sbin',
         '/var',
         '/tmp',
-        '/home',
         '/root',
+        '/lib',
+        '/lib64',
+        '/boot',
+        '/dev',
+        '/proc',
+        '/sys',
+        // Windows system paths
+        'C:\\Windows',
+        'C:\\Program Files',
+        'C:\\Program Files (x86)',
+    ].map(p => path.resolve(p));
+
+    // Check if real path is inside any forbidden root
+    for (const forbidden of forbiddenRoots) {
+        if (realPath === forbidden || realPath.startsWith(forbidden + path.sep)) {
+            return false;
+        }
+    }
+
+    // Forbidden exact paths (these specific paths, but not their subdirectories)
+    const forbiddenExact = [
+        '/',
+        '/home',
         homeDir,
         path.join(homeDir, 'Documents'),
         path.join(homeDir, 'Desktop'),
         path.join(homeDir, 'Downloads'),
-        // Windows paths
+        // Windows
         'C:\\',
-        'C:\\Windows',
-        'C:\\Program Files',
-        'C:\\Program Files (x86)',
         'C:\\Users',
         process.env.USERPROFILE || '',
     ].filter(p => p.length > 0).map(p => path.resolve(p));
 
-    // Check if the path is a forbidden path
-    if (forbiddenPaths.includes(resolved)) {
+    if (forbiddenExact.includes(realPath)) {
+        return false;
+    }
+
+    // Path must be under the home directory for safety
+    const resolvedHome = path.resolve(homeDir);
+    if (!realPath.startsWith(resolvedHome + path.sep)) {
         return false;
     }
 
