@@ -848,7 +848,7 @@ function isValidCachePath(cachePath: string): boolean {
         return false;
     }
 
-    // Path must be under the home directory for safety
+    // Path must be a subdirectory of home (not home itself, and not outside home)
     const resolvedHome = path.resolve(homeDir);
     if (!realPath.startsWith(resolvedHome + path.sep)) {
         return false;
