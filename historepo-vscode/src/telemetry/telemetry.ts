@@ -16,7 +16,7 @@ import {
 } from './config';
 
 export interface TelemetryProperties {
-    [key: string]: string | number | boolean | string[] | undefined;
+    [key: string]: string | number | boolean | string[] | null | undefined;
 }
 
 class TelemetryService {

@@ -1,4 +1,7 @@
 import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as os from 'os';
 import { PortcullisMCPClient } from '../mcp/client';
 import { MCPLifecycleManager } from '../mcp/lifecycle';
 import { JobManager } from '../jobs/jobManager';
@@ -645,6 +648,269 @@ export function registerCommands(
             }
         })
     );
+
+    // Clear Cache command - removes Portcullis extension cache stored on this machine
+    context.subscriptions.push(
+        vscode.commands.registerCommand('portcullis.clearCache', async () => {
+            const startTime = Date.now();
+            telemetry.commandExecuted('clear_cache');
+
+            // Confirm with user
+            const confirm = await vscode.window.showWarningMessage(
+                'This will delete Portcullis cache data stored on this machine. You will need to re-run analysis after clearing. Continue?',
+                { modal: true },
+                'Clear Cache',
+                'Cancel'
+            );
+
+            if (confirm !== 'Clear Cache') {
+                return;
+            }
+
+            let cacheStats: { directoriesRemoved: number; bytesFreed: number } | undefined;
+
+            try {
+                cacheStats = await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: 'Clearing Portcullis cache...',
+                        cancellable: false
+                    },
+                    async (progress) => {
+                        // Stop the backend first to avoid file locks
+                        if (mcpClient.isConnected()) {
+                            progress.report({ message: 'Stopping backend...' });
+                            await lifecycleManager.stop();
+                        }
+
+                        progress.report({ message: 'Removing cached data...' });
+
+                        const stats = await clearPortcullisCache(logger);
+
+                        logger.info(`Cache cleared: ${stats.directoriesRemoved} directories, ${stats.bytesFreed} bytes freed`);
+
+                        return stats;
+                    }
+                );
+
+                telemetry.capture('command_completed', {
+                    command_name: 'clear_cache',
+                    duration_ms: Date.now() - startTime,
+                    success: true,
+                    directories_removed: cacheStats.directoriesRemoved,
+                    bytes_freed: cacheStats.bytesFreed
+                });
+
+                const freedMessage = cacheStats.bytesFreed > 0
+                    ? ` Freed ${formatBytes(cacheStats.bytesFreed)}.`
+                    : '';
+
+                const restartChoice = await vscode.window.showInformationMessage(
+                    `Portcullis cache cleared successfully.${freedMessage} Would you like to restart the backend?`,
+                    'Restart',
+                    'Later'
+                );
+
+                if (restartChoice === 'Restart') {
+                    const workspaceRoot = getWorkspaceRoot();
+                    if (workspaceRoot) {
+                        await lifecycleManager.start(workspaceRoot);
+                        vscode.window.showInformationMessage('Portcullis restarted. Run "Start Full Analysis" to rebuild the index.');
+                    }
+                }
+            } catch (error) {
+                logger.error('Failed to clear cache', error);
+                telemetry.capture('command_completed', {
+                    command_name: 'clear_cache',
+                    duration_ms: Date.now() - startTime,
+                    success: false,
+                    error_type: error instanceof Error ? error.name : 'unknown'
+                });
+                vscode.window.showErrorMessage(
+                    `Failed to clear cache: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
+}
+
+/**
+ * Clear all Portcullis cached data for a fresh start.
+ */
+async function clearPortcullisCache(logger: Logger): Promise<{ directoriesRemoved: number; bytesFreed: number }> {
+    let directoriesRemoved = 0;
+    let bytesFreed = 0;
+
+    // Get the storage path
+    const historepoPath = process.env.HISTOREPO_STORAGE_PATH || path.join(os.homedir(), '.historepo');
+
+    // Validate the path is safe to delete
+    if (!isValidCachePath(historepoPath)) {
+        logger.error(`Refusing to delete unsafe path: ${historepoPath}`);
+        throw new Error('Invalid cache path configuration');
+    }
+
+    // Clear main storage directory
+    if (fs.existsSync(historepoPath)) {
+        const stats = getDirectorySize(historepoPath);
+        bytesFreed += stats.size;
+
+        await removeDirectoryRecursive(historepoPath);
+        directoriesRemoved++;
+        logger.info(`Removed cache: ${historepoPath} (${formatBytes(stats.size)})`);
+    }
+
+    // Clear temporary directories
+    const tempDir = os.tmpdir();
+    try {
+        const tempEntries = fs.readdirSync(tempDir, { withFileTypes: true });
+        for (const entry of tempEntries) {
+            if (entry.isDirectory() && entry.name.startsWith('historepo_worktrees_')) {
+                const worktreePath = path.join(tempDir, entry.name);
+                try {
+                    const stats = getDirectorySize(worktreePath);
+                    bytesFreed += stats.size;
+                    await removeDirectoryRecursive(worktreePath);
+                    directoriesRemoved++;
+                    logger.info(`Removed temp directory: ${worktreePath}`);
+                } catch (err) {
+                    logger.warn(`Failed to remove temp directory ${worktreePath}: ${err}`);
+                }
+            }
+        }
+    } catch (err) {
+        logger.warn(`Failed to scan temp directory: ${err}`);
+    }
+
+    return { directoriesRemoved, bytesFreed };
+}
+
+/**
+ * Validate that a path is safe to delete (not a system directory).
+ * Guards against subdirectory attacks and symlink bypasses.
+ */
+function isValidCachePath(cachePath: string): boolean {
+    const resolved = path.resolve(cachePath);
+    const homeDir = os.homedir();
+
+    // Resolve symlinks to get the real path (if the path exists)
+    let realPath = resolved;
+    try {
+        realPath = fs.realpathSync(resolved);
+    } catch {
+        // Path doesn't exist yet, use resolved path
+    }
+
+    // Forbidden root directories - the path must not be inside these
+    // Note: /home is not included because user home directories are inside /home
+    const forbiddenRoots = [
+        '/etc',
+        '/usr',
+        '/bin',
+        '/sbin',
+        '/var',
+        '/tmp',
+        '/root',
+        '/lib',
+        '/lib64',
+        '/boot',
+        '/dev',
+        '/proc',
+        '/sys',
+        // Windows system paths
+        'C:\\Windows',
+        'C:\\Program Files',
+        'C:\\Program Files (x86)',
+    ].map(p => path.resolve(p));
+
+    // Check if real path is inside any forbidden root
+    for (const forbidden of forbiddenRoots) {
+        if (realPath === forbidden || realPath.startsWith(forbidden + path.sep)) {
+            return false;
+        }
+    }
+
+    // Forbidden exact paths (these specific paths, but not their subdirectories)
+    const forbiddenExact = [
+        '/',
+        '/home',
+        homeDir,
+        path.join(homeDir, 'Documents'),
+        path.join(homeDir, 'Desktop'),
+        path.join(homeDir, 'Downloads'),
+        // Windows
+        'C:\\',
+        'C:\\Users',
+        process.env.USERPROFILE || '',
+    ].filter(p => p.length > 0).map(p => path.resolve(p));
+
+    if (forbiddenExact.includes(realPath)) {
+        return false;
+    }
+
+    // Path must be a subdirectory of home (not home itself, and not outside home)
+    const resolvedHome = path.resolve(homeDir);
+    if (!realPath.startsWith(resolvedHome + path.sep)) {
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * Get the total size of a directory recursively.
+ */
+function getDirectorySize(dirPath: string): { size: number; fileCount: number } {
+    let size = 0;
+    let fileCount = 0;
+
+    const processDirectory = (currentPath: string) => {
+        try {
+            const entries = fs.readdirSync(currentPath, { withFileTypes: true });
+            for (const entry of entries) {
+                const fullPath = path.join(currentPath, entry.name);
+                if (entry.isDirectory()) {
+                    processDirectory(fullPath);
+                } else if (entry.isFile()) {
+                    try {
+                        const stats = fs.statSync(fullPath);
+                        size += stats.size;
+                        fileCount++;
+                    } catch {
+                        // Ignore files we can't stat
+                    }
+                }
+            }
+        } catch {
+            // Ignore directories we can't read
+        }
+    };
+
+    processDirectory(dirPath);
+    return { size, fileCount };
+}
+
+/**
+ * Remove a directory and all its contents recursively.
+ */
+async function removeDirectoryRecursive(dirPath: string): Promise<void> {
+    if (!fs.existsSync(dirPath)) {
+        return;
+    }
+
+    // Use fs.rm with recursive option (Node 14.14+)
+    await fs.promises.rm(dirPath, { recursive: true, force: true });
+}
+
+/**
+ * Format bytes as human-readable string.
+ */
+function formatBytes(bytes: number): string {
+    if (bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
+    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
 }
 
 function getWorkspaceRoot(): string | undefined {
