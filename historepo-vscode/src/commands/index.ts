@@ -722,33 +722,26 @@ export function registerCommands(
 }
 
 /**
- * Clear all Portcullis cached data.
- *
- * Storage locations:
- * - ~/.historepo/ - Main storage (JSONStore, SCIPStore subdirectories)
- *   - {repo_hash}/ - Per-repo JSONStore data (legends, metadata, coupling graphs)
- *   - scip_indices/{repo_id}/ - SCIP indices, timelines, graphs, insights
- *   - sentinel/{repo_id}/ - Revert detection, oscillation, risk cache
- * - /tmp/historepo_worktrees_* - Temporary git worktrees for parallel indexing
+ * Clear all Portcullis cached data for a fresh start.
  */
 async function clearPortcullisCache(logger: Logger): Promise<{ directoriesRemoved: number; bytesFreed: number }> {
     let directoriesRemoved = 0;
     let bytesFreed = 0;
 
-    // Get the main storage path (respects HISTOREPO_STORAGE_PATH env var)
+    // Get the storage path
     const historepoPath = process.env.HISTOREPO_STORAGE_PATH || path.join(os.homedir(), '.historepo');
 
-    // Clear main .historepo directory
+    // Clear main storage directory
     if (fs.existsSync(historepoPath)) {
         const stats = await getDirectorySize(historepoPath);
         bytesFreed += stats.size;
 
         await removeDirectoryRecursive(historepoPath);
         directoriesRemoved++;
-        logger.info(`Removed main storage: ${historepoPath} (${formatBytes(stats.size)})`);
+        logger.info(`Removed cache: ${historepoPath} (${formatBytes(stats.size)})`);
     }
 
-    // Clear temporary worktree directories
+    // Clear temporary directories
     const tempDir = os.tmpdir();
     try {
         const tempEntries = fs.readdirSync(tempDir);
@@ -760,9 +753,9 @@ async function clearPortcullisCache(logger: Logger): Promise<{ directoriesRemove
                     bytesFreed += stats.size;
                     await removeDirectoryRecursive(worktreePath);
                     directoriesRemoved++;
-                    logger.info(`Removed worktree: ${worktreePath}`);
+                    logger.info(`Removed temp directory: ${worktreePath}`);
                 } catch (err) {
-                    logger.warn(`Failed to remove worktree ${worktreePath}: ${err}`);
+                    logger.warn(`Failed to remove temp directory ${worktreePath}: ${err}`);
                 }
             }
         }
