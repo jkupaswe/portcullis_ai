@@ -129,35 +129,29 @@ export class RuntimePythonInstaller {
       }
     }
 
-    // Install dependencies with progress notification
-    return vscode.window.withProgress(
-      {
-        location: vscode.ProgressLocation.Notification,
-        title: "Portcullis: Installing dependencies",
-        cancellable: false,
-      },
-      async (progress) => {
-        try {
-          await this.installDependencies(pythonInfo.path, progress);
-          this.resolvedPython = pythonInfo;
-          this.depsInstalledForPath = pythonInfo.path;
-          return pythonInfo.path;
-        } catch (error) {
-          this.logger.error("Failed to install dependencies", error);
-          if (pythonInfo.isSystem) {
-            // If system Python failed, try bundled as fallback
-            this.logger.info("Falling back to bundled Python");
-            return this.setupBundledPython();
-          }
-          vscode.window.showErrorMessage(
-            `Failed to install Portcullis dependencies: ${
-              error instanceof Error ? error.message : "Unknown error"
-            }`
-          );
-          return undefined;
-        }
+    // Install dependencies silently (no popup notification)
+    try {
+      this.logger.info("Installing dependencies...");
+      await this.installDependenciesSilent(pythonInfo.path);
+      this.resolvedPython = pythonInfo;
+      this.depsInstalledForPath = pythonInfo.path;
+      this.logger.info("Dependencies installed successfully");
+      return pythonInfo.path;
+    } catch (error) {
+      this.logger.error("Failed to install dependencies", error);
+      if (pythonInfo.isSystem) {
+        // If system Python failed, try bundled as fallback
+        this.logger.info("Falling back to bundled Python");
+        return this.setupBundledPython();
       }
-    );
+      // Log error but don't show popup - just return undefined
+      this.logger.error(
+        `Failed to install Portcullis dependencies: ${
+          error instanceof Error ? error.message : "Unknown error"
+        }`
+      );
+      return undefined;
+    }
   }
 
   /**
@@ -290,39 +284,30 @@ export class RuntimePythonInstaller {
     const platform = `${process.platform}-${process.arch}`;
     if (!PLATFORM_URLS[platform]) {
       this.logger.warn(`No pre-built Python available for ${platform}`);
-      vscode.window.showErrorMessage(
+      this.logger.error(
         `Portcullis requires Python 3.10+ but no suitable Python was found. ` +
           `Please install Python 3.10+ and restart VS Code.`
       );
       return undefined;
     }
 
-    // Download Python and install dependencies with progress
-    return vscode.window.withProgress(
-      {
-        location: vscode.ProgressLocation.Notification,
-        title: "Portcullis: Setting up Python environment",
-        cancellable: false,
-      },
-      async (progress) => {
-        try {
-          await this.downloadAndInstallPython(progress);
-          await this.installDependencies(pythonPath, progress);
-          this.resolvedPython = bundledPythonInfo;
-          this.depsInstalledForPath = pythonPath;
-          return pythonPath;
-        } catch (error) {
-          this.logger.error("Failed to install Python runtime", error);
-          vscode.window.showErrorMessage(
-            `Failed to set up Python: ${
-              error instanceof Error ? error.message : "Unknown error"
-            }. ` +
-              "Please install Python 3.10+ manually or configure portcullis.pythonPath."
-          );
-          return undefined;
-        }
-      }
-    );
+    // Download Python and install dependencies silently (no popup)
+    try {
+      await this.downloadAndInstallPythonSilent();
+      await this.installDependenciesSilent(pythonPath);
+      this.resolvedPython = bundledPythonInfo;
+      this.depsInstalledForPath = pythonPath;
+      return pythonPath;
+    } catch (error) {
+      this.logger.error("Failed to install Python runtime", error);
+      this.logger.error(
+        `Failed to set up Python: ${
+          error instanceof Error ? error.message : "Unknown error"
+        }. ` +
+          "Please install Python 3.10+ manually or configure portcullis.pythonPath."
+      );
+      return undefined;
+    }
   }
 
   private getBundledPythonPath(): string {
@@ -383,6 +368,61 @@ export class RuntimePythonInstaller {
     });
 
     progress.report({ message: "Extracting Python...", increment: 50 });
+
+    // Extract
+    await tar.extract({
+      file: tempFile,
+      cwd: this.bundledDir,
+    });
+
+    // Rename extracted folder if needed
+    const entries = await fs.promises.readdir(this.bundledDir);
+    const pythonFolder = entries.find(
+      (e) => e.startsWith("python") || e.startsWith("cpython")
+    );
+    if (pythonFolder && pythonFolder !== "python") {
+      const srcPath = path.join(this.bundledDir, pythonFolder);
+      await fs.promises.rename(srcPath, this.pythonDir);
+    }
+
+    // Clean up temp file
+    await fs.promises.unlink(tempFile).catch(() => {});
+
+    // Write lock file
+    await fs.promises.writeFile(this.lockFile, new Date().toISOString());
+
+    this.logger.info("Python runtime installed successfully");
+  }
+
+  /**
+   * Download and install Python silently (no progress notification).
+   * Used during extension startup to avoid popups.
+   */
+  private async downloadAndInstallPythonSilent(): Promise<void> {
+    const platform = `${process.platform}-${process.arch}`;
+    const url = PLATFORM_URLS[platform];
+
+    this.logger.info("Downloading Python runtime...");
+
+    // Clean and create directories
+    await fs.promises.mkdir(this.bundledDir, { recursive: true });
+    if (fs.existsSync(this.pythonDir)) {
+      await fs.promises.rm(this.pythonDir, { recursive: true });
+    }
+    if (fs.existsSync(this.lockFile)) {
+      await fs.promises.unlink(this.lockFile);
+    }
+
+    const tempFile = path.join(this.bundledDir, "python.tar.gz");
+
+    // Download (logging progress instead of showing notification)
+    await this.downloadFile(url, tempFile, (percent) => {
+      if (percent % 25 === 0) {
+        this.logger.debug(`Downloading Python... ${percent}%`);
+      }
+    });
+
+    this.logger.info("Extracting Python...");
 
     // Extract
     await tar.extract({
@@ -572,68 +612,60 @@ export class RuntimePythonInstaller {
     this.logger.debug(`Install command: ${installCmd}`);
 
     try {
-      await vscode.window.withProgress(
-        {
-          location: vscode.ProgressLocation.Notification,
-          title: "Portcullis: Installing SCIP indexer",
-          cancellable: false,
-        },
-        async (progress) => {
-          progress.report({ message: "Installing scip-python..." });
+      // Install silently (no progress notification popup)
+      this.logger.info("Installing scip-python...");
 
-          // Install globally or locally depending on permissions
-          const env = {
+      // Install globally or locally depending on permissions
+      const env = {
+        ...process.env,
+        // Only set npm_config_prefix when we are using a prefix-based install.
+        ...(installCmd.includes("--prefix")
+          ? { npm_config_prefix: npmPrefix }
+          : {}),
+      };
+
+      execSync(installCmd, {
+        stdio: "pipe",
+        timeout: 120000, // 2 minute timeout
+        env,
+      });
+
+      // Verify scip-python is runnable after install.
+      // This catches the common case where the install succeeded but PATH isn't wired.
+      try {
+        const enhancedPath = this.getEnhancedPathForScipPython();
+        const version = execSync("scip-python --version", {
+          stdio: "pipe",
+          timeout: SCIP_PYTHON_CHECK_TIMEOUT,
+          encoding: "utf-8",
+          env: {
             ...process.env,
-            // Only set npm_config_prefix when we are using a prefix-based install.
-            ...(installCmd.includes("--prefix")
-              ? { npm_config_prefix: npmPrefix }
-              : {}),
-          };
+            PATH: enhancedPath,
+          },
+        }).trim();
+        this.logger.info(`scip-python is runnable (version: ${version})`);
+      } catch (e) {
+        this.logger.warn(
+          `scip-python install completed but executable is not runnable: ${
+            e instanceof Error ? e.message : String(e)
+          }`
+        );
+      }
 
-          execSync(installCmd, {
-            stdio: "pipe",
-            timeout: 120000, // 2 minute timeout
-            env,
-          });
+      // Log the actual installed path (best-effort)
+      const installedPaths = this.getScipPythonPaths();
+      const found = installedPaths.find((p) => fs.existsSync(p));
+      if (found) {
+        this.logger.info(`scip-python installed/found at: ${found}`);
+      } else {
+        this.logger.warn(
+          `scip-python install finished but could not locate binary. Looked in: ${installedPaths.join(
+            ", "
+          )}`
+        );
+      }
 
-          // Verify scip-python is runnable after install.
-          // This catches the common case where the install succeeded but PATH isn't wired.
-          try {
-            const enhancedPath = this.getEnhancedPathForScipPython();
-            const version = execSync("scip-python --version", {
-              stdio: "pipe",
-              timeout: SCIP_PYTHON_CHECK_TIMEOUT,
-              encoding: "utf-8",
-              env: {
-                ...process.env,
-                PATH: enhancedPath,
-              },
-            }).trim();
-            this.logger.info(`scip-python is runnable (version: ${version})`);
-          } catch (e) {
-            this.logger.warn(
-              `scip-python install completed but executable is not runnable: ${
-                e instanceof Error ? e.message : String(e)
-              }`
-            );
-          }
-
-          // Log the actual installed path (best-effort)
-          const installedPaths = this.getScipPythonPaths();
-          const found = installedPaths.find((p) => fs.existsSync(p));
-          if (found) {
-            this.logger.info(`scip-python installed/found at: ${found}`);
-          } else {
-            this.logger.warn(
-              `scip-python install finished but could not locate binary. Looked in: ${installedPaths.join(
-                ", "
-              )}`
-            );
-          }
-
-          progress.report({ message: "scip-python installed!" });
-        }
-      );
+      this.logger.info("scip-python installed successfully");
     } catch (error) {
       this.logger.warn(
         `Failed to install scip-python: ${

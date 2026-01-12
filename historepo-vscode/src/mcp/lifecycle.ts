@@ -85,14 +85,8 @@ export class MCPLifecycleManager implements vscode.Disposable {
       // Use longer timeout for restarts (60s) since server may need to reinitialize
       await this.start(this.currentWorkspace, 60000);
       this.logger.info("MCP server restarted successfully after crash");
-      vscode.window.showInformationMessage(
-        "Portcullis server restarted automatically after unexpected exit."
-      );
     } catch (error) {
       this.logger.error("Failed to restart MCP server after crash", error);
-      vscode.window.showErrorMessage(
-        `Failed to restart Portcullis server: ${error instanceof Error ? error.message : 'Unknown error'}`
-      );
     }
   }
 

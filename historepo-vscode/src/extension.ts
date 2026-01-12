@@ -26,8 +26,6 @@ let workspaceEditTracker: WorkspaceEditTracker | undefined;
 export async function activate(
   context: vscode.ExtensionContext
 ): Promise<void> {
-  // IMMEDIATE VISIBLE FEEDBACK
-  console.log("🏰 PORTCULLIS: activate() function called!");
 
   try {
     logger = new Logger("Portcullis");
@@ -238,7 +236,6 @@ export async function activate(
     }
 
     logger.info("Portcullis extension activated successfully!");
-    vscode.window.showInformationMessage("🏰 Portcullis extension activated!");
   } catch (error) {
     console.error("🏰 PORTCULLIS: Activation failed!", error);
     logger?.error("Extension activation failed, running in degraded mode", error);
