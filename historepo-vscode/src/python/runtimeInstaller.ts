@@ -560,7 +560,7 @@ export class RuntimePythonInstaller {
       return;
     }
 
-    // Try to install scip-python
+    // Try to install scip-python silently (no progress notification)
     const installCmd = this.getScipPythonInstallCommand();
     const npmPrefix = this.getNpmPrefix();
     const installLocation = installCmd.includes("--prefix")
@@ -572,68 +572,55 @@ export class RuntimePythonInstaller {
     this.logger.debug(`Install command: ${installCmd}`);
 
     try {
-      await vscode.window.withProgress(
-        {
-          location: vscode.ProgressLocation.Notification,
-          title: "Portcullis: Installing SCIP indexer",
-          cancellable: false,
-        },
-        async (progress) => {
-          progress.report({ message: "Installing scip-python..." });
+      // Install globally or locally depending on permissions
+      const env = {
+        ...process.env,
+        // Only set npm_config_prefix when we are using a prefix-based install.
+        ...(installCmd.includes("--prefix")
+          ? { npm_config_prefix: npmPrefix }
+          : {}),
+      };
 
-          // Install globally or locally depending on permissions
-          const env = {
+      execSync(installCmd, {
+        stdio: "pipe",
+        timeout: 120000, // 2 minute timeout
+        env,
+      });
+
+      // Verify scip-python is runnable after install.
+      // This catches the common case where the install succeeded but PATH isn't wired.
+      try {
+        const enhancedPath = this.getEnhancedPathForScipPython();
+        const version = execSync("scip-python --version", {
+          stdio: "pipe",
+          timeout: SCIP_PYTHON_CHECK_TIMEOUT,
+          encoding: "utf-8",
+          env: {
             ...process.env,
-            // Only set npm_config_prefix when we are using a prefix-based install.
-            ...(installCmd.includes("--prefix")
-              ? { npm_config_prefix: npmPrefix }
-              : {}),
-          };
+            PATH: enhancedPath,
+          },
+        }).trim();
+        this.logger.info(`scip-python is runnable (version: ${version})`);
+      } catch (e) {
+        this.logger.warn(
+          `scip-python install completed but executable is not runnable: ${
+            e instanceof Error ? e.message : String(e)
+          }`
+        );
+      }
 
-          execSync(installCmd, {
-            stdio: "pipe",
-            timeout: 120000, // 2 minute timeout
-            env,
-          });
-
-          // Verify scip-python is runnable after install.
-          // This catches the common case where the install succeeded but PATH isn't wired.
-          try {
-            const enhancedPath = this.getEnhancedPathForScipPython();
-            const version = execSync("scip-python --version", {
-              stdio: "pipe",
-              timeout: SCIP_PYTHON_CHECK_TIMEOUT,
-              encoding: "utf-8",
-              env: {
-                ...process.env,
-                PATH: enhancedPath,
-              },
-            }).trim();
-            this.logger.info(`scip-python is runnable (version: ${version})`);
-          } catch (e) {
-            this.logger.warn(
-              `scip-python install completed but executable is not runnable: ${
-                e instanceof Error ? e.message : String(e)
-              }`
-            );
-          }
-
-          // Log the actual installed path (best-effort)
-          const installedPaths = this.getScipPythonPaths();
-          const found = installedPaths.find((p) => fs.existsSync(p));
-          if (found) {
-            this.logger.info(`scip-python installed/found at: ${found}`);
-          } else {
-            this.logger.warn(
-              `scip-python install finished but could not locate binary. Looked in: ${installedPaths.join(
-                ", "
-              )}`
-            );
-          }
-
-          progress.report({ message: "scip-python installed!" });
-        }
-      );
+      // Log the actual installed path (best-effort)
+      const installedPaths = this.getScipPythonPaths();
+      const found = installedPaths.find((p) => fs.existsSync(p));
+      if (found) {
+        this.logger.info(`scip-python installed/found at: ${found}`);
+      } else {
+        this.logger.warn(
+          `scip-python install finished but could not locate binary. Looked in: ${installedPaths.join(
+            ", "
+          )}`
+        );
+      }
     } catch (error) {
       this.logger.warn(
         `Failed to install scip-python: ${
