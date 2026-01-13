@@ -17,7 +17,9 @@ This benchmark evaluates four AI-assisted code generation approaches against a r
 | A | Vanilla GitHub Copilot | Claude Sonnet 4.5 | 33% |
 | B | Portcullis Validator | Claude Sonnet 4.5 | 33% + Safety Context |
 | C | Portcullis Agent | Claude Sonnet 4.5 | **83%** |
-| D | Kiro (Agentic IDE) | Claude Sonnet 4.5 | 50% + Spec Documentation |
+| D | Kiro (Agentic IDE) | Kiro Auto* | 50% + Spec Documentation |
+
+*\*Kiro Auto is Kiro's proprietary model selection system that automatically chooses the optimal model for each task phase.*
 
 **Key Finding:** The Portcullis Agent (Condition C) was the only approach that successfully replicated the architectural intent of the Django Fellow's contribution—centralizing the security check in the base compiler and removing the redundant PostgreSQL override.
 
@@ -83,7 +85,9 @@ The solution required understanding the *architectural intent*—not just adding
 | A | GitHub Copilot | Claude Sonnet 4.5 | VS Code + GitHub Codespaces |
 | B | Portcullis Validator | Claude Sonnet 4.5 | VS Code + GitHub Codespaces |
 | C | Portcullis Agent | Claude Sonnet 4.5 | VS Code + GitHub Codespaces |
-| D | Kiro | Claude Sonnet 4.5 | Kiro IDE (Local) |
+| D | Kiro | **Kiro Auto** | Kiro IDE (Local) |
+
+**Model Note:** Conditions A, B, and C used Claude Sonnet 4.5 for direct comparison. Condition D used Kiro Auto, Kiro's proprietary model routing system that automatically selects models for different task phases (spec creation, code generation, verification).
 
 **Codebase State:** All conditions tested on commit `0ca3a0661173b02e2cbb0183d8543e790e7e4a55` (immediately before PR #20369)
 
@@ -543,12 +547,14 @@ This allowed the Portcullis Agent to produce a solution that matched 83% of the 
 
 ### 8.3 Test Environment Details
 
-| Condition | Environment | Python | Notes |
-|-----------|-------------|--------|-------|
-| A: Copilot | GitHub Codespaces | 3.12 | Standard 4-core instance |
-| B: Validator | GitHub Codespaces | 3.12 | Standard 4-core instance |
-| C: Agent | GitHub Codespaces | 3.12 | Standard 4-core instance |
-| D: Kiro | Local macOS | 3.10 | Fixed datetime.UTC compatibility |
+| Condition | Environment | Python | Model | Notes |
+|-----------|-------------|--------|-------|-------|
+| A: Copilot | GitHub Codespaces | 3.12 | Claude Sonnet 4.5 | Standard 4-core instance |
+| B: Validator | GitHub Codespaces | 3.12 | Claude Sonnet 4.5 | Standard 4-core instance |
+| C: Agent | GitHub Codespaces | 3.12 | Claude Sonnet 4.5 | Standard 4-core instance |
+| D: Kiro | Local macOS | 3.10 | **Kiro Auto** | Fixed datetime.UTC compatibility |
+
+**Kiro Auto:** Kiro's proprietary model routing system that automatically selects the optimal model for each phase of the spec-driven workflow. The specific models used for each phase are not disclosed by Kiro.
 
 ### 8.4 Kiro Spec Documents Created
 
