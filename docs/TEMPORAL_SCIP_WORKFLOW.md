@@ -4,14 +4,286 @@
 
 ## Table of Contents
 
-1. [Architecture Overview](#architecture-overview)
-2. [Service Directory Structure](#service-directory-structure)
-3. [Core Data Structures](#core-data-structures)
-4. [Analysis Workflow Phases](#analysis-workflow-phases)
-5. [Service Dependency Graph](#service-dependency-graph)
-6. [Key Configuration Constants](#key-configuration-constants)
-7. [Debugging Entry Points](#debugging-entry-points)
-8. [Common Indexing Issues](#common-indexing-issues)
+1. [End-to-End Flow: VS Code → Analysis](#end-to-end-flow-vs-code--analysis)
+2. [Architecture Overview](#architecture-overview)
+3. [Service Directory Structure](#service-directory-structure)
+4. [Core Data Structures](#core-data-structures)
+5. [Analysis Workflow Phases](#analysis-workflow-phases)
+6. [Service Dependency Graph](#service-dependency-graph)
+7. [Key Configuration Constants](#key-configuration-constants)
+8. [Debugging Entry Points](#debugging-entry-points)
+9. [Common Indexing Issues](#common-indexing-issues)
+
+---
+
+## End-to-End Flow: VS Code → Analysis
+
+This section documents the complete call chain from VS Code extension to the temporal SCIP service.
+
+### Entry Points (Where Analysis is Triggered)
+
+#### 1. Extension Activation (Automatic on Startup)
+
+**File**: `historepo-vscode/src/extension.ts:173-195`
+
+```typescript
+// Auto-start analysis (in a separate try-catch so server failures don't conflate with analysis failures)
+if (config.autoStartAnalysis && mcpClient.isConnected()) {
+  try {
+    logger.info("Auto-starting analysis...");
+    await jobManager.startFullAnalysis(config.maxCommitsToAnalyze);  // LINE 177
+  } catch (analysisError) {
+    logger.warn("Auto-start analysis failed (extension will still work)", analysisError);
+    telemetry.error("auto_analysis_failed", "activation");
+  }
+}
+```
+
+**Configuration** (`historepo-vscode/src/utils/config.ts:45-56`):
+- `autoStartAnalysis: true` (enabled by default)
+- `maxCommitsToAnalyze: 100`
+- `jobPollingInterval: 3000` (3 seconds)
+
+#### 2. Command Palette: "Portcullis: Start Full Analysis"
+
+**File**: `historepo-vscode/src/commands/index.ts:83-114`
+
+```typescript
+context.subscriptions.push(
+    vscode.commands.registerCommand('portcullis.startAnalysis', async () => {
+        telemetry.commandExecuted('start_analysis');
+
+        if (!mcpClient.isConnected()) {
+            const action = await vscode.window.showWarningMessage(
+                'Portcullis is not connected. Initialize now?',
+                'Initialize', 'Cancel'
+            );
+            if (action === 'Initialize') {
+                await vscode.commands.executeCommand('portcullis.initialize');
+            }
+            // ...
+        }
+
+        try {
+            const config = getConfig();
+            await jobManager.startFullAnalysis(config.maxCommitsToAnalyze);  // LINE 105
+        } catch (error) {
+            logger.error('Failed to start analysis', error);
+        }
+    })
+);
+```
+
+**Command ID**: `portcullis.startAnalysis`
+
+#### 3. GitHub Copilot Chat: @portcullis /analyze
+
+**File**: `historepo-vscode/src/chat/participant.ts:127-132`
+
+```typescript
+case "analyze": {
+  stream.markdown('🚀 Starting full repository analysis...\n\n');
+  const jobId = await jobManager.startFullAnalysis(100);  // LINE 129 - hardcoded 100
+  stream.markdown(`Analysis started! Job ID: \`${jobId}\`\n\n`);
+  break;
+}
+```
+
+**Chat Command**: `@portcullis /analyze`
+
+---
+
+### Complete Call Chain Diagram
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                           VS CODE EXTENSION                                  │
+│                                                                             │
+│  [1] Extension Activation        [2] Command Palette       [3] Copilot Chat │
+│      extension.ts:177            commands/index.ts:105     participant.ts:129│
+│             │                           │                        │          │
+│             └───────────────────────────┼────────────────────────┘          │
+│                                         ▼                                    │
+│                    jobManager.startFullAnalysis(maxCommits)                  │
+│                              jobManager.ts:31-66                             │
+└─────────────────────────────────────────┬───────────────────────────────────┘
+                                          │
+                                          ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                              MCP CLIENT                                      │
+│                                                                             │
+│         mcpClient.startFullAnalysis(maxCommits, forceFull)                  │
+│                           client.ts:654-756                                 │
+│                                   │                                          │
+│                                   ▼                                          │
+│            callTool("historepo_start_full_analysis", {                      │
+│                max_commits: maxCommits,                                      │
+│                force_full: forceFull                                        │
+│            })                                                                │
+│                           client.ts:613-650                                 │
+│                                   │                                          │
+│                                   ▼                                          │
+│               sendRequest("tools/call", {name, arguments})                  │
+│                    [JSON-RPC 2.0 over stdio]                                │
+└─────────────────────────────────────────┬───────────────────────────────────┘
+                                          │
+                    ═══════════════════════════════════════
+                         (Process Boundary - stdio pipe)
+                    ═══════════════════════════════════════
+                                          │
+                                          ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          PYTHON MCP SERVER                                   │
+│                                                                             │
+│            handle_agentic_tool("historepo_start_full_analysis")             │
+│                        agentic_tools.py:355+                                │
+│                                   │                                          │
+│                                   ▼                                          │
+│                         Tool Handler Logic:                                  │
+│                    ┌────────────────────────────┐                           │
+│                    │ max_commits = args.get("max_commits", 100)             │
+│                    │ force_full = args.get("force_full", False)             │
+│                    │ incremental = not force_full                            │
+│                    │                                                        │
+│                    │ job_id = router.create_job("full_analysis")            │
+│                    │ router.start_job(job_id, async_analysis_fn)            │
+│                    └────────────────────────────┘                           │
+│                                   │                                          │
+│                                   ▼                                          │
+│    services["temporal"].analyze_repository(                                  │
+│        max_commits=max_commits,                                              │
+│        languages=languages,           # auto-detect if None                  │
+│        incremental=incremental,       # True unless force_full              │
+│        progress_callback=callback     # Reports progress to VS Code          │
+│    )                                                                         │
+│                  temporal_scip_service.py:423                                │
+└─────────────────────────────────────────┬───────────────────────────────────┘
+                                          │
+                                          ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      TEMPORAL SCIP SERVICE                                   │
+│                                                                             │
+│                         analyze_repository()                                 │
+│                    temporal_scip_service.py:423-941                         │
+│                                                                             │
+│    Phase 1 → Phase 2 → Phase 3 → ... → Phase 8 → Phase 9                    │
+│    (See detailed phase breakdown below)                                      │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+### Parameters at Each Layer
+
+| Layer | Parameter | Default | Source |
+|-------|-----------|---------|--------|
+| **VS Code Config** | `autoStartAnalysis` | `true` | `config.ts:47` |
+| **VS Code Config** | `maxCommitsToAnalyze` | `100` | `config.ts:49` |
+| **JobManager** | `maxCommits` | `100` | `jobManager.ts:31` |
+| **JobManager** | `forceFull` | `false` | `jobManager.ts:31` |
+| **MCP Tool** | `max_commits` | `100` | `agentic_tools.py:263` |
+| **MCP Tool** | `force_full` | `false` | `agentic_tools.py:277` |
+| **MCP Tool** | `languages` | `null` (auto) | `agentic_tools.py:268` |
+| **Temporal Service** | `max_commits` | `100` | `temporal_scip_service.py:425` |
+| **Temporal Service** | `languages` | `None` | `temporal_scip_service.py:426` |
+| **Temporal Service** | `incremental` | `True` | `temporal_scip_service.py:427` |
+| **Temporal Service** | `cleanup_worktrees` | `True` | `temporal_scip_service.py:428` |
+
+---
+
+### MCP Tool Definition
+
+**File**: `historepo_ai/src/server/agentic_tools.py:257-296`
+
+```python
+Tool(
+    name="historepo_start_full_analysis",
+    description="""Start a full repository analysis (async).
+
+For large repositories, this runs in the background:
+1. Indexes all commits
+2. Builds complete dependency graph
+3. Calculates all metrics
+4. Generates insights
+
+Returns a job_id to poll for status.
+Use historepo_check_job_status to monitor progress.
+
+Note: By default, uses incremental analysis (only new commits since last run).
+Set force_full=true to re-analyze all commits from scratch.
+    """,
+    inputSchema={
+        "type": "object",
+        "properties": {
+            "max_commits": {
+                "type": "integer",
+                "description": "Maximum commits to analyze",
+                "default": 100
+            },
+            "languages": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Languages to analyze (auto-detect if empty)"
+            },
+            "force_full": {
+                "type": "boolean",
+                "description": "Force full re-analysis (ignore cached results)",
+                "default": False
+            },
+            "repo_path": {
+                "type": "string",
+                "default": "."
+            }
+        }
+    }
+),
+```
+
+---
+
+### Key Files Reference (E2E)
+
+| Component | File | Key Lines | Purpose |
+|-----------|------|-----------|---------|
+| Extension Entry | `historepo-vscode/src/extension.ts` | 26-256 | `activate()` function |
+| Auto-Start | `historepo-vscode/src/extension.ts` | 173-195 | Triggers on startup |
+| Command Palette | `historepo-vscode/src/commands/index.ts` | 83-114 | `portcullis.startAnalysis` |
+| Copilot Chat | `historepo-vscode/src/chat/participant.ts` | 127-132 | `/analyze` command |
+| Config Defaults | `historepo-vscode/src/utils/config.ts` | 45-56 | Settings |
+| Job Manager | `historepo-vscode/src/jobs/jobManager.ts` | 31-66 | `startFullAnalysis()` |
+| MCP Client | `historepo-vscode/src/mcp/client.ts` | 654-756 | Tool invocation |
+| MCP Tool Call | `historepo-vscode/src/mcp/client.ts` | 613-650 | JSON-RPC send |
+| Tool Definition | `historepo_ai/src/server/agentic_tools.py` | 257-296 | Schema |
+| Tool Handler | `historepo_ai/src/server/agentic_tools.py` | 355+ | Handler logic |
+| Temporal Service | `historepo_ai/src/services/temporal/temporal_scip_service.py` | 423-941 | Core analysis |
+
+---
+
+### Job Polling (Status Updates)
+
+After `analyze_repository()` starts, the VS Code extension polls for status:
+
+**Polling Loop** (`historepo-vscode/src/jobs/jobManager.ts:68-100`):
+```typescript
+private startPolling(jobId: string): void {
+    const intervalMs = this.config.jobPollingInterval;  // Default: 3000ms
+
+    const interval = setInterval(async () => {
+        const status = await this.client.checkJobStatus(jobId);
+        // Update internal state, fire events
+        if (status.state === JobState.COMPLETED || status.state === JobState.FAILED) {
+            clearInterval(interval);
+        }
+    }, intervalMs);
+}
+```
+
+**Progress Callback** (Python side - `agentic_tools.py`):
+```python
+def progress_callback(progress: float, message: str = ""):
+    """Thread-safe callback to update job progress."""
+    router.update_job_progress(job_id, progress, message)
+```
 
 ---
 
