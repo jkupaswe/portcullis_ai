@@ -151,9 +151,10 @@ class PythonSCIPExtractor(SCIPExtractor):
         
         if not self.is_available():
             # Fall back to tree-sitter for individual files
+            print(f"[TREE-SITTER] ⚠️  scip-python not available, using Tree-sitter fallback", file=sys.stderr)
             return await self._index_files_with_tree_sitter(files, commit_hash)
-        
-        print(f"[PythonSCIP] Indexing {len(files)} specific files", file=sys.stderr)
+
+        print(f"[SCIP] ✅ Indexing {len(files)} specific files with scip-python", file=sys.stderr)
         
         # Create temporary directory for output
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -209,10 +210,10 @@ class PythonSCIPExtractor(SCIPExtractor):
     ) -> Index:
         """
         Index specific files using tree-sitter fallback.
-        
+
         Used when scip-python is not available or fails.
         """
-        print(f"[PythonSCIP] Using tree-sitter for {len(files)} files", file=sys.stderr)
+        print(f"[TREE-SITTER] ⚠️  Indexing {len(files)} files with Tree-sitter (limited analysis)", file=sys.stderr)
         
         documents = []
         fallback = self._get_tree_sitter_fallback() if hasattr(self, '_get_tree_sitter_fallback') else None
@@ -288,32 +289,48 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
         import sys
         import traceback
     
-        # DIAGNOSTIC: Why are we falling back?
-        print(f"[PythonSCIP] index_repository called", file=sys.stderr)
-        print(f"[PythonSCIP]   is_available(): {self.is_available()}", file=sys.stderr)
-        print(f"[PythonSCIP]   indexer_command: {self.config.indexer_command}", file=sys.stderr)
-        
         # Check if scip-python is actually installed
         import shutil
         scip_path = shutil.which("scip-python")
-        print(f"[PythonSCIP]   scip-python path: {scip_path}", file=sys.stderr) 
-        
+        scip_available = self.is_available()
+
+        print(f"", file=sys.stderr)
+        print(f"╔══════════════════════════════════════════════════════════════╗", file=sys.stderr)
+        print(f"║            PYTHON INDEXER SELECTION                          ║", file=sys.stderr)
+        print(f"╠══════════════════════════════════════════════════════════════╣", file=sys.stderr)
+        print(f"║  scip-python path: {str(scip_path):<40} ║", file=sys.stderr)
+        print(f"║  scip-python available: {str(scip_available):<36} ║", file=sys.stderr)
+
         # Try SCIP first
         try:
-            if self.is_available():
-                print(f"[PythonSCIP] Calling super().index_repository()...", file=sys.stderr)
+            if scip_available:
+                print(f"║                                                              ║", file=sys.stderr)
+                print(f"║  ✅ USING: SCIP (full semantic analysis)                     ║", file=sys.stderr)
+                print(f"║     - Type inference: YES                                    ║", file=sys.stderr)
+                print(f"║     - Cross-module navigation: YES                           ║", file=sys.stderr)
+                print(f"║     - Method resolution: YES                                 ║", file=sys.stderr)
+                print(f"╚══════════════════════════════════════════════════════════════╝", file=sys.stderr)
+                print(f"", file=sys.stderr)
                 result = await super().index_repository(commit_hash, incremental)
-                print(f"[PythonSCIP] ✓ SCIP indexing succeeded!", file=sys.stderr)
                 return result
         except SCIPExtractorError as e:
-            print(f"[PythonSCIP] ✗ SCIPExtractorError: {e}", file=sys.stderr)
+            print(f"║  ❌ SCIP Error: {str(e)[:44]:<44} ║", file=sys.stderr)
             traceback.print_exc(file=sys.stderr)
         except Exception as e:
-            print(f"[PythonSCIP] ✗ Unexpected error: {type(e).__name__}: {e}", file=sys.stderr)
+            print(f"║  ❌ Error: {str(e)[:49]:<49} ║", file=sys.stderr)
             traceback.print_exc(file=sys.stderr)
-        
+
         # Fallback to Tree-sitter
-        print(f"[PythonSCIP] Falling back to Tree-sitter...", file=sys.stderr)
+        print(f"║                                                              ║", file=sys.stderr)
+        print(f"║  ⚠️  USING: TREE-SITTER (limited analysis)                   ║", file=sys.stderr)
+        print(f"║     - Type inference: NO                                     ║", file=sys.stderr)
+        print(f"║     - Cross-module navigation: NO                            ║", file=sys.stderr)
+        print(f"║     - Method resolution: NO                                  ║", file=sys.stderr)
+        print(f"║                                                              ║", file=sys.stderr)
+        print(f"║  To enable full analysis, install scip-python:               ║", file=sys.stderr)
+        print(f"║    npm install -g @sourcegraph/scip-python                   ║", file=sys.stderr)
+        print(f"╚══════════════════════════════════════════════════════════════╝", file=sys.stderr)
+        print(f"", file=sys.stderr)
         return await self._index_with_tree_sitter(commit_hash)
     
     async def _index_with_tree_sitter(self, commit_hash: Optional[str] = None) -> Index:

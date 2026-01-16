@@ -47,9 +47,9 @@ class IndexerInstaller:
     INSTALL_RECIPES = {
         "python": {
             "check_cmd": ["scip-python", "--version"],
-            "install_cmd": [sys.executable, "-m", "pip", "install", "scip-python"],
-            "prereq": None,
-            "prereq_check": None,
+            "install_cmd": ["npm", "install", "-g", "@sourcegraph/scip-python"],
+            "prereq": "npm",
+            "prereq_check": ["npm", "--version"],
         },
         "typescript": {
             "check_cmd": ["scip-typescript", "--version"],
