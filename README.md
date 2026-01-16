@@ -289,8 +289,37 @@ This section is for developers who want to run the MCP server locally for debugg
 - **Node.js 18+** with npm
 - **Git 2.20+**
 - **VS Code** with GitHub Copilot extension
+- **SCIP Indexers** for your target language(s) - see Step 1 below
 
-### 1. Running the MCP Server Locally
+### 1. Install SCIP Indexers (Required)
+
+SCIP indexers are **required** for local development. They provide the semantic code analysis that powers Portcullis's temporal intelligence features. Without them, `analyze_repository_temporal` cannot perform proper symbol extraction.
+
+**For Python repositories:**
+```bash
+npm install -g @sourcegraph/scip-python
+```
+
+**For TypeScript/JavaScript repositories:**
+```bash
+npm install -g @sourcegraph/scip-typescript
+```
+
+**For multiple languages**, use the install script:
+```bash
+cd historepo_ai
+./scripts/install_indexers.sh
+# or for specific languages:
+python scripts/setup_indexers.py --languages python typescript java go
+```
+
+Verify installation:
+```bash
+scip-python --version   # Should output version number
+scip-typescript --version
+```
+
+### 2. Running the MCP Server Locally
 
 The MCP server is the backend that provides temporal code intelligence tools.
 
@@ -317,28 +346,6 @@ The server will auto-detect the git repository from the current working director
 
 **Note on SCIP Protobuf:** The SCIP protocol buffer file (`scip_pb2.py`) is pre-generated and committed to the repo. No additional protobuf compilation is required.
 
-**Note on SCIP Indexers:** SCIP language indexers (scip-python, scip-typescript, etc.) are **optional for basic server debugging** but **required for full repository analysis**:
-
-| Scenario | Without SCIP Indexers | With SCIP Indexers |
-|----------|----------------------|-------------------|
-| MCP server startup | ✅ Works | ✅ Works |
-| Basic tool calls | ✅ Works | ✅ Works |
-| `analyze_repository_temporal` | ⚠️ Tree-sitter fallback (basic symbols only) | ✅ Full semantic analysis |
-| Type inference | ❌ Not available | ✅ Full support |
-| Cross-module navigation | ❌ Limited | ✅ Full support |
-
-**For full analysis of a Python repository, install scip-python:**
-```bash
-npm install -g @sourcegraph/scip-python
-```
-
-**For all supported languages:**
-```bash
-./scripts/install_indexers.sh
-# or for specific languages:
-python scripts/setup_indexers.py --languages python typescript
-```
-
 **Environment Configuration Options:**
 
 | Variable | Description | Default |
@@ -349,7 +356,7 @@ python scripts/setup_indexers.py --languages python typescript
 | `DEBUG` | Enable debug logging | `False` |
 | `LOG_LEVEL` | Logging level (`debug`, `info`, `warn`) | `info` |
 
-### 2. Connecting VS Code to Local MCP Server
+### 3. Connecting VS Code to Local MCP Server
 
 To test the MCP server with VS Code and GitHub Copilot, configure your VS Code settings:
 
@@ -380,7 +387,7 @@ Add to your VS Code `settings.json` (Cmd/Ctrl+Shift+P → "Preferences: Open Use
 3. Select "Command" as transport type
 4. Enter the path to `run_server.py`
 
-### 3. Packaging the VS Code Extension (.vsix)
+### 4. Packaging the VS Code Extension (.vsix)
 
 To build a local `.vsix` package for testing the full end-to-end flow:
 
@@ -397,7 +404,7 @@ npm run package
 
 This will create a file like `portcullis-vscode-0.1.5.vsix` in the `historepo-vscode` directory.
 
-### 4. Installing the Local Extension
+### 5. Installing the Local Extension
 
 **Option A: Via VS Code UI**
 
@@ -413,7 +420,7 @@ This will create a file like `portcullis-vscode-0.1.5.vsix` in the `historepo-vs
 code --install-extension historepo-vscode/portcullis-vscode-0.1.5.vsix
 ```
 
-### 5. Testing the Full E2E Flow
+### 6. Testing the Full E2E Flow
 
 After installing the extension:
 
@@ -423,7 +430,7 @@ After installing the extension:
 4. **Test in Copilot Chat**: Type `@portcullis /status` to verify connection
 5. **Run Safety Check**: Open a file and type `@portcullis /safety`
 
-### 6. Development Scripts Reference
+### 7. Development Scripts Reference
 
 | Script | Directory | Purpose |
 |--------|-----------|---------|
@@ -434,7 +441,7 @@ After installing the extension:
 | `./scripts/install_indexers.sh` | historepo_ai | Install SCIP language indexers |
 | `python scripts/setup_indexers.py` | historepo_ai | Python-based indexer setup |
 
-### 7. Debugging Tips
+### 8. Debugging Tips
 
 - **View MCP logs**: In VS Code, open Output panel → select "Portcullis" from dropdown
 - **Enable debug logging**: Set `portcullis.debugLogging: true` in VS Code settings
