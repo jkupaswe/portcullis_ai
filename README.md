@@ -426,7 +426,7 @@ After installing the extension:
 
 1. **Open a Git repository** in VS Code
 2. **Initialize Portcullis**: Click the Portcullis icon in the Activity Bar → "Initialize Portcullis"
-3. **Start Analysis**: Run "Portcullis: Start Full Analysis" from Command Palette
+3. **Wait for Analysis**: Repository analysis starts automatically after initialization
 4. **Test in Copilot Chat**: Type `@portcullis /status` to verify connection
 5. **Run Safety Check**: Open a file and type `@portcullis /safety`
 
