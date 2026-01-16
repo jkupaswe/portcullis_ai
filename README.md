@@ -317,7 +317,22 @@ The server will auto-detect the git repository from the current working director
 
 **Note on SCIP Protobuf:** The SCIP protocol buffer file (`scip_pb2.py`) is pre-generated and committed to the repo. No additional protobuf compilation is required.
 
-**Note on SCIP Indexers:** SCIP language indexers (scip-python, scip-typescript, etc.) are **optional for initial debugging**. The MCP server will start and respond to tool calls without them. Indexers are only needed when you want to generate new SCIP indices for repository analysis. Install them later via:
+**Note on SCIP Indexers:** SCIP language indexers (scip-python, scip-typescript, etc.) are **optional for basic server debugging** but **required for full repository analysis**:
+
+| Scenario | Without SCIP Indexers | With SCIP Indexers |
+|----------|----------------------|-------------------|
+| MCP server startup | ✅ Works | ✅ Works |
+| Basic tool calls | ✅ Works | ✅ Works |
+| `analyze_repository_temporal` | ⚠️ Tree-sitter fallback (basic symbols only) | ✅ Full semantic analysis |
+| Type inference | ❌ Not available | ✅ Full support |
+| Cross-module navigation | ❌ Limited | ✅ Full support |
+
+**For full analysis of a Python repository, install scip-python:**
+```bash
+npm install -g @sourcegraph/scip-python
+```
+
+**For all supported languages:**
 ```bash
 ./scripts/install_indexers.sh
 # or for specific languages:
