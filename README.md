@@ -279,6 +279,183 @@ Storage (~/.historepo):
 
 ---
 
+## Developer Setup (Local Development & Testing)
+
+This section is for developers who want to run the MCP server locally for debugging, testing, or contributing to Portcullis.
+
+### Prerequisites
+
+- **Python 3.10+** with pip
+- **Node.js 18+** with npm
+- **Git 2.20+**
+- **VS Code** with GitHub Copilot extension
+- **SCIP Indexers** for your target language(s) - see Step 1 below
+
+### 1. Install SCIP Indexers (Required)
+
+SCIP indexers are **required** for local development. They provide the semantic code analysis that powers Portcullis's temporal intelligence features. Without them, `analyze_repository_temporal` cannot perform proper symbol extraction.
+
+**For Python repositories:**
+```bash
+npm install -g @sourcegraph/scip-python
+```
+
+**For TypeScript/JavaScript repositories:**
+```bash
+npm install -g @sourcegraph/scip-typescript
+```
+
+**For multiple languages**, use the install script:
+```bash
+cd historepo_ai
+./scripts/install_indexers.sh
+# or for specific languages:
+python scripts/setup_indexers.py --languages python typescript java go
+```
+
+Verify installation:
+```bash
+scip-python --version   # Should output version number
+scip-typescript --version
+```
+
+### 2. Running the MCP Server Locally
+
+The MCP server is the backend that provides temporal code intelligence tools.
+
+```bash
+# Navigate to the MCP server directory
+cd historepo_ai
+
+# Create and activate a virtual environment (recommended)
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Copy and configure environment variables
+cp .env.example .env
+# Edit .env to add your API keys (optional - defaults to proxy)
+
+# Run the server
+python run_server.py
+```
+
+The server will auto-detect the git repository from the current working directory.
+
+**Note on SCIP Protobuf:** The SCIP protocol buffer file (`scip_pb2.py`) is pre-generated and committed to the repo. No additional protobuf compilation is required.
+
+**Environment Configuration Options:**
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `LLM_PROVIDER` | LLM provider (`proxy`, `groq`, `openai`, `ollama`) | `proxy` |
+| `GROQ_API_KEY` | Groq API key (free tier available) | - |
+| `OPENAI_API_KEY` | OpenAI API key | - |
+| `DEBUG` | Enable debug logging | `False` |
+| `LOG_LEVEL` | Logging level (`debug`, `info`, `warn`) | `info` |
+
+### 3. Connecting VS Code to Local MCP Server
+
+To test the MCP server with VS Code and GitHub Copilot, configure your VS Code settings:
+
+**Option A: Using settings.json**
+
+Add to your VS Code `settings.json` (Cmd/Ctrl+Shift+P → "Preferences: Open User Settings (JSON)"):
+
+```json
+{
+  "mcp.servers": {
+    "portcullis-dev": {
+      "command": "python",
+      "args": ["/absolute/path/to/portcullis_ai/historepo_ai/run_server.py"],
+      "cwd": "/path/to/your/test/repository",
+      "env": {
+        "DEBUG": "True",
+        "LOG_LEVEL": "debug"
+      }
+    }
+  }
+}
+```
+
+**Option B: Using VS Code MCP extension UI**
+
+1. Open VS Code Command Palette (Cmd/Ctrl+Shift+P)
+2. Run "MCP: Add Server"
+3. Select "Command" as transport type
+4. Enter the path to `run_server.py`
+
+### 4. Packaging the VS Code Extension (.vsix)
+
+To build a local `.vsix` package for testing the full end-to-end flow:
+
+```bash
+# Navigate to the VS Code extension directory
+cd historepo-vscode
+
+# Install dependencies
+npm install
+
+# Package the extension (compiles TypeScript, bundles Python server, creates .vsix)
+npm run package
+```
+
+This will create a file like `portcullis-vscode-0.1.5.vsix` in the `historepo-vscode` directory.
+
+### 5. Installing the Local Extension
+
+**Option A: Via VS Code UI**
+
+1. Open VS Code
+2. Go to Extensions view (Cmd/Ctrl+Shift+X)
+3. Click the `...` menu (top-right of Extensions panel)
+4. Select "Install from VSIX..."
+5. Navigate to and select the `.vsix` file
+
+**Option B: Via Command Line**
+
+```bash
+code --install-extension historepo-vscode/portcullis-vscode-0.1.5.vsix
+```
+
+### 6. Testing the Full E2E Flow
+
+After installing the extension:
+
+1. **Open a Git repository** in VS Code
+2. **Initialize Portcullis**: Click the Portcullis icon in the Activity Bar → "Initialize Portcullis"
+3. **Analysis runs automatically**: Once initialized, repository analysis starts automatically — no manual action required
+4. **Test in Copilot Chat**: Type `@portcullis /status` to verify connection
+5. **Run Safety Check**: Open a file and type `@portcullis /safety`
+
+**Troubleshooting Analysis Issues:**
+
+If analysis fails or you need to re-run it, use the Command Palette (Cmd/Ctrl+Shift+P):
+- **Re-run analysis**: `Portcullis: Start Full Analysis`
+- **Clear cache and re-run**: `Portcullis: Clear Cache` then `Portcullis: Start Full Analysis`
+
+### 7. Development Scripts Reference
+
+| Script | Directory | Purpose |
+|--------|-----------|---------|
+| `npm run compile` | historepo-vscode | Compile TypeScript (dev mode) |
+| `npm run watch` | historepo-vscode | Watch mode for development |
+| `npm run package` | historepo-vscode | Build .vsix for distribution |
+| `python run_server.py` | historepo_ai | Start MCP server |
+| `./scripts/install_indexers.sh` | historepo_ai | Install SCIP language indexers |
+| `python scripts/setup_indexers.py` | historepo_ai | Python-based indexer setup |
+
+### 8. Debugging Tips
+
+- **View MCP logs**: In VS Code, open Output panel → select "Portcullis" from dropdown
+- **Enable debug logging**: Set `portcullis.debugLogging: true` in VS Code settings
+- **Test MCP tools directly**: Use VS Code's MCP debugging capabilities
+- **Check server startup**: Look for `[Historepo.AI] Using repo:` messages in stderr
+
+---
+
 ## Contributing
 
 1. Fork → Branch (`feat/your-feature`)

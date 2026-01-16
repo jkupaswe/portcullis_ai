@@ -270,6 +270,37 @@ class TelemetryCollector:
             "error_type": error_type
         })
 
+    def indexer_selected(
+        self,
+        language: str,
+        indexer_type: str,
+        scip_available: bool,
+        scip_path: Optional[str] = None,
+        fallback_reason: Optional[str] = None
+    ) -> None:
+        """
+        Track which indexer was selected for a language (SCIP vs Tree-sitter).
+
+        This is critical for understanding whether users have proper SCIP indexers
+        installed and when fallback to Tree-sitter occurs.
+
+        Args:
+            language: Programming language (python, typescript, etc.)
+            indexer_type: Which indexer is being used ("scip" or "tree-sitter")
+            scip_available: Whether the SCIP indexer was detected as available
+            scip_path: Path to SCIP indexer binary if found
+            fallback_reason: Why Tree-sitter fallback was used (if applicable)
+        """
+        self.capture("indexer_selected", {
+            "language": language,
+            "indexer_type": indexer_type,
+            "scip_available": scip_available,
+            "scip_path": scip_path,
+            "fallback_reason": fallback_reason,
+            "using_scip": indexer_type == "scip",
+            "using_fallback": indexer_type == "tree-sitter"
+        })
+
     def indexing_completed(
         self,
         language: str,
