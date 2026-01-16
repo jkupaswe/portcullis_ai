@@ -151,9 +151,17 @@ class PythonSCIPExtractor(SCIPExtractor):
         
         if not self.is_available():
             # Fall back to tree-sitter for individual files
+            from telemetry.collector import telemetry
+            telemetry.indexer_selected(
+                language="python",
+                indexer_type="tree-sitter",
+                scip_available=False,
+                fallback_reason="scip-python not installed (incremental)"
+            )
+            print(f"[PythonSCIP] Using Tree-sitter for {len(files)} files (scip-python not installed)", file=sys.stderr)
             return await self._index_files_with_tree_sitter(files, commit_hash)
-        
-        print(f"[PythonSCIP] Indexing {len(files)} specific files", file=sys.stderr)
+
+        print(f"[PythonSCIP] Using SCIP to index {len(files)} specific files", file=sys.stderr)
         
         # Create temporary directory for output
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -184,22 +192,49 @@ class PythonSCIPExtractor(SCIPExtractor):
                 
                 if result.returncode != 0:
                     error_msg = stderr.decode()[:500]
-                    print(f"[PythonSCIP] Indexer failed: {error_msg}", file=sys.stderr)
-                    # Fall back to tree-sitter
+                    print(f"[PythonSCIP] Indexer failed, falling back to Tree-sitter: {error_msg}", file=sys.stderr)
+                    from telemetry.collector import telemetry
+                    telemetry.indexer_selected(
+                        language="python",
+                        indexer_type="tree-sitter",
+                        scip_available=True,
+                        fallback_reason=f"scip-python failed: {error_msg[:100]}"
+                    )
                     return await self._index_files_with_tree_sitter(files, commit_hash)
-                
+
                 # Parse output
                 if os.path.exists(output_file):
                     return self._parse_scip_output(output_file, commit_hash or "", None)
                 else:
-                    print(f"[PythonSCIP] No output file generated", file=sys.stderr)
+                    print(f"[PythonSCIP] No output file, falling back to Tree-sitter", file=sys.stderr)
+                    from telemetry.collector import telemetry
+                    telemetry.indexer_selected(
+                        language="python",
+                        indexer_type="tree-sitter",
+                        scip_available=True,
+                        fallback_reason="scip-python produced no output"
+                    )
                     return await self._index_files_with_tree_sitter(files, commit_hash)
-                    
+
             except asyncio.TimeoutError:
-                print(f"[PythonSCIP] Timeout indexing files", file=sys.stderr)
+                print(f"[PythonSCIP] Timeout, falling back to Tree-sitter", file=sys.stderr)
+                from telemetry.collector import telemetry
+                telemetry.indexer_selected(
+                    language="python",
+                    indexer_type="tree-sitter",
+                    scip_available=True,
+                    fallback_reason="scip-python timeout"
+                )
                 return await self._index_files_with_tree_sitter(files, commit_hash)
             except Exception as e:
-                print(f"[PythonSCIP] Error: {e}", file=sys.stderr)
+                print(f"[PythonSCIP] Error, falling back to Tree-sitter: {e}", file=sys.stderr)
+                from telemetry.collector import telemetry
+                telemetry.indexer_selected(
+                    language="python",
+                    indexer_type="tree-sitter",
+                    scip_available=True,
+                    fallback_reason=f"{type(e).__name__}: {str(e)[:100]}"
+                )
                 return await self._index_files_with_tree_sitter(files, commit_hash)
     
     async def _index_files_with_tree_sitter(
@@ -276,44 +311,71 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
         return self._tree_sitter_fallback
     
     async def index_repository(
-        self, 
+        self,
         commit_hash: Optional[str] = None,
         incremental: bool = True
     ) -> Index:
         """
         Index the repository with fallback to Tree-sitter.
-        
+
         Returns an Index object (not a dict) for compatibility.
         """
         import sys
-        import traceback
-    
-        # DIAGNOSTIC: Why are we falling back?
-        print(f"[PythonSCIP] index_repository called", file=sys.stderr)
-        print(f"[PythonSCIP]   is_available(): {self.is_available()}", file=sys.stderr)
-        print(f"[PythonSCIP]   indexer_command: {self.config.indexer_command}", file=sys.stderr)
-        
-        # Check if scip-python is actually installed
         import shutil
+        import traceback
+        from telemetry.collector import telemetry
+
+        # Check if scip-python is actually installed
         scip_path = shutil.which("scip-python")
-        print(f"[PythonSCIP]   scip-python path: {scip_path}", file=sys.stderr) 
-        
+        scip_available = self.is_available()
+
         # Try SCIP first
         try:
-            if self.is_available():
-                print(f"[PythonSCIP] Calling super().index_repository()...", file=sys.stderr)
+            if scip_available:
+                # Track SCIP indexer selection
+                telemetry.indexer_selected(
+                    language="python",
+                    indexer_type="scip",
+                    scip_available=True,
+                    scip_path=scip_path
+                )
+                print(f"[PythonSCIP] Using SCIP indexer (full semantic analysis)", file=sys.stderr)
                 result = await super().index_repository(commit_hash, incremental)
-                print(f"[PythonSCIP] ✓ SCIP indexing succeeded!", file=sys.stderr)
                 return result
         except SCIPExtractorError as e:
-            print(f"[PythonSCIP] ✗ SCIPExtractorError: {e}", file=sys.stderr)
+            # Track fallback due to SCIP error
+            telemetry.indexer_selected(
+                language="python",
+                indexer_type="tree-sitter",
+                scip_available=scip_available,
+                scip_path=scip_path,
+                fallback_reason=f"SCIPExtractorError: {str(e)[:100]}"
+            )
+            print(f"[PythonSCIP] SCIP failed, falling back to Tree-sitter: {e}", file=sys.stderr)
             traceback.print_exc(file=sys.stderr)
         except Exception as e:
-            print(f"[PythonSCIP] ✗ Unexpected error: {type(e).__name__}: {e}", file=sys.stderr)
+            # Track fallback due to unexpected error
+            telemetry.indexer_selected(
+                language="python",
+                indexer_type="tree-sitter",
+                scip_available=scip_available,
+                scip_path=scip_path,
+                fallback_reason=f"{type(e).__name__}: {str(e)[:100]}"
+            )
+            print(f"[PythonSCIP] SCIP failed, falling back to Tree-sitter: {e}", file=sys.stderr)
             traceback.print_exc(file=sys.stderr)
-        
-        # Fallback to Tree-sitter
-        print(f"[PythonSCIP] Falling back to Tree-sitter...", file=sys.stderr)
+
+        # Fallback to Tree-sitter (either SCIP not available or SCIP failed)
+        if not scip_available:
+            telemetry.indexer_selected(
+                language="python",
+                indexer_type="tree-sitter",
+                scip_available=False,
+                scip_path=None,
+                fallback_reason="scip-python not installed"
+            )
+            print(f"[PythonSCIP] Using Tree-sitter fallback (scip-python not installed)", file=sys.stderr)
+
         return await self._index_with_tree_sitter(commit_hash)
     
     async def _index_with_tree_sitter(self, commit_hash: Optional[str] = None) -> Index:
