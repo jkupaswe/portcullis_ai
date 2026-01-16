@@ -315,6 +315,15 @@ python run_server.py
 
 The server will auto-detect the git repository from the current working directory.
 
+**Note on SCIP Protobuf:** The SCIP protocol buffer file (`scip_pb2.py`) is pre-generated and committed to the repo. No additional protobuf compilation is required.
+
+**Note on SCIP Indexers:** SCIP language indexers (scip-python, scip-typescript, etc.) are **optional for initial debugging**. The MCP server will start and respond to tool calls without them. Indexers are only needed when you want to generate new SCIP indices for repository analysis. Install them later via:
+```bash
+./scripts/install_indexers.sh
+# or for specific languages:
+python scripts/setup_indexers.py --languages python typescript
+```
+
 **Environment Configuration Options:**
 
 | Variable | Description | Default |
