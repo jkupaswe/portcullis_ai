@@ -380,36 +380,84 @@ class TemporalSCIPService:
         # Capture store and repo_id in closure
         store = self.store
         repo_id = self.repo_id
-        
+
         def factory(repo_path: str) -> Dict[str, Any]:
             """Factory that creates extractors with store configured."""
             import sys
+            from telemetry import telemetry
             extractors = {}
-            
+
             print(f"[ExtractorFactory] Creating extractors for {repo_path}", file=sys.stderr)
             print(f"[ExtractorFactory]   store is not None: {store is not None}", file=sys.stderr)
             print(f"[ExtractorFactory]   repo_id: {repo_id}", file=sys.stderr)
-            
+
+            # Add Python extractor
             try:
                 from services.scip.python_scip_extractor import PythonSCIPExtractorWithFallback
                 extractor = PythonSCIPExtractorWithFallback(repo_path)
-                
+
                 # CRITICAL: Configure store for persistent caching
                 if store is not None and repo_id is not None:
                     extractor.set_store(store, repo_id)
                     print(f"[ExtractorFactory] ✓ Configured store on python extractor", file=sys.stderr)
                 else:
                     print(f"[ExtractorFactory] ⚠ No store - extractor won't find cached parents!", file=sys.stderr)
-                
+
                 extractors['python'] = extractor
             except ImportError as e:
                 print(f"[ExtractorFactory] Could not import PythonSCIPExtractor: {e}", file=sys.stderr)
             except Exception as e:
                 print(f"[ExtractorFactory] Error creating python extractor: {e}", file=sys.stderr)
-            
+
+            # Add TypeScript/JavaScript extractor
+            try:
+                from services.scip.typescript_scip_extractor import TypeScriptSCIPExtractorWithFallback
+                ts_extractor = TypeScriptSCIPExtractorWithFallback(repo_path)
+                ts_available = ts_extractor.is_available()
+
+                # Track TypeScript indexer selection
+                telemetry.indexer_selected(
+                    language="typescript",
+                    indexer_type="scip" if ts_available else "tree-sitter",
+                    scip_available=ts_available,
+                    fallback_reason=None if ts_available else "scip-typescript not installed - using fallback"
+                )
+
+                # Configure store for persistent caching
+                if store is not None and repo_id is not None:
+                    ts_extractor.set_store(store, repo_id)
+                    print(f"[ExtractorFactory] ✓ Configured store on typescript extractor", file=sys.stderr)
+
+                # Always add the extractor - it handles fallback internally
+                extractors['typescript'] = ts_extractor
+                extractors['javascript'] = ts_extractor  # Same extractor handles both
+
+                if ts_available:
+                    print(f"[ExtractorFactory] ✓ Added typescript/javascript extractor (scip-typescript available)", file=sys.stderr)
+                else:
+                    print(f"[ExtractorFactory] ✓ Added typescript/javascript extractor (using tree-sitter fallback)", file=sys.stderr)
+            except ImportError as e:
+                print(f"[ExtractorFactory] Could not import TypeScriptSCIPExtractor: {e}", file=sys.stderr)
+                telemetry.indexer_selected(
+                    language="typescript",
+                    indexer_type="none",
+                    scip_available=False,
+                    fallback_reason=f"ImportError: {str(e)[:100]}"
+                )
+            except Exception as e:
+                print(f"[ExtractorFactory] Error creating typescript extractor: {e}", file=sys.stderr)
+                import traceback
+                traceback.print_exc()
+                telemetry.indexer_selected(
+                    language="typescript",
+                    indexer_type="none",
+                    scip_available=False,
+                    fallback_reason=f"Error: {str(e)[:100]}"
+                )
+
             print(f"[ExtractorFactory] Returning {len(extractors)} extractors: {list(extractors.keys())}", file=sys.stderr)
             return extractors
-        
+
         return factory
     
     def _compute_repo_id(self) -> str:
