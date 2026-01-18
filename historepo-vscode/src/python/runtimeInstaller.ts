@@ -5,6 +5,7 @@ import * as https from "https";
 import * as tar from "tar";
 import { execSync } from "child_process";
 import { Logger } from "../utils/logger";
+import { telemetry } from "../telemetry";
 
 const PYTHON_VERSION = "3.10.13";
 const PYTHON_BUILD_STANDALONE_VERSION = "20231002";
@@ -561,14 +562,30 @@ export class RuntimePythonInstaller {
     // Check if scip-python is already available
     if (this.isScipPythonAvailable()) {
       this.logger.debug("scip-python CLI already available");
+      telemetry.scipIndexerSkipped({
+        language: "python",
+        reason: "already_installed",
+        fallback: "tree_sitter",
+      });
       return;
     }
+
+    // Track that scip-python is not available
+    telemetry.scipIndexerAvailability({
+      language: "python",
+      isAvailable: false,
+    });
 
     // Check if npm is available
     if (!this.isNpmAvailable()) {
       this.logger.warn(
         "scip-python not found and npm not available - will use Tree-sitter fallback for indexing"
       );
+      telemetry.scipIndexerSkipped({
+        language: "python",
+        reason: "npm_unavailable",
+        fallback: "tree_sitter",
+      });
       return;
     }
 
@@ -576,12 +593,21 @@ export class RuntimePythonInstaller {
     const installCmd = this.getScipPythonInstallCommand();
     const npmPrefix = this.getNpmPrefix();
     const installLocation = installCmd.includes("--prefix")
-      ? npmPrefix
+      ? "prefix"
       : "global";
     this.logger.info(
       `Installing scip-python via npm (location: ${installLocation})...`
     );
     this.logger.debug(`Install command: ${installCmd}`);
+
+    // Track install attempt
+    telemetry.scipIndexerInstallAttempted({
+      language: "python",
+      installLocation: installLocation as "global" | "prefix" | "local",
+      npmAvailable: true,
+    });
+
+    const startTime = Date.now();
 
     try {
       // Install globally or locally depending on permissions
@@ -599,11 +625,14 @@ export class RuntimePythonInstaller {
         env,
       });
 
+      const durationMs = Date.now() - startTime;
+
       // Verify scip-python is runnable after install.
       // This catches the common case where the install succeeded but PATH isn't wired.
+      let installedVersion: string | undefined;
       try {
         const enhancedPath = this.getEnhancedPathForScipIndexers();
-        const version = execSync("scip-python --version", {
+        installedVersion = execSync("scip-python --version", {
           stdio: "pipe",
           timeout: SCIP_CHECK_TIMEOUT,
           encoding: "utf-8",
@@ -612,7 +641,7 @@ export class RuntimePythonInstaller {
             PATH: enhancedPath,
           },
         }).trim();
-        this.logger.info(`scip-python is runnable (version: ${version})`);
+        this.logger.info(`scip-python is runnable (version: ${installedVersion})`);
       } catch (e) {
         this.logger.warn(
           `scip-python install completed but executable is not runnable: ${
@@ -633,12 +662,33 @@ export class RuntimePythonInstaller {
           )}`
         );
       }
+
+      // Track successful installation
+      telemetry.scipIndexerInstallCompleted({
+        language: "python",
+        success: true,
+        durationMs,
+        version: installedVersion,
+        installLocation,
+      });
     } catch (error) {
+      const durationMs = Date.now() - startTime;
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+
       this.logger.warn(
-        `Failed to install scip-python: ${
-          error instanceof Error ? error.message : "Unknown error"
-        }. ` + "Will use Tree-sitter fallback for indexing."
+        `Failed to install scip-python: ${errorMessage}. ` +
+          "Will use Tree-sitter fallback for indexing."
       );
+
+      // Track failed installation
+      telemetry.scipIndexerInstallCompleted({
+        language: "python",
+        success: false,
+        durationMs,
+        errorMessage,
+        errorType: error instanceof Error ? error.name : "UnknownError",
+        installLocation,
+      });
     }
   }
 
@@ -682,14 +732,30 @@ export class RuntimePythonInstaller {
     // Check if scip-typescript is already available
     if (this.isScipTypeScriptAvailable()) {
       this.logger.debug("scip-typescript CLI already available");
+      telemetry.scipIndexerSkipped({
+        language: "typescript",
+        reason: "already_installed",
+        fallback: "tree_sitter",
+      });
       return;
     }
+
+    // Track that scip-typescript is not available
+    telemetry.scipIndexerAvailability({
+      language: "typescript",
+      isAvailable: false,
+    });
 
     // Check if npm is available
     if (!this.isNpmAvailable()) {
       this.logger.warn(
         "scip-typescript not found and npm not available - will use Tree-sitter fallback for TypeScript indexing"
       );
+      telemetry.scipIndexerSkipped({
+        language: "typescript",
+        reason: "npm_unavailable",
+        fallback: "tree_sitter",
+      });
       return;
     }
 
@@ -697,12 +763,21 @@ export class RuntimePythonInstaller {
     const installCmd = this.getScipTypeScriptInstallCommand();
     const npmPrefix = this.getNpmPrefix();
     const installLocation = installCmd.includes("--prefix")
-      ? npmPrefix
+      ? "prefix"
       : "global";
     this.logger.info(
       `Installing scip-typescript via npm (location: ${installLocation})...`
     );
     this.logger.debug(`Install command: ${installCmd}`);
+
+    // Track install attempt
+    telemetry.scipIndexerInstallAttempted({
+      language: "typescript",
+      installLocation: installLocation as "global" | "prefix" | "local",
+      npmAvailable: true,
+    });
+
+    const startTime = Date.now();
 
     try {
       // Install globally or locally depending on permissions
@@ -720,10 +795,13 @@ export class RuntimePythonInstaller {
         env,
       });
 
+      const durationMs = Date.now() - startTime;
+
       // Verify scip-typescript is runnable after install.
+      let installedVersion: string | undefined;
       try {
         const enhancedPath = this.getEnhancedPathForScipIndexers();
-        const version = execSync("scip-typescript --version", {
+        installedVersion = execSync("scip-typescript --version", {
           stdio: "pipe",
           timeout: SCIP_CHECK_TIMEOUT,
           encoding: "utf-8",
@@ -732,7 +810,7 @@ export class RuntimePythonInstaller {
             PATH: enhancedPath,
           },
         }).trim();
-        this.logger.info(`scip-typescript is runnable (version: ${version})`);
+        this.logger.info(`scip-typescript is runnable (version: ${installedVersion})`);
       } catch (e) {
         this.logger.warn(
           `scip-typescript install completed but executable is not runnable: ${
@@ -753,12 +831,33 @@ export class RuntimePythonInstaller {
           )}`
         );
       }
+
+      // Track successful installation
+      telemetry.scipIndexerInstallCompleted({
+        language: "typescript",
+        success: true,
+        durationMs,
+        version: installedVersion,
+        installLocation,
+      });
     } catch (error) {
+      const durationMs = Date.now() - startTime;
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+
       this.logger.warn(
-        `Failed to install scip-typescript: ${
-          error instanceof Error ? error.message : "Unknown error"
-        }. ` + "Will use Tree-sitter fallback for TypeScript indexing."
+        `Failed to install scip-typescript: ${errorMessage}. ` +
+          "Will use Tree-sitter fallback for TypeScript indexing."
       );
+
+      // Track failed installation
+      telemetry.scipIndexerInstallCompleted({
+        language: "typescript",
+        success: false,
+        durationMs,
+        errorMessage,
+        errorType: error instanceof Error ? error.name : "UnknownError",
+        installLocation,
+      });
     }
   }
 
