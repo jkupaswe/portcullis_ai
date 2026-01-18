@@ -735,6 +735,10 @@ class WorktreeIndexer:
         files_by_language: Dict[str, int] = {}
         languages_indexed: List[str] = []
 
+        # Track which extractors we've already run (to avoid running same extractor twice)
+        # This is important because TypeScript extractor handles both .ts and .js files
+        processed_extractors: set = set()
+
         # Run each language's indexer
         for lang in languages:
             if lang not in extractors:
@@ -742,6 +746,23 @@ class WorktreeIndexer:
                 continue
 
             extractor = extractors[lang]
+            extractor_id = id(extractor)  # Use object id to detect same instance
+
+            # Skip if we've already run this extractor (e.g., TypeScript handles both TS and JS)
+            if extractor_id in processed_extractors:
+                print(f"[WorktreeIndexer] Skipping {lang} - already processed by shared extractor", file=sys.stderr)
+                # Still track in telemetry but with 0 additional files
+                telemetry.language_indexing_completed(
+                    language=lang,
+                    commit_hash_prefix=commit_hash_prefix,
+                    duration_ms=0,
+                    files_indexed=0,
+                    indexer_type="scip",
+                    success=True
+                )
+                continue
+
+            processed_extractors.add(extractor_id)
             lang_start_time = time.time()
             docs_before = len(combined_index["documents"])
 
@@ -759,16 +780,22 @@ class WorktreeIndexer:
                 # Index the repository
                 index = await extractor.index_repository(commit_hash)
 
-                # Convert to dict if needed
+                # Convert to dict if needed and count symbols
+                total_symbols = 0
                 if hasattr(index, 'documents'):
                     # It's an Index object
                     for doc in index.documents:
                         doc_dict = self._document_to_dict(doc)
                         combined_index["documents"].append(doc_dict)
+                        # Count symbols (occurrences that are definitions)
+                        total_symbols += len([o for o in doc_dict.get("occurrences", [])
+                                            if o.get("symbol_roles", 0) & 1])  # 1 = Definition role
                 elif isinstance(index, dict):
                     # Already a dict
                     for doc in index.get("documents", []):
                         combined_index["documents"].append(doc)
+                        total_symbols += len([o for o in doc.get("occurrences", [])
+                                            if o.get("symbol_roles", 0) & 1])
 
                 # Track files indexed for this language
                 docs_after = len(combined_index["documents"])
@@ -778,17 +805,18 @@ class WorktreeIndexer:
 
                 lang_duration_ms = (time.time() - lang_start_time) * 1000
 
-                # Track per-language indexing completion
+                # Track per-language indexing completion with symbol count
                 telemetry.language_indexing_completed(
                     language=lang,
                     commit_hash_prefix=commit_hash_prefix,
                     duration_ms=lang_duration_ms,
                     files_indexed=lang_files,
+                    symbols_indexed=total_symbols,
                     indexer_type=indexer_type,
                     success=True
                 )
 
-                print(f"[WorktreeIndexer] {lang} indexed: {len(combined_index['documents'])} documents so far",
+                print(f"[WorktreeIndexer] {lang} indexed: {lang_files} files, {total_symbols} symbols",
                       file=sys.stderr)
 
             except Exception as e:
