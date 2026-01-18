@@ -23,8 +23,8 @@ const PYTHON_CANDIDATES =
     ? ["python", "python3", "py -3"]
     : ["python3", "python", "/usr/bin/python3", "/usr/local/bin/python3"];
 
-// Timeout for checking if scip-python is available
-const SCIP_PYTHON_CHECK_TIMEOUT = 5000;
+// Timeout for checking if SCIP indexers are available
+const SCIP_CHECK_TIMEOUT = 5000;
 
 interface PythonInfo {
   path: string;
@@ -79,9 +79,9 @@ export class RuntimePythonInstaller {
       // ALWAYS install/verify dependencies for system Python
       const result = await this.ensureDependenciesInstalled(systemPython);
 
-      // Also ensure scip-python is available
+      // Ensure SCIP indexers are available (Python and TypeScript)
       if (result) {
-        await this.ensureScipPython();
+        await this.ensureScipIndexers();
       }
 
       return result;
@@ -93,9 +93,9 @@ export class RuntimePythonInstaller {
     );
     const result = await this.setupBundledPython();
 
-    // Also ensure scip-python is available
+    // Ensure SCIP indexers are available (Python and TypeScript)
     if (result) {
-      await this.ensureScipPython();
+      await this.ensureScipIndexers();
     }
 
     return result;
@@ -542,6 +542,18 @@ export class RuntimePythonInstaller {
   }
 
   /**
+   * Ensure all SCIP indexers are available (Python and TypeScript).
+   * Attempts to install via npm if not found and Node.js is available.
+   */
+  private async ensureScipIndexers(): Promise<void> {
+    // Install both indexers in parallel for faster startup
+    await Promise.all([
+      this.ensureScipPython(),
+      this.ensureScipTypeScript(),
+    ]);
+  }
+
+  /**
    * Ensure scip-python CLI is available.
    * Attempts to install via npm if not found and Node.js is available.
    */
@@ -590,10 +602,10 @@ export class RuntimePythonInstaller {
       // Verify scip-python is runnable after install.
       // This catches the common case where the install succeeded but PATH isn't wired.
       try {
-        const enhancedPath = this.getEnhancedPathForScipPython();
+        const enhancedPath = this.getEnhancedPathForScipIndexers();
         const version = execSync("scip-python --version", {
           stdio: "pipe",
-          timeout: SCIP_PYTHON_CHECK_TIMEOUT,
+          timeout: SCIP_CHECK_TIMEOUT,
           encoding: "utf-8",
           env: {
             ...process.env,
@@ -637,11 +649,11 @@ export class RuntimePythonInstaller {
     try {
       const result = execSync("scip-python --version", {
         stdio: "pipe",
-        timeout: SCIP_PYTHON_CHECK_TIMEOUT,
+        timeout: SCIP_CHECK_TIMEOUT,
         encoding: "utf-8",
         env: {
           ...process.env,
-          PATH: this.getEnhancedPathForScipPython(),
+          PATH: this.getEnhancedPathForScipIndexers(),
         },
       });
       this.logger.info(`scip-python found in PATH (version: ${result.trim()})`);
@@ -663,10 +675,208 @@ export class RuntimePythonInstaller {
   }
 
   /**
-   * Build a PATH that includes all known scip-python install locations.
+   * Ensure scip-typescript CLI is available.
+   * Attempts to install via npm if not found and Node.js is available.
+   */
+  private async ensureScipTypeScript(): Promise<void> {
+    // Check if scip-typescript is already available
+    if (this.isScipTypeScriptAvailable()) {
+      this.logger.debug("scip-typescript CLI already available");
+      return;
+    }
+
+    // Check if npm is available
+    if (!this.isNpmAvailable()) {
+      this.logger.warn(
+        "scip-typescript not found and npm not available - will use Tree-sitter fallback for TypeScript indexing"
+      );
+      return;
+    }
+
+    // Try to install scip-typescript silently (no progress notification)
+    const installCmd = this.getScipTypeScriptInstallCommand();
+    const npmPrefix = this.getNpmPrefix();
+    const installLocation = installCmd.includes("--prefix")
+      ? npmPrefix
+      : "global";
+    this.logger.info(
+      `Installing scip-typescript via npm (location: ${installLocation})...`
+    );
+    this.logger.debug(`Install command: ${installCmd}`);
+
+    try {
+      // Install globally or locally depending on permissions
+      const env = {
+        ...process.env,
+        // Only set npm_config_prefix when we are using a prefix-based install.
+        ...(installCmd.includes("--prefix")
+          ? { npm_config_prefix: npmPrefix }
+          : {}),
+      };
+
+      execSync(installCmd, {
+        stdio: "pipe",
+        timeout: 120000, // 2 minute timeout
+        env,
+      });
+
+      // Verify scip-typescript is runnable after install.
+      try {
+        const enhancedPath = this.getEnhancedPathForScipIndexers();
+        const version = execSync("scip-typescript --version", {
+          stdio: "pipe",
+          timeout: SCIP_CHECK_TIMEOUT,
+          encoding: "utf-8",
+          env: {
+            ...process.env,
+            PATH: enhancedPath,
+          },
+        }).trim();
+        this.logger.info(`scip-typescript is runnable (version: ${version})`);
+      } catch (e) {
+        this.logger.warn(
+          `scip-typescript install completed but executable is not runnable: ${
+            e instanceof Error ? e.message : String(e)
+          }`
+        );
+      }
+
+      // Log the actual installed path (best-effort)
+      const installedPaths = this.getScipTypeScriptPaths();
+      const found = installedPaths.find((p) => fs.existsSync(p));
+      if (found) {
+        this.logger.info(`scip-typescript installed/found at: ${found}`);
+      } else {
+        this.logger.warn(
+          `scip-typescript install finished but could not locate binary. Looked in: ${installedPaths.join(
+            ", "
+          )}`
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Failed to install scip-typescript: ${
+          error instanceof Error ? error.message : "Unknown error"
+        }. ` + "Will use Tree-sitter fallback for TypeScript indexing."
+      );
+    }
+  }
+
+  /**
+   * Check if scip-typescript CLI is available in PATH.
+   */
+  private isScipTypeScriptAvailable(): boolean {
+    try {
+      const result = execSync("scip-typescript --version", {
+        stdio: "pipe",
+        timeout: SCIP_CHECK_TIMEOUT,
+        encoding: "utf-8",
+        env: {
+          ...process.env,
+          PATH: this.getEnhancedPathForScipIndexers(),
+        },
+      });
+      this.logger.info(`scip-typescript found in PATH (version: ${result.trim()})`);
+      return true;
+    } catch {
+      // Also check in npm global bin and local node_modules
+      const possiblePaths = this.getScipTypeScriptPaths();
+      for (const p of possiblePaths) {
+        if (fs.existsSync(p)) {
+          this.logger.info(`scip-typescript found at: ${p}`);
+          return true;
+        }
+      }
+      this.logger.debug(
+        `scip-typescript not found in any of: ${possiblePaths.join(", ")}`
+      );
+      return false;
+    }
+  }
+
+  /**
+   * Get possible paths where scip-typescript might be installed.
+   */
+  private getScipTypeScriptPaths(): string[] {
+    const paths: string[] = [];
+    const isWindows = process.platform === "win32";
+    const ext = isWindows ? ".cmd" : "";
+
+    // npm global bin
+    try {
+      const npmBin = execSync("npm bin -g", {
+        stdio: "pipe",
+        encoding: "utf-8",
+      }).trim();
+      paths.push(path.join(npmBin, `scip-typescript${ext}`));
+    } catch {
+      // Ignore
+    }
+
+    // Local node_modules in extension
+    paths.push(
+      path.join(
+        this.context.extensionPath,
+        "node_modules",
+        ".bin",
+        `scip-typescript${ext}`
+      )
+    );
+
+    // User's home directory npm prefix
+    const homeDir = process.env.HOME || process.env.USERPROFILE || "";
+    if (homeDir) {
+      paths.push(
+        path.join(homeDir, ".npm-global", "bin", `scip-typescript${ext}`),
+        path.join(homeDir, ".local", "bin", `scip-typescript${ext}`),
+        // npm --prefix installs to lib/node_modules/.bin, not node_modules/.bin
+        path.join(
+          homeDir,
+          ".portcullis-npm",
+          "lib",
+          "node_modules",
+          ".bin",
+          `scip-typescript${ext}`
+        ),
+        path.join(
+          homeDir,
+          ".portcullis-npm",
+          "node_modules",
+          ".bin",
+          `scip-typescript${ext}`
+        )
+      );
+    }
+
+    return paths;
+  }
+
+  /**
+   * Get the npm install command for scip-typescript.
+   * Uses --prefix for user-local install if global install might fail.
+   */
+  private getScipTypeScriptInstallCommand(): string {
+    const npmPrefix = this.getNpmPrefix();
+
+    // Codespaces is a restricted environment; be deterministic and install into a known, writable prefix.
+    if (process.env.CODESPACES) {
+      return `npm install --prefix "${npmPrefix}" @sourcegraph/scip-typescript`;
+    }
+
+    // Try global first, fall back to prefix-based install
+    if (this.canInstallGlobalNpm()) {
+      return "npm install -g @sourcegraph/scip-typescript";
+    }
+
+    // Use prefix-based install for Codespaces/restricted environments
+    return `npm install --prefix "${npmPrefix}" @sourcegraph/scip-typescript`;
+  }
+
+  /**
+   * Build a PATH that includes all known SCIP indexer install locations.
    * This is used for execSync checks inside the extension host.
    */
-  private getEnhancedPathForScipPython(): string {
+  private getEnhancedPathForScipIndexers(): string {
     const existingPath = process.env.PATH || "";
     const homeDir = process.env.HOME || process.env.USERPROFILE || "";
     const separator = process.platform === "win32" ? ";" : ":";
