@@ -751,12 +751,13 @@ class WorktreeIndexer:
             # Skip if we've already run this extractor (e.g., TypeScript handles both TS and JS)
             if extractor_id in processed_extractors:
                 print(f"[WorktreeIndexer] Skipping {lang} - already processed by shared extractor", file=sys.stderr)
-                # Still track in telemetry but with 0 additional files
+                # Still track in telemetry but with 0 additional files/symbols
                 telemetry.language_indexing_completed(
                     language=lang,
                     commit_hash_prefix=commit_hash_prefix,
                     duration_ms=0,
                     files_indexed=0,
+                    symbols_indexed=0,
                     indexer_type="scip",
                     success=True
                 )
@@ -830,6 +831,7 @@ class WorktreeIndexer:
                     commit_hash_prefix=commit_hash_prefix,
                     duration_ms=lang_duration_ms,
                     files_indexed=0,
+                    symbols_indexed=0,
                     indexer_type="unknown",
                     success=False,
                     error_type=type(e).__name__
