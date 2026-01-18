@@ -409,6 +409,115 @@ class TelemetryCollector:
             "is_incremental": indexing_type == "incremental"
         })
 
+    def commit_indexing_started(
+        self,
+        commit_hash_prefix: str,
+        languages_detected: List[str],
+        is_incremental: bool = False
+    ) -> None:
+        """
+        Track when commit indexing begins with detected languages.
+
+        Args:
+            commit_hash_prefix: First 8 chars of commit hash
+            languages_detected: List of programming languages detected/to be indexed
+            is_incremental: Whether this is an incremental index
+        """
+        self.capture("commit_indexing_started", {
+            "commit_hash_prefix": commit_hash_prefix,
+            "languages_detected": languages_detected,
+            "languages_count": len(languages_detected),
+            "is_incremental": is_incremental,
+            "has_python": "python" in languages_detected,
+            "has_typescript": "typescript" in languages_detected,
+            "has_javascript": "javascript" in languages_detected,
+        })
+
+    def commit_indexing_completed(
+        self,
+        commit_hash_prefix: str,
+        duration_ms: float,
+        languages_indexed: List[str],
+        files_by_language: Dict[str, int],
+        total_files: int,
+        total_symbols: int = 0,
+        success: bool = True,
+        is_incremental: bool = False,
+        error_type: Optional[str] = None,
+        error_message: Optional[str] = None
+    ) -> None:
+        """
+        Track commit indexing completion with language-specific file counts.
+
+        Args:
+            commit_hash_prefix: First 8 chars of commit hash
+            duration_ms: Total indexing duration in milliseconds
+            languages_indexed: List of languages that were indexed
+            files_by_language: Dict mapping language -> number of files indexed
+            total_files: Total number of files indexed across all languages
+            total_symbols: Total number of symbols extracted
+            success: Whether indexing succeeded
+            is_incremental: Whether this was an incremental index
+            error_type: Type of error if failed
+            error_message: Error message if failed
+        """
+        self.capture("commit_indexing_completed", {
+            "commit_hash_prefix": commit_hash_prefix,
+            "duration_ms": round(duration_ms, 2),
+            "languages_indexed": languages_indexed,
+            "languages_count": len(languages_indexed),
+            "files_by_language": files_by_language,
+            "total_files": total_files,
+            "total_symbols": total_symbols,
+            "success": success,
+            "is_incremental": is_incremental,
+            "error_type": error_type,
+            "error_message": error_message[:200] if error_message else None,
+            # Convenience fields for filtering in PostHog
+            "python_files": files_by_language.get("python", 0),
+            "typescript_files": files_by_language.get("typescript", 0),
+            "javascript_files": files_by_language.get("javascript", 0),
+            "has_multi_language": len(languages_indexed) > 1,
+        })
+
+    def language_indexing_completed(
+        self,
+        language: str,
+        commit_hash_prefix: str,
+        duration_ms: float,
+        files_indexed: int,
+        symbols_indexed: int = 0,
+        indexer_type: str = "scip",
+        success: bool = True,
+        error_type: Optional[str] = None
+    ) -> None:
+        """
+        Track per-language indexing within a commit.
+
+        This provides granular insight into how each language's indexer performs.
+
+        Args:
+            language: Programming language (python, typescript, etc.)
+            commit_hash_prefix: First 8 chars of commit hash
+            duration_ms: Duration for this language's indexing
+            files_indexed: Number of files indexed for this language
+            symbols_indexed: Number of symbols extracted for this language
+            indexer_type: Type of indexer used ("scip" or "tree-sitter")
+            success: Whether this language's indexing succeeded
+            error_type: Type of error if failed
+        """
+        self.capture("language_indexing_completed", {
+            "language": language,
+            "commit_hash_prefix": commit_hash_prefix,
+            "duration_ms": round(duration_ms, 2),
+            "files_indexed": files_indexed,
+            "symbols_indexed": symbols_indexed,
+            "indexer_type": indexer_type,
+            "success": success,
+            "error_type": error_type,
+            "using_scip": indexer_type == "scip",
+        })
+
     def safety_check_completed(
         self,
         tool_name: str,

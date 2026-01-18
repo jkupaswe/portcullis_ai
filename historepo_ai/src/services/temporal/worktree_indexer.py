@@ -682,26 +682,36 @@ class WorktreeIndexer:
     ) -> Optional[Dict[str, Any]]:
         """
         Run SCIP indexer(s) in a worktree directory.
-        
+
         Args:
             worktree_path: Path to the worktree (already at correct commit)
             commit_hash: The commit hash (for metadata)
             languages: Languages to index
             extractor_factory: Factory to create extractors
-            
+
         Returns:
             Combined index data from all languages, with resolved symbol names
         """
+        commit_start_time = time.time()
+        commit_hash_prefix = commit_hash[:8]
+
         # Detect languages if not specified
         if not languages:
             languages = self._detect_languages(worktree_path)
             print(f"[WorktreeIndexer] Auto-detected languages: {languages}", file=sys.stderr)
-        
+
         if not languages:
-            print(f"[WorktreeIndexer] No supported languages found in {worktree_path}", 
+            print(f"[WorktreeIndexer] No supported languages found in {worktree_path}",
                   file=sys.stderr)
             return None
-        
+
+        # Track indexing start with detected languages
+        telemetry.commit_indexing_started(
+            commit_hash_prefix=commit_hash_prefix,
+            languages_detected=languages,
+            is_incremental=False
+        )
+
         # Combined index
         combined_index = {
             "metadata": {
@@ -714,28 +724,41 @@ class WorktreeIndexer:
             "documents": [],
             "external_symbols": []
         }
-        
+
         # Get extractors for the worktree
         if extractor_factory:
             extractors = extractor_factory(worktree_path)
         else:
             extractors = self._get_default_extractors(worktree_path)
-        
+
+        # Track files indexed per language
+        files_by_language: Dict[str, int] = {}
+        languages_indexed: List[str] = []
+
         # Run each language's indexer
         for lang in languages:
             if lang not in extractors:
                 print(f"[WorktreeIndexer] No extractor for {lang}", file=sys.stderr)
                 continue
-            
+
             extractor = extractors[lang]
-            
+            lang_start_time = time.time()
+            docs_before = len(combined_index["documents"])
+
             try:
-                print(f"[WorktreeIndexer] Running {lang} indexer in {worktree_path}", 
+                print(f"[WorktreeIndexer] Running {lang} indexer in {worktree_path}",
                       file=sys.stderr)
-                
+
+                # Determine indexer type (SCIP vs Tree-sitter)
+                indexer_type = "scip"
+                if hasattr(extractor, '_using_fallback') and extractor._using_fallback:
+                    indexer_type = "tree-sitter"
+                elif hasattr(extractor, 'is_available') and not extractor.is_available():
+                    indexer_type = "tree-sitter"
+
                 # Index the repository
                 index = await extractor.index_repository(commit_hash)
-                
+
                 # Convert to dict if needed
                 if hasattr(index, 'documents'):
                     # It's an Index object
@@ -746,16 +769,59 @@ class WorktreeIndexer:
                     # Already a dict
                     for doc in index.get("documents", []):
                         combined_index["documents"].append(doc)
-                
-                print(f"[WorktreeIndexer] {lang} indexed: {len(combined_index['documents'])} documents so far", 
+
+                # Track files indexed for this language
+                docs_after = len(combined_index["documents"])
+                lang_files = docs_after - docs_before
+                files_by_language[lang] = lang_files
+                languages_indexed.append(lang)
+
+                lang_duration_ms = (time.time() - lang_start_time) * 1000
+
+                # Track per-language indexing completion
+                telemetry.language_indexing_completed(
+                    language=lang,
+                    commit_hash_prefix=commit_hash_prefix,
+                    duration_ms=lang_duration_ms,
+                    files_indexed=lang_files,
+                    indexer_type=indexer_type,
+                    success=True
+                )
+
+                print(f"[WorktreeIndexer] {lang} indexed: {len(combined_index['documents'])} documents so far",
                       file=sys.stderr)
-                          
+
             except Exception as e:
+                lang_duration_ms = (time.time() - lang_start_time) * 1000
                 print(f"[WorktreeIndexer] Error indexing {lang}: {e}", file=sys.stderr)
                 traceback.print_exc()
+
+                # Track per-language indexing failure
+                telemetry.language_indexing_completed(
+                    language=lang,
+                    commit_hash_prefix=commit_hash_prefix,
+                    duration_ms=lang_duration_ms,
+                    files_indexed=0,
+                    indexer_type="unknown",
+                    success=False,
+                    error_type=type(e).__name__
+                )
         
         if not combined_index["documents"]:
             print(f"[WorktreeIndexer] No documents indexed for {commit_hash[:8]}", file=sys.stderr)
+            # Track failed indexing (no documents)
+            commit_duration_ms = (time.time() - commit_start_time) * 1000
+            telemetry.commit_indexing_completed(
+                commit_hash_prefix=commit_hash_prefix,
+                duration_ms=commit_duration_ms,
+                languages_indexed=languages_indexed,
+                files_by_language=files_by_language,
+                total_files=0,
+                success=False,
+                is_incremental=False,
+                error_type="NoDocumentsIndexed",
+                error_message="No documents were indexed for any language"
+            )
             return None
         
         # ============== RESOLVE LOCAL SYMBOLS ==============
@@ -806,11 +872,25 @@ class WorktreeIndexer:
             print(f"[WorktreeIndexer] Source resolver not available, local symbols will remain unresolved", 
                   file=sys.stderr)
         
-        print(f"[WorktreeIndexer] Combined index: {len(combined_index['documents'])} documents", 
+        print(f"[WorktreeIndexer] Combined index: {len(combined_index['documents'])} documents",
               file=sys.stderr)
-        
+
+        # Track overall commit indexing completion
+        commit_duration_ms = (time.time() - commit_start_time) * 1000
+        total_files = len(combined_index["documents"])
+
+        telemetry.commit_indexing_completed(
+            commit_hash_prefix=commit_hash_prefix,
+            duration_ms=commit_duration_ms,
+            languages_indexed=languages_indexed,
+            files_by_language=files_by_language,
+            total_files=total_files,
+            success=True,
+            is_incremental=False
+        )
+
         return combined_index
-    
+
     def _detect_languages(self, path: str) -> List[str]:
         """Detect programming languages in a directory."""
         language_extensions = {
