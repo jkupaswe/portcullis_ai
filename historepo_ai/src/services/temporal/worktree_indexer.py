@@ -962,19 +962,49 @@ class WorktreeIndexer:
             import traceback
             traceback.print_exc()
         
-        # Add TypeScript extractor if available
+        # Add TypeScript extractor with fallback support
         try:
-            from services.scip.typescript_scip_extractor import TypeScriptSCIPExtractor
-            ts_extractor = TypeScriptSCIPExtractor(repo_path)
+            from services.scip.typescript_scip_extractor import TypeScriptSCIPExtractorWithFallback
+            ts_extractor = TypeScriptSCIPExtractorWithFallback(repo_path)
+            ts_available = ts_extractor.is_available()
+
+            # Track TypeScript indexer selection
+            telemetry.indexer_selected(
+                language="typescript",
+                indexer_type="scip" if ts_available else "tree-sitter",
+                scip_available=ts_available,
+                fallback_reason=None if ts_available else "scip-typescript not installed - using fallback"
+            )
+
+            # Always add the extractor - it handles fallback internally
             if self._store is not None and self._repo_id is not None:
                 ts_extractor.set_store(self._store, self._repo_id)
             extractors['typescript'] = ts_extractor
             extractors['javascript'] = ts_extractor  # Same extractor handles both
-            print(f"[WorktreeIndexer] Added typescript/javascript extractor", file=sys.stderr)
-        except ImportError:
-            pass  # TypeScript extractor not available
+
+            if ts_available:
+                print(f"[WorktreeIndexer] Added typescript/javascript extractor (scip-typescript available)", file=sys.stderr)
+            else:
+                print(f"[WorktreeIndexer] Added typescript/javascript extractor (using fallback, scip-typescript not available)", file=sys.stderr)
+                print(f"[WorktreeIndexer] Install scip-typescript for better indexing: npm install -g @sourcegraph/scip-typescript", file=sys.stderr)
+        except ImportError as e:
+            print(f"[WorktreeIndexer] Could not import TypeScriptSCIPExtractor: {e}", file=sys.stderr)
+            telemetry.indexer_selected(
+                language="typescript",
+                indexer_type="none",
+                scip_available=False,
+                fallback_reason=f"ImportError: {str(e)[:100]}"
+            )
         except Exception as e:
             print(f"[WorktreeIndexer] Error creating typescript extractor: {e}", file=sys.stderr)
+            import traceback
+            traceback.print_exc()
+            telemetry.indexer_selected(
+                language="typescript",
+                indexer_type="none",
+                scip_available=False,
+                fallback_reason=f"Error: {str(e)[:100]}"
+            )
         
         print(f"[WorktreeIndexer] Returning {len(extractors)} extractors: {list(extractors.keys())}", file=sys.stderr)
         return extractors
