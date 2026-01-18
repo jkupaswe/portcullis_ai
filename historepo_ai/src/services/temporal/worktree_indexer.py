@@ -10,7 +10,7 @@ import time
 import asyncio
 import traceback
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Any, Tuple, Callable
+from typing import Dict, List, Optional, Any, Tuple, Callable, Set
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -487,7 +487,6 @@ class WorktreeIndexer:
 
         except Exception as e:
             duration = time.time() - start_time
-            import traceback
             traceback.print_exc()
             telemetry.commit_indexed(
                 indexing_type="full",
@@ -737,7 +736,7 @@ class WorktreeIndexer:
 
         # Track which extractors we've already run (to avoid running same extractor twice)
         # This is important because TypeScript extractor handles both .ts and .js files
-        processed_extractors: set = set()
+        processed_extractors: Set[int] = set()
 
         # Run each language's indexer
         for lang in languages:
@@ -771,15 +770,15 @@ class WorktreeIndexer:
                 print(f"[WorktreeIndexer] Running {lang} indexer in {worktree_path}",
                       file=sys.stderr)
 
-                # Determine indexer type (SCIP vs Tree-sitter)
+                # Index the repository
+                index = await extractor.index_repository(commit_hash)
+
+                # Determine indexer type AFTER indexing (fallback may have been used)
                 indexer_type = "scip"
                 if hasattr(extractor, '_using_fallback') and extractor._using_fallback:
                     indexer_type = "tree-sitter"
                 elif hasattr(extractor, 'is_available') and not extractor.is_available():
                     indexer_type = "tree-sitter"
-
-                # Index the repository
-                index = await extractor.index_repository(commit_hash)
 
                 # Convert to dict if needed and count symbols
                 total_symbols = 0
@@ -989,7 +988,6 @@ class WorktreeIndexer:
             print(f"[WorktreeIndexer] Could not import PythonSCIPExtractor: {e}", file=sys.stderr)
         except Exception as e:
             print(f"[WorktreeIndexer] Error creating python extractor: {e}", file=sys.stderr)
-            import traceback
             traceback.print_exc()
         
         # Add TypeScript extractor with fallback support
@@ -1027,7 +1025,6 @@ class WorktreeIndexer:
             )
         except Exception as e:
             print(f"[WorktreeIndexer] Error creating typescript extractor: {e}", file=sys.stderr)
-            import traceback
             traceback.print_exc()
             telemetry.indexer_selected(
                 language="typescript",

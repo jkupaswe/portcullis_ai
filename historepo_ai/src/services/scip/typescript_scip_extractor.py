@@ -7,7 +7,7 @@ scip-typescript provides:
 - Module resolution
 - Declaration file (.d.ts) support
 """
-from typing import Optional, List
+from typing import Optional
 from .base_scip_extractor import SCIPExtractor, SCIPIndexerConfig
 from models.scip_schemas import Language, Document, SymbolInformation, Occurrence, SymbolRole, Index, Metadata
 
@@ -156,6 +156,8 @@ class TypeScriptSCIPExtractorWithFallback(TypeScriptSCIPExtractor):
                 from services.extractors.languages.typescript_extractor import TypeScriptExtractor
                 self._tree_sitter_fallback = TypeScriptExtractor()
             except ImportError:
+                # Tree-sitter fallback not available; _tree_sitter_fallback remains None
+                # which is checked by callers before use
                 pass
         return self._tree_sitter_fallback
 

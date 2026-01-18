@@ -446,7 +446,6 @@ class TemporalSCIPService:
                 )
             except Exception as e:
                 print(f"[ExtractorFactory] Error creating typescript extractor: {e}", file=sys.stderr)
-                import traceback
                 traceback.print_exc()
                 telemetry.indexer_selected(
                     language="typescript",
@@ -4767,7 +4766,6 @@ class TemporalSCIPService:
                   
         except Exception as e:
             print(f"[TemporalSCIP] Failed to load analysis state: {e}", file=sys.stderr)
-            import traceback
             traceback.print_exc()
 
     # ============== Helper Methods ==============
