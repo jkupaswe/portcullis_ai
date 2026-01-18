@@ -173,16 +173,16 @@ class TypeScriptSCIPExtractorWithFallback(TypeScriptSCIPExtractor):
         if self.is_available():
             try:
                 self._using_fallback = False
-                print(f"[TypeScriptSCIPExtractor] Using scip-typescript for indexing", file=sys.stderr)
+                print(f"[TypeScriptSCIP] Using SCIP indexer (full semantic analysis)", file=sys.stderr)
                 return await super().index_repository(commit_hash, incremental)
             except Exception as e:
-                print(f"[TypeScriptSCIPExtractor] SCIP indexing failed: {e}, trying fallback", file=sys.stderr)
+                print(f"[TypeScriptSCIP] SCIP indexing failed: {e}, trying fallback", file=sys.stderr)
 
         # Fall back to Tree-sitter
         fallback = self._get_tree_sitter_fallback()
         if fallback:
             self._using_fallback = True
-            print(f"[TypeScriptSCIPExtractor] Using Tree-sitter fallback", file=sys.stderr)
+            print(f"[TypeScriptSCIP] Using Tree-sitter fallback (scip-typescript not available)", file=sys.stderr)
             # Tree-sitter extractors work differently, need to adapt
             # For now, return empty index with metadata
             return Index(
@@ -196,7 +196,7 @@ class TypeScriptSCIPExtractorWithFallback(TypeScriptSCIPExtractor):
             )
 
         # No fallback available - return empty index
-        print(f"[TypeScriptSCIPExtractor] No SCIP or fallback available, returning empty index", file=sys.stderr)
+        print(f"[TypeScriptSCIP] No SCIP or fallback available, returning empty index", file=sys.stderr)
         return Index(
             metadata=Metadata(
                 version=1,
