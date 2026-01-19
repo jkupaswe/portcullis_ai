@@ -10,7 +10,7 @@ import time
 import asyncio
 import traceback
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Any, Tuple, Callable
+from typing import Dict, List, Optional, Any, Tuple, Callable, Set
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -487,7 +487,6 @@ class WorktreeIndexer:
 
         except Exception as e:
             duration = time.time() - start_time
-            import traceback
             traceback.print_exc()
             telemetry.commit_indexed(
                 indexing_type="full",
@@ -682,26 +681,36 @@ class WorktreeIndexer:
     ) -> Optional[Dict[str, Any]]:
         """
         Run SCIP indexer(s) in a worktree directory.
-        
+
         Args:
             worktree_path: Path to the worktree (already at correct commit)
             commit_hash: The commit hash (for metadata)
             languages: Languages to index
             extractor_factory: Factory to create extractors
-            
+
         Returns:
             Combined index data from all languages, with resolved symbol names
         """
+        commit_start_time = time.time()
+        commit_hash_prefix = commit_hash[:8]
+
         # Detect languages if not specified
         if not languages:
             languages = self._detect_languages(worktree_path)
             print(f"[WorktreeIndexer] Auto-detected languages: {languages}", file=sys.stderr)
-        
+
         if not languages:
-            print(f"[WorktreeIndexer] No supported languages found in {worktree_path}", 
+            print(f"[WorktreeIndexer] No supported languages found in {worktree_path}",
                   file=sys.stderr)
             return None
-        
+
+        # Track indexing start with detected languages
+        telemetry.commit_indexing_started(
+            commit_hash_prefix=commit_hash_prefix,
+            languages_detected=languages,
+            is_incremental=False
+        )
+
         # Combined index
         combined_index = {
             "metadata": {
@@ -714,48 +723,134 @@ class WorktreeIndexer:
             "documents": [],
             "external_symbols": []
         }
-        
+
         # Get extractors for the worktree
         if extractor_factory:
             extractors = extractor_factory(worktree_path)
         else:
             extractors = self._get_default_extractors(worktree_path)
-        
+
+        # Track files indexed per language
+        files_by_language: Dict[str, int] = {}
+        languages_indexed: List[str] = []
+
+        # Track which extractors we've already run (to avoid running same extractor twice)
+        # This is important because TypeScript extractor handles both .ts and .js files
+        processed_extractors: Set[int] = set()
+
         # Run each language's indexer
         for lang in languages:
             if lang not in extractors:
                 print(f"[WorktreeIndexer] No extractor for {lang}", file=sys.stderr)
                 continue
-            
+
             extractor = extractors[lang]
-            
+            extractor_id = id(extractor)  # Use object id to detect same instance
+
+            # Skip if we've already run this extractor (e.g., TypeScript handles both TS and JS)
+            if extractor_id in processed_extractors:
+                print(f"[WorktreeIndexer] Skipping {lang} - already processed by shared extractor", file=sys.stderr)
+                # Still track in telemetry but with 0 additional files/symbols
+                telemetry.language_indexing_completed(
+                    language=lang,
+                    commit_hash_prefix=commit_hash_prefix,
+                    duration_ms=0,
+                    files_indexed=0,
+                    symbols_indexed=0,
+                    indexer_type="scip",
+                    success=True
+                )
+                continue
+
+            processed_extractors.add(extractor_id)
+            lang_start_time = time.time()
+            docs_before = len(combined_index["documents"])
+
             try:
-                print(f"[WorktreeIndexer] Running {lang} indexer in {worktree_path}", 
+                print(f"[WorktreeIndexer] Running {lang} indexer in {worktree_path}",
                       file=sys.stderr)
-                
+
                 # Index the repository
                 index = await extractor.index_repository(commit_hash)
-                
-                # Convert to dict if needed
+
+                # Determine indexer type AFTER indexing (fallback may have been used)
+                indexer_type = "scip"
+                if hasattr(extractor, '_using_fallback') and extractor._using_fallback:
+                    indexer_type = "tree-sitter"
+                elif hasattr(extractor, 'is_available') and not extractor.is_available():
+                    indexer_type = "tree-sitter"
+
+                # Convert to dict if needed and count symbols
+                total_symbols = 0
                 if hasattr(index, 'documents'):
                     # It's an Index object
                     for doc in index.documents:
                         doc_dict = self._document_to_dict(doc)
                         combined_index["documents"].append(doc_dict)
+                        # Count symbols (occurrences that are definitions)
+                        total_symbols += len([o for o in doc_dict.get("occurrences", [])
+                                            if o.get("symbol_roles", 0) & 1])  # 1 = Definition role
                 elif isinstance(index, dict):
                     # Already a dict
                     for doc in index.get("documents", []):
                         combined_index["documents"].append(doc)
-                
-                print(f"[WorktreeIndexer] {lang} indexed: {len(combined_index['documents'])} documents so far", 
+                        total_symbols += len([o for o in doc.get("occurrences", [])
+                                            if o.get("symbol_roles", 0) & 1])
+
+                # Track files indexed for this language
+                docs_after = len(combined_index["documents"])
+                lang_files = docs_after - docs_before
+                files_by_language[lang] = lang_files
+                languages_indexed.append(lang)
+
+                lang_duration_ms = (time.time() - lang_start_time) * 1000
+
+                # Track per-language indexing completion with symbol count
+                telemetry.language_indexing_completed(
+                    language=lang,
+                    commit_hash_prefix=commit_hash_prefix,
+                    duration_ms=lang_duration_ms,
+                    files_indexed=lang_files,
+                    symbols_indexed=total_symbols,
+                    indexer_type=indexer_type,
+                    success=True
+                )
+
+                print(f"[WorktreeIndexer] {lang} indexed: {lang_files} files, {total_symbols} symbols",
                       file=sys.stderr)
-                          
+
             except Exception as e:
+                lang_duration_ms = (time.time() - lang_start_time) * 1000
                 print(f"[WorktreeIndexer] Error indexing {lang}: {e}", file=sys.stderr)
                 traceback.print_exc()
+
+                # Track per-language indexing failure
+                telemetry.language_indexing_completed(
+                    language=lang,
+                    commit_hash_prefix=commit_hash_prefix,
+                    duration_ms=lang_duration_ms,
+                    files_indexed=0,
+                    symbols_indexed=0,
+                    indexer_type="unknown",
+                    success=False,
+                    error_type=type(e).__name__
+                )
         
         if not combined_index["documents"]:
             print(f"[WorktreeIndexer] No documents indexed for {commit_hash[:8]}", file=sys.stderr)
+            # Track failed indexing (no documents)
+            commit_duration_ms = (time.time() - commit_start_time) * 1000
+            telemetry.commit_indexing_completed(
+                commit_hash_prefix=commit_hash_prefix,
+                duration_ms=commit_duration_ms,
+                languages_indexed=languages_indexed,
+                files_by_language=files_by_language,
+                total_files=0,
+                success=False,
+                is_incremental=False,
+                error_type="NoDocumentsIndexed",
+                error_message="No documents were indexed for any language"
+            )
             return None
         
         # ============== RESOLVE LOCAL SYMBOLS ==============
@@ -806,11 +901,25 @@ class WorktreeIndexer:
             print(f"[WorktreeIndexer] Source resolver not available, local symbols will remain unresolved", 
                   file=sys.stderr)
         
-        print(f"[WorktreeIndexer] Combined index: {len(combined_index['documents'])} documents", 
+        print(f"[WorktreeIndexer] Combined index: {len(combined_index['documents'])} documents",
               file=sys.stderr)
-        
+
+        # Track overall commit indexing completion
+        commit_duration_ms = (time.time() - commit_start_time) * 1000
+        total_files = len(combined_index["documents"])
+
+        telemetry.commit_indexing_completed(
+            commit_hash_prefix=commit_hash_prefix,
+            duration_ms=commit_duration_ms,
+            languages_indexed=languages_indexed,
+            files_by_language=files_by_language,
+            total_files=total_files,
+            success=True,
+            is_incremental=False
+        )
+
         return combined_index
-    
+
     def _detect_languages(self, path: str) -> List[str]:
         """Detect programming languages in a directory."""
         language_extensions = {
@@ -879,22 +988,50 @@ class WorktreeIndexer:
             print(f"[WorktreeIndexer] Could not import PythonSCIPExtractor: {e}", file=sys.stderr)
         except Exception as e:
             print(f"[WorktreeIndexer] Error creating python extractor: {e}", file=sys.stderr)
-            import traceback
             traceback.print_exc()
         
-        # Add TypeScript extractor if available
+        # Add TypeScript extractor with fallback support
         try:
-            from services.scip.typescript_scip_extractor import TypeScriptSCIPExtractor
-            ts_extractor = TypeScriptSCIPExtractor(repo_path)
+            from services.scip.typescript_scip_extractor import TypeScriptSCIPExtractorWithFallback
+            ts_extractor = TypeScriptSCIPExtractorWithFallback(repo_path)
+            ts_available = ts_extractor.is_available()
+
+            # Track TypeScript indexer selection
+            telemetry.indexer_selected(
+                language="typescript",
+                indexer_type="scip" if ts_available else "tree-sitter",
+                scip_available=ts_available,
+                fallback_reason=None if ts_available else "scip-typescript not installed - using fallback"
+            )
+
+            # Always add the extractor - it handles fallback internally
             if self._store is not None and self._repo_id is not None:
                 ts_extractor.set_store(self._store, self._repo_id)
             extractors['typescript'] = ts_extractor
             extractors['javascript'] = ts_extractor  # Same extractor handles both
-            print(f"[WorktreeIndexer] Added typescript/javascript extractor", file=sys.stderr)
-        except ImportError:
-            pass  # TypeScript extractor not available
+
+            if ts_available:
+                print(f"[WorktreeIndexer] Added typescript/javascript extractor (scip-typescript available)", file=sys.stderr)
+            else:
+                print(f"[WorktreeIndexer] Added typescript/javascript extractor (using fallback, scip-typescript not available)", file=sys.stderr)
+                print(f"[WorktreeIndexer] Install scip-typescript for better indexing: npm install -g @sourcegraph/scip-typescript", file=sys.stderr)
+        except ImportError as e:
+            print(f"[WorktreeIndexer] Could not import TypeScriptSCIPExtractor: {e}", file=sys.stderr)
+            telemetry.indexer_selected(
+                language="typescript",
+                indexer_type="none",
+                scip_available=False,
+                fallback_reason=f"ImportError: {str(e)[:100]}"
+            )
         except Exception as e:
             print(f"[WorktreeIndexer] Error creating typescript extractor: {e}", file=sys.stderr)
+            traceback.print_exc()
+            telemetry.indexer_selected(
+                language="typescript",
+                indexer_type="none",
+                scip_available=False,
+                fallback_reason=f"Error: {str(e)[:100]}"
+            )
         
         print(f"[WorktreeIndexer] Returning {len(extractors)} extractors: {list(extractors.keys())}", file=sys.stderr)
         return extractors

@@ -528,6 +528,81 @@ class TelemetryService {
             timestamp_ms: Date.now()
         });
     }
+
+    // -------------------------------------------------------------------------
+    // SCIP Indexer Tracking
+    // -------------------------------------------------------------------------
+
+    /**
+     * Track SCIP indexer availability check at startup.
+     * Reports which indexers are already installed vs need installation.
+     */
+    scipIndexerAvailability(properties: {
+        language: 'python' | 'typescript';
+        isAvailable: boolean;
+        version?: string;
+        installedPath?: string;
+    }): void {
+        this.capture('scip_indexer_availability', {
+            language: properties.language,
+            is_available: properties.isAvailable,
+            version: properties.version,
+            installed_path_present: !!properties.installedPath,
+        });
+    }
+
+    /**
+     * Track SCIP indexer installation attempt.
+     */
+    scipIndexerInstallAttempted(properties: {
+        language: 'python' | 'typescript';
+        installLocation: 'global' | 'prefix' | 'local';
+        npmAvailable: boolean;
+    }): void {
+        this.capture('scip_indexer_install_attempted', {
+            language: properties.language,
+            install_location: properties.installLocation,
+            npm_available: properties.npmAvailable,
+        });
+    }
+
+    /**
+     * Track SCIP indexer installation result.
+     */
+    scipIndexerInstallCompleted(properties: {
+        language: 'python' | 'typescript';
+        success: boolean;
+        durationMs: number;
+        errorMessage?: string;
+        errorType?: string;
+        version?: string;
+        installLocation?: string;
+    }): void {
+        this.capture('scip_indexer_install_completed', {
+            language: properties.language,
+            success: properties.success,
+            duration_ms: properties.durationMs,
+            error_message: properties.errorMessage?.substring(0, 500),
+            error_type: properties.errorType,
+            version: properties.version,
+            install_location: properties.installLocation,
+        });
+    }
+
+    /**
+     * Track when SCIP indexer is skipped (e.g., npm not available).
+     */
+    scipIndexerSkipped(properties: {
+        language: 'python' | 'typescript';
+        reason: 'npm_unavailable' | 'already_installed' | 'install_failed';
+        fallback: 'tree_sitter';
+    }): void {
+        this.capture('scip_indexer_skipped', {
+            language: properties.language,
+            reason: properties.reason,
+            fallback: properties.fallback,
+        });
+    }
 }
 
 // Singleton export
