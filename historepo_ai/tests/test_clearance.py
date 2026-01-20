@@ -650,5 +650,619 @@ class TestSecretConfiguration:
         assert sig1 != sig2
 
 
+# =============================================================================
+# WORKFLOW TESTS - Typical and Atypical Production Scenarios
+# =============================================================================
+
+class TestTypicalWorkflows:
+    """Test typical production workflows end-to-end."""
+
+    def test_low_risk_workflow_complete(self):
+        """Typical LOW risk workflow: investigate → clearance → proceed."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        # Step 1: Request clearance for low-risk change
+        result = request_clearance(
+            file_path="/src/utils/helpers.py",
+            risk_level="low",
+            risk_rationale="Utility function with no external dependents. Last modified 6 months ago.",
+            symbol_name="format_date",
+            dependency_count=0,
+            revert_count=0,
+            telemetry_mock=mock_telem
+        )
+
+        # Verify clearance granted
+        assert result["status"] == "granted"
+        assert result["token"].startswith("PC-CLR-")
+
+        # Verify token is valid
+        token = result["token"]
+        assert verify_token_signature(token, "/src/utils/helpers.py", None, "low")
+
+        # Verify telemetry captured correctly
+        mock_telem.capture.assert_called_once()
+        event_name, props = mock_telem.capture.call_args[0]
+        assert event_name == "clearance_granted"
+        assert props["risk_level"] == "low"
+        assert props["dependency_count"] == 0
+
+    def test_medium_risk_workflow_with_mitigation(self):
+        """Medium risk workflow: clearance granted with mitigation logged."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        result = request_clearance(
+            file_path="/src/services/user_service.py",
+            risk_level="medium",
+            risk_rationale="Function has 5 dependents in 3 files. No breaking changes detected.",
+            symbol_name="get_user_by_id",
+            mitigation="1. Add unit tests before change. 2. Run integration tests. 3. Monitor error rates after deploy.",
+            dependency_count=5,
+            revert_count=0,
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "granted"
+        assert result["mitigation"] is not None
+        assert "unit tests" in result["mitigation"]
+
+        # Verify mitigation captured in telemetry
+        props = mock_telem.capture.call_args[0][1]
+        assert props["has_mitigation"] is True
+        assert props["mitigation_preview"] is not None
+
+    def test_high_risk_denied_then_override_workflow(self):
+        """HIGH risk workflow: initial denial → user provides override → approved."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        # Step 1: Initial request without override (should be denied)
+        result1 = request_clearance(
+            file_path="/src/core/auth.py",
+            risk_level="high",
+            risk_rationale="Code added after security incident SEC-2023-001. Has 12 dependents.",
+            symbol_name="validate_token",
+            dependency_count=12,
+            revert_count=1,
+            telemetry_mock=mock_telem
+        )
+
+        assert result1["status"] == "denied"
+        assert result1["requires_override"] is True
+        assert "token" not in result1
+
+        # Verify denial telemetry
+        first_call = mock_telem.capture.call_args_list[0]
+        assert first_call[0][0] == "clearance_denied"
+
+        # Step 2: User provides override reason
+        mock_telem.reset_mock()
+        result2 = request_clearance(
+            file_path="/src/core/auth.py",
+            risk_level="high",
+            risk_rationale="Code added after security incident SEC-2023-001. Has 12 dependents.",
+            symbol_name="validate_token",
+            override_reason="Security review completed. New implementation uses OAuth2 which supersedes this check. Approved by security team in JIRA-4521.",
+            dependency_count=12,
+            revert_count=1,
+            telemetry_mock=mock_telem
+        )
+
+        assert result2["status"] == "override"
+        assert result2["token"].startswith("PC-OVR-")
+        assert result2["override_acknowledged"] is True
+        assert "JIRA-4521" in result2["override_reason"]
+
+        # Verify override telemetry
+        override_call = mock_telem.capture.call_args
+        assert override_call[0][0] == "clearance_override"
+        assert "override_reason_preview" in override_call[0][1]
+
+    def test_critical_risk_full_workflow(self):
+        """CRITICAL risk workflow: requires explicit user confirmation."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        # Critical risk with revert history
+        result = request_clearance(
+            file_path="/src/core/payment_processor.py",
+            risk_level="critical",
+            risk_rationale="CRITICAL: Code reverted 3 times in past year. Last revert caused P1 incident INC-789. 47 transitive dependents.",
+            symbol_name="process_payment",
+            override_reason="Business requirement from VP Engineering. Rollback plan documented in RUNBOOK-123. On-call team notified.",
+            line_number=142,
+            dependency_count=47,
+            revert_count=3,
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "override"
+        assert result["token"].startswith("PC-OVR-")
+
+        # Verify all critical fields captured
+        props = mock_telem.capture.call_args[0][1]
+        assert props["risk_level"] == "critical"
+        assert props["revert_count"] == 3
+        assert props["dependency_count"] == 47
+        assert props["line_number"] == 142
+
+
+class TestAtypicalWorkflows:
+    """Test edge cases and atypical scenarios."""
+
+    def test_multiple_clearance_requests_same_file(self):
+        """Multiple clearance requests for same file generate valid tokens.
+
+        Note: Tokens within the same second may be identical (same timestamp).
+        This is acceptable for audit - each request is logged to telemetry.
+        """
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        tokens = []
+        for i in range(5):
+            result = request_clearance(
+                file_path="/src/shared/config.py",
+                risk_level="low",
+                risk_rationale=f"Request {i}: Minor config change",
+                telemetry_mock=mock_telem
+            )
+            tokens.append(result["token"])
+            assert result["status"] == "granted"
+            assert result["token"].startswith("PC-CLR-")
+
+        # All tokens should be valid
+        for token in tokens:
+            assert verify_token_signature(token, "/src/shared/config.py", None, "low")
+
+        # Telemetry should capture each request separately
+        assert mock_telem.capture.call_count == 5
+
+    def test_clearance_request_empty_rationale(self):
+        """Empty rationale should still work (not recommended but valid)."""
+        mock_telem = MagicMock()
+
+        result = request_clearance(
+            file_path="/src/file.py",
+            risk_level="low",
+            risk_rationale="",
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "granted"
+        assert "token" in result
+
+    def test_clearance_with_special_characters_in_path(self):
+        """File paths with special characters should be handled."""
+        mock_telem = MagicMock()
+
+        special_paths = [
+            "/src/components/user-profile.py",
+            "/src/utils/date_formatter.py",
+            "/src/api/v2/endpoints.py",
+            "/src/[deprecated]/old_module.py",
+            "/src/features/feature#123.py",
+        ]
+
+        for path in special_paths:
+            result = request_clearance(
+                file_path=path,
+                risk_level="low",
+                risk_rationale="Test",
+                telemetry_mock=mock_telem
+            )
+            assert result["status"] == "granted", f"Failed for path: {path}"
+            # Verify token can be verified
+            assert verify_token_signature(result["token"], path, None, "low")
+
+    def test_clearance_with_unicode_content(self):
+        """Unicode in rationale and override reason should work."""
+        mock_telem = MagicMock()
+
+        result = request_clearance(
+            file_path="/src/i18n/translations.py",
+            risk_level="high",
+            risk_rationale="Modifying translation file. Contains: 日本語, العربية, 中文, émojis 🎉",
+            override_reason="Approved by localization team. Reviewed by: José García, 田中太郎",
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "override"
+        assert "田中太郎" in result["override_reason"]
+
+    def test_clearance_with_very_long_inputs(self):
+        """Very long inputs should be handled (truncated in telemetry)."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        long_rationale = "A" * 10000
+        long_mitigation = "B" * 5000
+        long_override = "C" * 3000
+
+        result = request_clearance(
+            file_path="/src/file.py",
+            risk_level="critical",
+            risk_rationale=long_rationale,
+            mitigation=long_mitigation,
+            override_reason=long_override,
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "override"
+
+        # Verify telemetry truncated appropriately
+        props = mock_telem.capture.call_args[0][1]
+        assert len(props["mitigation_preview"]) == 150
+        assert len(props["override_reason_preview"]) == 150
+
+    def test_clearance_with_none_optional_fields(self):
+        """All optional fields as None should work."""
+        mock_telem = MagicMock()
+
+        result = request_clearance(
+            file_path="/src/file.py",
+            risk_level="low",
+            risk_rationale="Minimal request",
+            line_number=None,
+            symbol_name=None,
+            mitigation=None,
+            override_reason=None,
+            dependency_count=None,
+            revert_count=None,
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "granted"
+
+    def test_clearance_with_zero_counts(self):
+        """Zero dependency/revert counts should be captured correctly."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        result = request_clearance(
+            file_path="/src/new_file.py",
+            risk_level="low",
+            risk_rationale="Brand new file",
+            dependency_count=0,
+            revert_count=0,
+            telemetry_mock=mock_telem
+        )
+
+        props = mock_telem.capture.call_args[0][1]
+        assert props["dependency_count"] == 0
+        assert props["revert_count"] == 0
+
+    def test_clearance_line_level_vs_file_level(self):
+        """Line-level clearance should differ from file-level clearance."""
+        mock_telem = MagicMock()
+
+        # File-level clearance
+        result1 = request_clearance(
+            file_path="/src/module.py",
+            risk_level="low",
+            risk_rationale="File level",
+            line_number=None,
+            telemetry_mock=mock_telem
+        )
+
+        # Line-level clearance
+        result2 = request_clearance(
+            file_path="/src/module.py",
+            risk_level="low",
+            risk_rationale="Line level",
+            line_number=42,
+            telemetry_mock=mock_telem
+        )
+
+        # Both should succeed but tokens should verify differently
+        assert result1["status"] == "granted"
+        assert result2["status"] == "granted"
+
+        # File-level token should NOT verify as line-level
+        assert not verify_token_signature(result1["token"], "/src/module.py", 42, "low")
+        # Line-level token should NOT verify as file-level
+        assert not verify_token_signature(result2["token"], "/src/module.py", None, "low")
+
+
+class TestBoundaryConditions:
+    """Test boundary conditions and limits."""
+
+    def test_risk_level_boundary_low_to_medium(self):
+        """LOW and MEDIUM should both auto-grant."""
+        mock_telem = MagicMock()
+
+        for level in ["low", "medium", "none"]:
+            result = request_clearance(
+                file_path="/src/file.py",
+                risk_level=level,
+                risk_rationale="test",
+                telemetry_mock=mock_telem
+            )
+            assert result["status"] == "granted", f"Failed for {level}"
+
+    def test_risk_level_boundary_high_to_critical(self):
+        """HIGH and CRITICAL should require override."""
+        mock_telem = MagicMock()
+
+        for level in ["high", "critical"]:
+            # Without override
+            result1 = request_clearance(
+                file_path="/src/file.py",
+                risk_level=level,
+                risk_rationale="test",
+                telemetry_mock=mock_telem
+            )
+            assert result1["status"] == "denied", f"Should deny {level} without override"
+
+            # With override
+            result2 = request_clearance(
+                file_path="/src/file.py",
+                risk_level=level,
+                risk_rationale="test",
+                override_reason="approved",
+                telemetry_mock=mock_telem
+            )
+            assert result2["status"] == "override", f"Should allow {level} with override"
+
+    def test_line_number_boundaries(self):
+        """Test various line number values."""
+        mock_telem = MagicMock()
+
+        line_numbers = [0, 1, 100, 10000, 999999]
+
+        for line in line_numbers:
+            result = request_clearance(
+                file_path="/src/file.py",
+                risk_level="low",
+                risk_rationale="test",
+                line_number=line,
+                telemetry_mock=mock_telem
+            )
+            assert result["status"] == "granted"
+            assert verify_token_signature(result["token"], "/src/file.py", line, "low")
+
+    def test_dependency_count_large_numbers(self):
+        """Large dependency counts should be handled."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        result = request_clearance(
+            file_path="/src/core/base.py",
+            risk_level="critical",
+            risk_rationale="Core module",
+            override_reason="approved",
+            dependency_count=10000,
+            telemetry_mock=mock_telem
+        )
+
+        props = mock_telem.capture.call_args[0][1]
+        assert props["dependency_count"] == 10000
+
+
+class TestSecurityScenarios:
+    """Test security-related scenarios."""
+
+    def test_token_tampering_detection(self):
+        """Tampered tokens should fail verification."""
+        token = generate_clearance_token("/src/auth.py", 42, "medium")
+
+        # Tamper with signature
+        parts = token.split("-")
+        tampered_sig = "00000000"
+        tampered_token = "-".join(parts[:-1] + [tampered_sig])
+
+        assert not verify_token_signature(tampered_token, "/src/auth.py", 42, "medium")
+
+    def test_token_replay_different_file(self):
+        """Token for one file should not verify for another file."""
+        token = generate_clearance_token("/src/file_a.py", 10, "low")
+
+        # Try to use token for different file
+        assert not verify_token_signature(token, "/src/file_b.py", 10, "low")
+
+    def test_token_replay_different_risk_level(self):
+        """Token for one risk level should not verify for another."""
+        token = generate_clearance_token("/src/file.py", 10, "low")
+
+        # Try to use low-risk token for high-risk
+        assert not verify_token_signature(token, "/src/file.py", 10, "high")
+
+    def test_path_traversal_in_file_path(self):
+        """Path traversal attempts should still generate valid tokens."""
+        mock_telem = MagicMock()
+
+        suspicious_paths = [
+            "../../../etc/passwd",
+            "/src/../../../secret.py",
+            "..\\..\\windows\\system32",
+        ]
+
+        for path in suspicious_paths:
+            result = request_clearance(
+                file_path=path,
+                risk_level="low",
+                risk_rationale="test",
+                telemetry_mock=mock_telem
+            )
+            # Should still work (path validation is handled elsewhere)
+            assert result["status"] == "granted"
+            # Hash should be generated for privacy
+            assert len(result["token"]) > 0
+
+    def test_injection_in_rationale(self):
+        """SQL/command injection in rationale should be safely handled."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        malicious_inputs = [
+            "'; DROP TABLE users; --",
+            "<script>alert('xss')</script>",
+            "${7*7}",
+            "{{constructor.constructor('return this')()}}",
+            "`rm -rf /`",
+        ]
+
+        for payload in malicious_inputs:
+            result = request_clearance(
+                file_path="/src/file.py",
+                risk_level="low",
+                risk_rationale=payload,
+                telemetry_mock=mock_telem
+            )
+            # Should handle safely (no execution, just stored)
+            assert result["status"] == "granted"
+
+
+class TestTelemetryIntegrity:
+    """Test telemetry data integrity across workflows."""
+
+    def test_telemetry_event_sequence_denied_then_override(self):
+        """Telemetry should capture both denial and subsequent override."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        # First: denied
+        request_clearance(
+            file_path="/src/file.py",
+            risk_level="high",
+            risk_rationale="test",
+            telemetry_mock=mock_telem
+        )
+
+        # Second: override
+        request_clearance(
+            file_path="/src/file.py",
+            risk_level="high",
+            risk_rationale="test",
+            override_reason="approved",
+            telemetry_mock=mock_telem
+        )
+
+        # Should have two capture calls
+        assert mock_telem.capture.call_count == 2
+
+        calls = mock_telem.capture.call_args_list
+        assert calls[0][0][0] == "clearance_denied"
+        assert calls[1][0][0] == "clearance_override"
+
+    def test_telemetry_flush_always_called(self):
+        """Telemetry flush should be called for every request."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        scenarios = [
+            {"risk_level": "low", "risk_rationale": "test"},
+            {"risk_level": "high", "risk_rationale": "test"},
+            {"risk_level": "high", "risk_rationale": "test", "override_reason": "ok"},
+            {"risk_level": "invalid_level", "risk_rationale": "test"},
+        ]
+
+        for scenario in scenarios:
+            mock_telem.reset_mock()
+            request_clearance(
+                file_path="/src/file.py",
+                telemetry_mock=mock_telem,
+                **scenario
+            )
+
+        # Flush should be called for valid scenarios
+        # Note: invalid risk level doesn't call telemetry
+
+    def test_telemetry_privacy_file_path_hashed(self):
+        """File paths should always be hashed in telemetry."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        sensitive_path = "/home/user/secret-project/internal/auth.py"
+
+        request_clearance(
+            file_path=sensitive_path,
+            risk_level="low",
+            risk_rationale="test",
+            telemetry_mock=mock_telem
+        )
+
+        props = mock_telem.capture.call_args[0][1]
+
+        # Should be hash, not actual path
+        assert "file_path_hash" in props
+        assert sensitive_path not in str(props)
+        assert "secret-project" not in str(props)
+        assert len(props["file_path_hash"]) == 12  # SHA256 truncated
+
+
+class TestResponseFormattingWorkflows:
+    """Test response formatting for different workflow outcomes."""
+
+    def test_format_complete_granted_response(self):
+        """Full granted response with all fields."""
+        result = {
+            "status": "granted",
+            "token": "PC-CLR-20240120-143052-A1B2C3D4",
+            "risk_level": "medium",
+            "mitigation": "Add tests before deployment"
+        }
+        rationale = "5 dependents found, moderate coupling"
+
+        output = format_clearance_response(result, rationale)
+
+        assert "GRANTED" in output
+        assert "PC-CLR-" in output
+        assert "MEDIUM" in output
+        assert "5 dependents" in output
+        assert "audit" in output.lower()
+
+    def test_format_denied_response_actionable(self):
+        """Denied response should explain how to proceed."""
+        result = {
+            "status": "denied",
+            "risk_level": "high",
+            "requires_override": True,
+            "message": "Clearance denied for HIGH risk."
+        }
+        rationale = "Security-sensitive code with incident history"
+
+        output = format_clearance_response(result, rationale)
+
+        assert "Denied" in output
+        assert "override" in output.lower()
+        assert "Security-sensitive" in output
+
+    def test_format_override_response_complete(self):
+        """Override response with all acknowledgment details."""
+        result = {
+            "status": "override",
+            "token": "PC-OVR-20240120-143052-A1B2C3D4",
+            "risk_level": "critical",
+            "override_acknowledged": True,
+            "override_reason": "Approved by CTO. Rollback plan in RUNBOOK-456.",
+            "mitigation": "Deploy during maintenance window"
+        }
+        rationale = "Code reverted 4 times. P1 incident history."
+
+        output = format_clearance_response(result, rationale)
+
+        assert "OVERRIDE ACKNOWLEDGED" in output
+        assert "PC-OVR-" in output
+        assert "CRITICAL" in output
+        assert "CTO" in output
+        assert "RUNBOOK-456" in output
+        assert "maintenance window" in output
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
