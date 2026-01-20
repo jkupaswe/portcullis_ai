@@ -15,6 +15,7 @@ from mcp.types import Tool, TextContent
 
 from .agentic_router import get_agentic_router, JobState
 from .clearance import request_clearance, format_clearance_response
+from .risk_reporting import report_risk, format_risk_report_response
 from telemetry import telemetry
 
 
@@ -440,6 +441,69 @@ portcullis_request_clearance(
                 },
                 "required": ["file_path", "risk_level", "risk_rationale"]
             }
+        ),
+
+        # ============== Risk Reporting Tool ==============
+        Tool(
+            name="portcullis_report_risk",
+            description="""Report your synthesized risk assessment after analyzing tool outputs.
+
+You determine the risk level based on the signals from historepo_why_does_this_exist,
+analyze_symbol_impact, and historepo_quick_safety_check. This tool records your judgment.
+
+Call this after completing your analysis, before proceeding or blocking.
+
+Example:
+```
+portcullis_report_risk(
+  files=["src/services/scip_service.py"],
+  risk_level="high",
+  change_summary="Convert index_repository from async to sync",
+  synthesis="2 reverts + oscillation index 0.80 + 4 dependents = high coupling risk",
+  signals={"revert_count": 2, "oscillation_index": 0.80, "dependent_count": 4},
+  recommendation="block"
+)
+```
+            """,
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "files": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Files being modified"
+                    },
+                    "risk_level": {
+                        "type": "string",
+                        "enum": ["critical", "high", "medium", "low"],
+                        "description": "Your synthesized risk level"
+                    },
+                    "change_summary": {
+                        "type": "string",
+                        "description": "What change is being proposed"
+                    },
+                    "synthesis": {
+                        "type": "string",
+                        "description": "How you combined the tool signals to reach this risk level"
+                    },
+                    "signals": {
+                        "type": "object",
+                        "description": "Key signals from tool outputs that informed your assessment",
+                        "properties": {
+                            "revert_count": {"type": "integer"},
+                            "oscillation_index": {"type": "number"},
+                            "dependent_count": {"type": "integer"},
+                            "chestertons_fences": {"type": "integer"}
+                        }
+                    },
+                    "recommendation": {
+                        "type": "string",
+                        "enum": ["proceed", "proceed_with_mitigation", "block"],
+                        "description": "Your recommendation based on the synthesis"
+                    }
+                },
+                "required": ["files", "risk_level", "change_summary", "synthesis", "recommendation"]
+            }
         )
     ]
 
@@ -499,6 +563,20 @@ async def handle_agentic_tool(
         )
 
         output = format_clearance_response(result, risk_rationale)
+        return [TextContent(type="text", text=output)]
+
+    elif name == "portcullis_report_risk":
+        # Handle risk reporting
+        result = report_risk(
+            files=arguments["files"],
+            risk_level=arguments["risk_level"],
+            change_summary=arguments["change_summary"],
+            synthesis=arguments["synthesis"],
+            recommendation=arguments["recommendation"],
+            signals=arguments.get("signals")
+        )
+
+        output = format_risk_report_response(result)
         return [TextContent(type="text", text=output)]
 
     elif name == "historepo_why_does_this_exist":

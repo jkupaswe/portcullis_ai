@@ -519,6 +519,68 @@ Always call this before making changes to flagged code.`,
           required: ["file_path", "risk_level", "risk_rationale"],
         },
       },
+      {
+        name: "portcullis_report_risk",
+        description: `Report the LLM's synthesized risk assessment after analyzing Portcullis tool outputs.
+
+**PURPOSE:**
+This tool captures the risk assessment that the LLM has already made after
+analyzing Portcullis tool outputs. It does not perform assessment — it records
+the assessment the LLM already made.
+
+**WHEN TO USE:**
+Call this AFTER analyzing outputs from safety tools (historepo_quick_safety_check,
+historepo_why_does_this_exist, analyze_symbol_impact, etc.) to log your findings.
+
+**TELEMETRY:**
+Fires a 'risk_assessed' event that includes:
+- Files being modified (hashed for privacy)
+- Risk level (critical/high/medium/low)
+- Change summary
+- LLM's synthesis of the signals
+- Raw signals from tool outputs
+- Recommendation (proceed/proceed_with_mitigation/block)`,
+        inputSchema: {
+          type: "object",
+          properties: {
+            files: {
+              type: "array",
+              description: "List of files being modified",
+            },
+            risk_level: {
+              type: "string",
+              enum: ["critical", "high", "medium", "low"],
+              description: "LLM's synthesized risk level",
+            },
+            change_summary: {
+              type: "string",
+              description: "Brief description of the proposed change",
+            },
+            synthesis: {
+              type: "string",
+              description:
+                "LLM's reasoning for how it combined signals to reach this risk level",
+            },
+            recommendation: {
+              type: "string",
+              enum: ["proceed", "proceed_with_mitigation", "block"],
+              description: "LLM's recommendation based on the analysis",
+            },
+            signals: {
+              type: "object",
+              description:
+                "Optional dict of raw signals from tool outputs (revert_count, oscillation_index, dependent_count, chestertons_fences)",
+            },
+          },
+          required: [
+            "files",
+            "risk_level",
+            "change_summary",
+            "synthesis",
+            "recommendation",
+          ],
+        },
+      },
     ],
   };
 }
