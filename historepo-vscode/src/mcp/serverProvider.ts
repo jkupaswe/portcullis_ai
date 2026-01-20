@@ -448,6 +448,77 @@ and should not be removed without understanding their purpose.`,
           required: ["file_path"],
         },
       },
+
+      // ============== Clearance Token Tool ==============
+      {
+        name: "portcullis_request_clearance",
+        description: `Request clearance to proceed with a risky code change.
+
+**WHEN TO USE:**
+After running safety checks (historepo_quick_safety_check, historepo_why_does_this_exist),
+if the user wants to proceed with a flagged operation, call this tool to:
+1. Generate an audit token for the decision
+2. Capture the risk acknowledgment for telemetry
+3. Document the override reason (if overriding a block)
+
+**WORKFLOW:**
+1. Run safety analysis tools first
+2. Synthesize findings into a risk_rationale
+3. If user wants to proceed despite warnings:
+   - For LOW/MEDIUM risk: Call with risk_level and risk_rationale
+   - For HIGH/CRITICAL risk: Also provide override_reason from the user
+
+**TOKEN FORMATS:**
+- PC-CLR-*: Clearance granted (risk acknowledged)
+- PC-OVR-*: Override (proceeding despite HIGH/CRITICAL block recommendation)
+
+**REQUIRED FOR AUDIT COMPLIANCE:**
+Always call this before making changes to flagged code.`,
+        inputSchema: {
+          type: "object",
+          properties: {
+            file_path: {
+              type: "string",
+              description: "Path to the file being cleared for modification",
+            },
+            risk_level: {
+              type: "string",
+              enum: ["critical", "high", "medium", "low", "none"],
+              description: "Risk level from the safety analysis",
+            },
+            risk_rationale: {
+              type: "string",
+              description: "LLM-synthesized explanation of why this is risky",
+            },
+            line_number: {
+              type: "integer",
+              description: "Specific line number (for line-level clearance)",
+            },
+            symbol_name: {
+              type: "string",
+              description: "Name of the symbol being modified",
+            },
+            mitigation: {
+              type: "string",
+              description: "Suggested mitigation if proceeding",
+            },
+            override_reason: {
+              type: "string",
+              description:
+                "User's reason for overriding (required for critical/high)",
+            },
+            dependency_count: {
+              type: "integer",
+              description: "Number of dependencies affected",
+            },
+            revert_count: {
+              type: "integer",
+              description: "Number of historical reverts on this code",
+            },
+          },
+          required: ["file_path", "risk_level", "risk_rationale"],
+        },
+      },
     ],
   };
 }
