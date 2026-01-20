@@ -144,6 +144,7 @@ export class RuntimePythonInstaller {
         this.logger.info(
           "Requirements.txt has changed since last install, will reinstall"
         );
+        this.deleteStaleLockFile();
         return undefined;
       }
 
@@ -153,6 +154,7 @@ export class RuntimePythonInstaller {
         this.logger.info(
           `Persisted Python path no longer exists: ${pythonToUse}`
         );
+        this.deleteStaleLockFile();
         return undefined;
       }
 
@@ -171,10 +173,26 @@ export class RuntimePythonInstaller {
       this.logger.warn(
         "Persisted installation failed import check, will reinstall"
       );
+      this.deleteStaleLockFile();
       return undefined;
     } catch (error) {
       this.logger.debug("Failed to read deps lock file", error);
+      this.deleteStaleLockFile();
       return undefined;
+    }
+  }
+
+  /**
+   * Delete the stale deps lock file to avoid re-reading it on subsequent checks.
+   */
+  private deleteStaleLockFile(): void {
+    try {
+      if (fs.existsSync(this.depsLockFile)) {
+        fs.unlinkSync(this.depsLockFile);
+        this.logger.debug("Deleted stale deps lock file");
+      }
+    } catch (error) {
+      this.logger.debug("Failed to delete stale deps lock file", error);
     }
   }
 
@@ -230,6 +248,46 @@ export class RuntimePythonInstaller {
   }
 
   /**
+   * Check if an error indicates a PEP 668 externally-managed environment.
+   * Checks both error.message and error.stderr since execSync errors
+   * may have the actual pip error message in stderr.
+   */
+  private isPep668Error(error: unknown): boolean {
+    const searchString = "externally-managed-environment";
+
+    // Check error.message
+    if (error instanceof Error && error.message.includes(searchString)) {
+      return true;
+    }
+
+    // Check stderr (execSync errors have this property)
+    const execError = error as { stderr?: Buffer | string };
+    if (execError.stderr) {
+      const stderrStr =
+        typeof execError.stderr === "string"
+          ? execError.stderr
+          : execError.stderr.toString("utf-8");
+      if (stderrStr.includes(searchString)) {
+        return true;
+      }
+    }
+
+    // Check stdout as well (some pip versions output there)
+    const execErrorWithStdout = error as { stdout?: Buffer | string };
+    if (execErrorWithStdout.stdout) {
+      const stdoutStr =
+        typeof execErrorWithStdout.stdout === "string"
+          ? execErrorWithStdout.stdout
+          : execErrorWithStdout.stdout.toString("utf-8");
+      if (stdoutStr.includes(searchString)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /**
    * Check if the Python environment is externally managed (PEP 668).
    * This prevents pip --user installs on Homebrew, system Python, etc.
    */
@@ -265,9 +323,7 @@ export class RuntimePythonInstaller {
         );
         return false;
       } catch (error) {
-        const errorStr =
-          error instanceof Error ? error.message : String(error);
-        if (errorStr.includes("externally-managed-environment")) {
+        if (this.isPep668Error(error)) {
           this.logger.debug(
             "Detected externally-managed environment via pip error"
           );
@@ -314,7 +370,9 @@ export class RuntimePythonInstaller {
 
     const venvPython = this.getVenvPythonPath();
     if (!fs.existsSync(venvPython)) {
-      throw new Error(`Venv creation failed: ${venvPython} not found`);
+      throw new Error(
+        `Venv creation failed using system Python at ${systemPythonPath}: ${venvPython} not found`
+      );
     }
 
     // Upgrade pip in the venv for better compatibility
@@ -355,6 +413,34 @@ export class RuntimePythonInstaller {
   }
 
   /**
+   * Check if the venv was created from the given system Python.
+   * This prevents using a venv created from a different Python version.
+   */
+  private isVenvFromSamePython(systemPythonPath: string): boolean {
+    if (!fs.existsSync(this.depsLockFile)) {
+      return false;
+    }
+
+    try {
+      const lockData: DepsLockData = JSON.parse(
+        fs.readFileSync(this.depsLockFile, "utf-8")
+      );
+
+      // Check if the venv was created from the same system Python
+      if (lockData.pythonPath !== systemPythonPath) {
+        this.logger.debug(
+          `Venv was created from different Python: ${lockData.pythonPath} vs current ${systemPythonPath}`
+        );
+        return false;
+      }
+
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Ensure all dependencies from requirements.txt are installed for the given Python.
    * For system Python with PEP 668 restrictions, creates a venv.
    */
@@ -370,8 +456,12 @@ export class RuntimePythonInstaller {
       return this.ensureDependenciesInVenv(pythonInfo);
     }
 
-    // Check if venv already exists and has valid deps (for system Python)
-    if (pythonInfo.isSystem && this.isValidVenv()) {
+    // Check if venv already exists, was created from the same Python, and has valid deps
+    if (
+      pythonInfo.isSystem &&
+      this.isValidVenv() &&
+      this.isVenvFromSamePython(pythonInfo.path)
+    ) {
       const venvPython = this.getVenvPythonPath();
       if (await this.areDependenciesInstalled(venvPython)) {
         this.logger.debug("Using existing venv with dependencies");
@@ -427,11 +517,7 @@ export class RuntimePythonInstaller {
           this.logger.error("Failed to install dependencies", error);
 
           // Check if this is a PEP 668 error and try venv approach
-          const errorStr = error instanceof Error ? error.message : String(error);
-          if (
-            pythonInfo.isSystem &&
-            errorStr.includes("externally-managed-environment")
-          ) {
+          if (pythonInfo.isSystem && this.isPep668Error(error)) {
             this.logger.info(
               "Detected PEP 668 error, falling back to venv approach"
             );
@@ -465,11 +551,14 @@ export class RuntimePythonInstaller {
       prog?: vscode.Progress<{ message?: string; increment?: number }>
     ): Promise<string | undefined> => {
       try {
-        // Create or reuse venv
+        // Create or reuse venv (only reuse if created from the same Python)
         let venvPython: string;
-        if (this.isValidVenv()) {
+        if (
+          this.isValidVenv() &&
+          this.isVenvFromSamePython(systemPythonInfo.path)
+        ) {
           venvPython = this.getVenvPythonPath();
-          this.logger.debug("Reusing existing venv");
+          this.logger.debug("Reusing existing venv created from same Python");
         } else {
           venvPython = await this.createVenv(systemPythonInfo.path, prog);
         }
