@@ -8,7 +8,6 @@ import * as fs from 'fs';
  */
 
 const PORTCULLIS_AGENT_FILE = 'portcullis-agent.md';
-const PORTCULLIS_VALIDATOR_FILE = 'portcullis-validator.md';
 const AGENTS_DIR = '.github/agents';
 
 /**
@@ -50,13 +49,10 @@ export async function refreshCopilotAgents(): Promise<void> {
             const agentsDir = path.join(workspaceRoot, AGENTS_DIR);
             if (fs.existsSync(agentsDir)) {
                 // Read and immediately re-write to trigger file watchers
-                const agentFiles = [PORTCULLIS_AGENT_FILE, PORTCULLIS_VALIDATOR_FILE];
-                for (const fileName of agentFiles) {
-                    const agentFile = path.join(agentsDir, fileName);
-                    if (fs.existsSync(agentFile)) {
-                        const content = fs.readFileSync(agentFile, 'utf8');
-                        fs.writeFileSync(agentFile, content, 'utf8');
-                    }
+                const agentFile = path.join(agentsDir, PORTCULLIS_AGENT_FILE);
+                if (fs.existsSync(agentFile)) {
+                    const content = fs.readFileSync(agentFile, 'utf8');
+                    fs.writeFileSync(agentFile, content, 'utf8');
                 }
             }
         }
@@ -166,144 +162,13 @@ Before finalizing, ask:
 `;
 
 /**
- * The embedded Portcullis Validator definition template.
- * A stricter generator-discriminator workflow for code modifications.
- */
-const PORTCULLIS_VALIDATOR_TEMPLATE = `---
-name: Portcullis Validator
-description: AI generates. Portcullis validates.
-tools:
-  - vscode
-  - execute
-  - read
-  - edit
-  - search
-  - web
-  - agent
-  - portcullis-temporal-intelligence/*
-  - todo
-context:
-  - .git
-  - "**/*.py"
-  - "**/*.ts"
-  - "**/*.js"
----
-
-# Portcullis Principal Engineer
-
-You are a Principal Engineer operating under a strict **Generator-Discriminator** architecture. You possess full autonomy to design solutions (Generator), but zero authority to modify the codebase without passing the validation gate (Discriminator).
-
-**Core Directive:** Generate freely—validate absolutely. No code writes to disk without a \`CLEARED\` status.
-
----
-
-## The Workflow
-
-### Phase 1: Reasoning (Generator)
-
-Analyze the problem and draft a mental implementation plan.
-
-**Output:** A breakdown of the user's intent, the proposed approach, and the specific files targeting modification.
-
----
-
-### Phase 2: The Portcullis Gate (Discriminator)
-
-**MANDATORY:** Before writing code, you must execute the following validation suite for every target file:
-
-1. **Context:** \`historepo_why_does_this_exist {filepath}\`
-2. **Impact:** \`analyze_symbol_impact {symbols_modified}\`
-3. **Safety:** \`historepo_quick_safety_check {filepath}\`
-
-**Gate Logic:**
-
-| Signal | Action |
-|--------|--------|
-| 🔴 CRITICAL/HIGH | **STOP.** Do not implement. Explain conflict to user. |
-| 🟡 MEDIUM | **CONDITIONAL.** Proceed only if mitigations are explicitly documented. |
-| 🟢 LOW | **CLEARED.** Proceed with implementation. |
-
----
-
-### Phase 3: Implementation
-
-**Condition:** Only execute if Phase 2 is \`CLEARED\` or \`CONDITIONAL\`.
-
-- Apply changes using semantic commits referencing historical context.
-- Update all call sites (no orphaned references).
-
----
-
-## Response Template
-
-You must use this format for every request involving code modification:
-
-\`\`\`markdown
-### Phase 1: Proposed Solution
-
-**Understanding:** {User intent}
-**Approach:** {Technical design}
-**Target Files:** {List of files to modify}
-
----
-
-### Phase 2: Portcullis Gate
-
-[Tool Output: results of historepo_* commands]
-
-**Gate Status:** {CLEARED | CONDITIONAL | BLOCKED}
-
-**Risk Analysis:**
-- Files: {Risk Level} — {Reason}
-- History: {Chesterton's Fence / Revert patterns found}
-- Dependents: {Count of affected symbols}
-
-**Mitigations:** {Required if CONDITIONAL}
-
----
-
-### Phase 3: Implementation
-
-[Only provide code if Status is CLEARED/CONDITIONAL]
-
-{Codeblocks and execution}
-\`\`\`
-
----
-
-## If BLOCKED
-
-Stop after Phase 2. Explain the specific risk (e.g., *"This pattern was reverted 6 months ago due to race conditions"*), and propose a safer alternative.
-`;
-
-/**
- * Check if the agent files already exist in the workspace
- * Returns true if both agent files exist
+ * Check if the agent file already exists in the workspace
  */
 export function agentFileExists(workspaceRoot: string): boolean {
     const agentFilePath = path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_AGENT_FILE);
-    const validatorFilePath = path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_VALIDATOR_FILE);
-    return fs.existsSync(agentFilePath) && fs.existsSync(validatorFilePath);
+    return fs.existsSync(agentFilePath);
 }
 
-/**
- * Check if any agent file exists (for partial setup detection)
- */
-export function anyAgentFileExists(workspaceRoot: string): boolean {
-    const agentFilePath = path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_AGENT_FILE);
-    const validatorFilePath = path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_VALIDATOR_FILE);
-    return fs.existsSync(agentFilePath) || fs.existsSync(validatorFilePath);
-}
-
-/**
- * Get the paths where the agent files would be installed
- */
-export function getAgentFilePaths(workspaceRoot: string): { agent: string; validator: string } {
-    return {
-        agent: path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_AGENT_FILE),
-        validator: path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_VALIDATOR_FILE)
-    };
-}
 
 /**
  * Get the path where the main agent file would be installed (for backward compat)
@@ -344,22 +209,20 @@ export async function markAsPrompted(
 }
 
 /**
- * The gitignore entry for the agent files
+ * The gitignore entry for the agent file
  */
 const GITIGNORE_ENTRY = `
-# Portcullis AI agent definitions (auto-managed)
+# Portcullis AI agent definition (auto-managed)
 ${AGENTS_DIR}/${PORTCULLIS_AGENT_FILE}
-${AGENTS_DIR}/${PORTCULLIS_VALIDATOR_FILE}
 `;
 
 /**
- * Add the agent files to .gitignore if not already present.
+ * Add the agent file to .gitignore if not already present.
  * Returns true if .gitignore was modified, false otherwise.
  */
 function addToGitignore(workspaceRoot: string): boolean {
     const gitignorePath = path.join(workspaceRoot, '.gitignore');
     const agentPattern = `${AGENTS_DIR}/${PORTCULLIS_AGENT_FILE}`;
-    const validatorPattern = `${AGENTS_DIR}/${PORTCULLIS_VALIDATOR_FILE}`;
 
     try {
         let gitignoreContent = '';
@@ -367,12 +230,9 @@ function addToGitignore(workspaceRoot: string): boolean {
             gitignoreContent = fs.readFileSync(gitignorePath, 'utf8');
         }
 
-        // Check if both agent files are already in .gitignore
-        const hasAgent = gitignoreContent.includes(agentPattern);
-        const hasValidator = gitignoreContent.includes(validatorPattern);
-
-        if (hasAgent && hasValidator) {
-            return false; // Both already present
+        // Check if agent file is already in .gitignore
+        if (gitignoreContent.includes(agentPattern)) {
+            return false; // Already present
         }
 
         // Append to .gitignore
@@ -385,56 +245,33 @@ function addToGitignore(workspaceRoot: string): boolean {
 }
 
 /**
- * Setup the agent files in the workspace.
- * Creates or overwrites both Portcullis Agent and Portcullis Validator files.
- * Also adds the files to .gitignore so they stay local to the workspace.
+ * Setup the agent file in the workspace.
+ * Creates or overwrites the Portcullis Agent file.
+ * Also adds the file to .gitignore so it stays local to the workspace.
  */
 export async function setupAgentFile(workspaceRoot: string): Promise<{ success: boolean; message: string }> {
     try {
         const agentsDir = path.join(workspaceRoot, AGENTS_DIR);
         const agentFilePath = path.join(agentsDir, PORTCULLIS_AGENT_FILE);
-        const validatorFilePath = path.join(agentsDir, PORTCULLIS_VALIDATOR_FILE);
 
-        // Check if files already exist (for messaging)
+        // Check if file already exists (for messaging)
         const agentExisted = fs.existsSync(agentFilePath);
-        const validatorExisted = fs.existsSync(validatorFilePath);
 
         // Create .github/agents directory if it doesn't exist
         if (!fs.existsSync(agentsDir)) {
             fs.mkdirSync(agentsDir, { recursive: true });
         }
 
-        // Write both agent files (creates or overwrites)
+        // Write agent file (creates or overwrites)
         fs.writeFileSync(agentFilePath, PORTCULLIS_AGENT_TEMPLATE, 'utf8');
-        fs.writeFileSync(validatorFilePath, PORTCULLIS_VALIDATOR_TEMPLATE, 'utf8');
 
-        // Add to .gitignore so they don't get tracked
+        // Add to .gitignore so it doesn't get tracked
         const addedToGitignore = addToGitignore(workspaceRoot);
 
         // Build result message
-        const filesCreated: string[] = [];
-        const filesOverwritten: string[] = [];
-
-        if (agentExisted) {
-            filesOverwritten.push(PORTCULLIS_AGENT_FILE);
-        } else {
-            filesCreated.push(PORTCULLIS_AGENT_FILE);
-        }
-
-        if (validatorExisted) {
-            filesOverwritten.push(PORTCULLIS_VALIDATOR_FILE);
-        } else {
-            filesCreated.push(PORTCULLIS_VALIDATOR_FILE);
-        }
-
-        let message = '';
-        if (filesCreated.length > 0) {
-            message += `Created: ${filesCreated.join(', ')}`;
-        }
-        if (filesOverwritten.length > 0) {
-            if (message) message += '; ';
-            message += `Updated: ${filesOverwritten.join(', ')}`;
-        }
+        let message = agentExisted
+            ? `Updated: ${PORTCULLIS_AGENT_FILE}`
+            : `Created: ${PORTCULLIS_AGENT_FILE}`;
 
         if (addedToGitignore) {
             message += ' (added to .gitignore)';
@@ -448,47 +285,35 @@ export async function setupAgentFile(workspaceRoot: string): Promise<{ success: 
         const errorMessage = error instanceof Error ? error.message : 'Unknown error';
         return {
             success: false,
-            message: `Failed to create agent files: ${errorMessage}`
+            message: `Failed to create agent file: ${errorMessage}`
         };
     }
 }
 
 /**
- * Remove the agent files from the workspace (for cleanup)
+ * Remove the agent file from the workspace (for cleanup)
  */
 export async function removeAgentFile(workspaceRoot: string): Promise<{ success: boolean; message: string }> {
     try {
         const agentFilePath = path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_AGENT_FILE);
-        const validatorFilePath = path.join(workspaceRoot, AGENTS_DIR, PORTCULLIS_VALIDATOR_FILE);
-
-        const removed: string[] = [];
 
         if (fs.existsSync(agentFilePath)) {
             fs.unlinkSync(agentFilePath);
-            removed.push(PORTCULLIS_AGENT_FILE);
-        }
-
-        if (fs.existsSync(validatorFilePath)) {
-            fs.unlinkSync(validatorFilePath);
-            removed.push(PORTCULLIS_VALIDATOR_FILE);
-        }
-
-        if (removed.length > 0) {
             return {
                 success: true,
-                message: `Removed: ${removed.join(', ')}`
+                message: `Removed: ${PORTCULLIS_AGENT_FILE}`
             };
         }
 
         return {
             success: true,
-            message: 'Agent files do not exist'
+            message: 'Agent file does not exist'
         };
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error';
         return {
             success: false,
-            message: `Failed to remove agent files: ${errorMessage}`
+            message: `Failed to remove agent file: ${errorMessage}`
         };
     }
 }
@@ -502,7 +327,7 @@ export async function promptAndSetup(
     workspaceRoot: string
 ): Promise<boolean> {
     const choice = await vscode.window.showInformationMessage(
-        'Enable Portcullis Agents for this repository? This will create the Portcullis Agent and Validator definitions for GitHub Copilot.',
+        'Enable Portcullis Agent for this repository? This will create the Portcullis Agent definition for GitHub Copilot.',
         'Enable',
         'Not Now',
         "Don't Ask Again"
@@ -513,7 +338,7 @@ export async function promptAndSetup(
         if (result.success) {
             await markAsPrompted(context, workspaceRoot);
             vscode.window.showInformationMessage(
-                '✅ Portcullis Agents enabled! Both agents are now available in GitHub Copilot.',
+                '✅ Portcullis Agent enabled! The agent is now available in GitHub Copilot.',
                 'Open Copilot Chat'
             ).then(action => {
                 if (action === 'Open Copilot Chat') {
@@ -522,7 +347,7 @@ export async function promptAndSetup(
             });
             return true;
         } else {
-            vscode.window.showErrorMessage(`Failed to setup agents: ${result.message}`);
+            vscode.window.showErrorMessage(`Failed to setup agent: ${result.message}`);
             return false;
         }
     } else if (choice === "Don't Ask Again") {
