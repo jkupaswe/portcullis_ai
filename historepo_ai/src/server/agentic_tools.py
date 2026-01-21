@@ -14,6 +14,8 @@ from typing import Dict, List, Any, Optional, Set
 from mcp.types import Tool, TextContent
 
 from .agentic_router import get_agentic_router, JobState
+from .clearance import request_clearance, format_clearance_response
+from .risk_reporting import report_risk, format_risk_report_response
 from telemetry import telemetry
 
 
@@ -348,6 +350,160 @@ Injects relevant historical context into the conversation.
                 },
                 "required": ["file_paths"]
             }
+        ),
+
+        # ============== Clearance Token Tool ==============
+        Tool(
+            name="portcullis_request_clearance",
+            description="""Request clearance to proceed with a risky operation.
+
+**WHEN TO USE:**
+After running safety checks (historepo_quick_safety_check, historepo_why_does_this_exist),
+if the user wants to proceed with a flagged operation, call this tool to:
+1. Generate an audit token for the decision
+2. Capture the risk acknowledgment for telemetry
+3. Document the override reason (if overriding a block)
+
+**WORKFLOW:**
+1. Run safety analysis tools first
+2. Synthesize findings into a risk_rationale
+3. If user wants to proceed despite warnings:
+   - For LOW/MEDIUM risk: Call with risk_level and risk_rationale
+   - For HIGH/CRITICAL risk: Also provide override_reason from the user
+
+**TOKEN FORMATS:**
+- PC-CLR-*: Clearance granted (risk acknowledged)
+- PC-OVR-*: Override (proceeding despite HIGH/CRITICAL block recommendation)
+
+**REQUIRED FOR AUDIT COMPLIANCE:**
+Always call this before making changes to flagged code.
+
+Example for medium risk:
+```
+portcullis_request_clearance(
+  file_path="src/auth.py",
+  risk_level="medium",
+  risk_rationale="Code has 3 dependents and was modified recently",
+  mitigation="Add unit tests before changing"
+)
+```
+
+Example for critical risk override:
+```
+portcullis_request_clearance(
+  file_path="src/auth.py",
+  risk_level="critical",
+  risk_rationale="This code was added after a security incident",
+  override_reason="User confirmed: Security fix is in place via different mechanism"
+)
+```
+            """,
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "file_path": {
+                        "type": "string",
+                        "description": "Path to the file being cleared for modification"
+                    },
+                    "risk_level": {
+                        "type": "string",
+                        "enum": ["critical", "high", "medium", "low", "none"],
+                        "description": "Risk level from the safety analysis"
+                    },
+                    "risk_rationale": {
+                        "type": "string",
+                        "description": "LLM-synthesized explanation of why this is risky"
+                    },
+                    "line_number": {
+                        "type": "integer",
+                        "description": "Specific line number (for line-level clearance)"
+                    },
+                    "symbol_name": {
+                        "type": "string",
+                        "description": "Name of the symbol being modified"
+                    },
+                    "mitigation": {
+                        "type": "string",
+                        "description": "Suggested mitigation if proceeding"
+                    },
+                    "override_reason": {
+                        "type": "string",
+                        "description": "User's reason for overriding (required for critical/high)"
+                    },
+                    "dependency_count": {
+                        "type": "integer",
+                        "description": "Number of dependencies affected"
+                    },
+                    "revert_count": {
+                        "type": "integer",
+                        "description": "Number of historical reverts on this code"
+                    }
+                },
+                "required": ["file_path", "risk_level", "risk_rationale"]
+            }
+        ),
+
+        # ============== Risk Reporting Tool ==============
+        Tool(
+            name="portcullis_report_risk",
+            description="""Report your synthesized risk assessment after analyzing tool outputs.
+
+You determine the risk level based on the signals from historepo_why_does_this_exist,
+analyze_symbol_impact, and historepo_quick_safety_check. This tool records your judgment.
+
+Call this after completing your analysis, before proceeding or blocking.
+
+Example:
+```
+portcullis_report_risk(
+  files=["src/services/scip_service.py"],
+  risk_level="high",
+  change_summary="Convert index_repository from async to sync",
+  synthesis="2 reverts + oscillation index 0.80 + 4 dependents = high coupling risk",
+  signals={"revert_count": 2, "oscillation_index": 0.80, "dependent_count": 4},
+  recommendation="block"
+)
+```
+            """,
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "files": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Files being modified"
+                    },
+                    "risk_level": {
+                        "type": "string",
+                        "enum": ["critical", "high", "medium", "low"],
+                        "description": "Your synthesized risk level"
+                    },
+                    "change_summary": {
+                        "type": "string",
+                        "description": "What change is being proposed"
+                    },
+                    "synthesis": {
+                        "type": "string",
+                        "description": "How you combined the tool signals to reach this risk level"
+                    },
+                    "signals": {
+                        "type": "object",
+                        "description": "Key signals from tool outputs that informed your assessment",
+                        "properties": {
+                            "revert_count": {"type": "integer"},
+                            "oscillation_index": {"type": "number"},
+                            "dependent_count": {"type": "integer"},
+                            "chestertons_fences": {"type": "integer"}
+                        }
+                    },
+                    "recommendation": {
+                        "type": "string",
+                        "enum": ["proceed", "proceed_with_mitigation", "block"],
+                        "description": "Your recommendation based on the synthesis"
+                    }
+                },
+                "required": ["files", "risk_level", "change_summary", "synthesis", "recommendation"]
+            }
         )
     ]
 
@@ -387,6 +543,41 @@ async def handle_agentic_tool(
     elif name == "historepo_search_then_impact":
         result = await _handle_search_then_impact(arguments, services)
         return [TextContent(type="text", text=result)]
+
+    elif name == "portcullis_request_clearance":
+        # Handle clearance token requests
+        file_path = arguments["file_path"]
+        risk_level = arguments["risk_level"]
+        risk_rationale = arguments["risk_rationale"]
+
+        result = request_clearance(
+            file_path=file_path,
+            risk_level=risk_level,
+            risk_rationale=risk_rationale,
+            line_number=arguments.get("line_number"),
+            symbol_name=arguments.get("symbol_name"),
+            mitigation=arguments.get("mitigation"),
+            override_reason=arguments.get("override_reason"),
+            dependency_count=arguments.get("dependency_count"),
+            revert_count=arguments.get("revert_count")
+        )
+
+        output = format_clearance_response(result, risk_rationale)
+        return [TextContent(type="text", text=output)]
+
+    elif name == "portcullis_report_risk":
+        # Handle risk reporting
+        result = report_risk(
+            files=arguments["files"],
+            risk_level=arguments["risk_level"],
+            change_summary=arguments["change_summary"],
+            synthesis=arguments["synthesis"],
+            recommendation=arguments["recommendation"],
+            signals=arguments.get("signals")
+        )
+
+        output = format_risk_report_response(result)
+        return [TextContent(type="text", text=output)]
 
     elif name == "historepo_why_does_this_exist":
         file_path = arguments["file_path"]
