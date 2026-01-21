@@ -178,33 +178,35 @@ export function getAgentFilePath(workspaceRoot: string): string {
 }
 
 /**
- * Check if this is a fresh setup (no agent file and extension never prompted)
+ * Check if this is a fresh setup (no agent file and user hasn't declined setup)
+ * Will re-prompt if the agent file was deleted, unless user explicitly said "Don't Ask Again"
  */
 export function shouldPromptForSetup(
     context: vscode.ExtensionContext,
     workspaceRoot: string
 ): boolean {
-    // Check if we've already prompted for this workspace
-    const promptedWorkspaces = context.globalState.get<string[]>('portcullis.promptedWorkspaces') || [];
-    const alreadyPrompted = promptedWorkspaces.includes(workspaceRoot);
+    // Check if user explicitly said "Don't Ask Again" for this workspace
+    const dontAskWorkspaces = context.globalState.get<string[]>('portcullis.dontAskAgainWorkspaces') || [];
+    const userDeclined = dontAskWorkspaces.includes(workspaceRoot);
 
     // Check if agent file already exists
     const hasAgentFile = agentFileExists(workspaceRoot);
 
-    return !alreadyPrompted && !hasAgentFile;
+    // Prompt if: file is missing AND user hasn't explicitly declined
+    return !hasAgentFile && !userDeclined;
 }
 
 /**
- * Mark that we've prompted for setup in this workspace
+ * Mark that user explicitly declined setup for this workspace ("Don't Ask Again")
  */
-export async function markAsPrompted(
+async function markAsDontAskAgain(
     context: vscode.ExtensionContext,
     workspaceRoot: string
 ): Promise<void> {
-    const promptedWorkspaces = context.globalState.get<string[]>('portcullis.promptedWorkspaces') || [];
-    if (!promptedWorkspaces.includes(workspaceRoot)) {
-        promptedWorkspaces.push(workspaceRoot);
-        await context.globalState.update('portcullis.promptedWorkspaces', promptedWorkspaces);
+    const dontAskWorkspaces = context.globalState.get<string[]>('portcullis.dontAskAgainWorkspaces') || [];
+    if (!dontAskWorkspaces.includes(workspaceRoot)) {
+        dontAskWorkspaces.push(workspaceRoot);
+        await context.globalState.update('portcullis.dontAskAgainWorkspaces', dontAskWorkspaces);
     }
 }
 
@@ -336,7 +338,8 @@ export async function promptAndSetup(
     if (choice === 'Enable') {
         const result = await setupAgentFile(workspaceRoot);
         if (result.success) {
-            await markAsPrompted(context, workspaceRoot);
+            // No need to mark as prompted - the file existence is proof of setup
+            // If user later deletes the file, they will be re-prompted
             vscode.window.showInformationMessage(
                 '✅ Portcullis Agent enabled! The agent is now available in GitHub Copilot.',
                 'Open Copilot Chat'
@@ -351,8 +354,10 @@ export async function promptAndSetup(
             return false;
         }
     } else if (choice === "Don't Ask Again") {
-        await markAsPrompted(context, workspaceRoot);
+        // Only persist the "don't ask" choice, not "Not Now"
+        await markAsDontAskAgain(context, workspaceRoot);
     }
+    // "Not Now" choice: do nothing, will be prompted again next activation
 
     return false;
 }
