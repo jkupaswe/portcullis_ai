@@ -37,6 +37,7 @@ interface MCPToolDefinition {
         description?: string;
         default?: unknown;
         enum?: string[];
+        items?: { type: string };
       }
     >;
     required?: string[];
