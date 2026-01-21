@@ -158,7 +158,7 @@ export async function activate(
         logger.info(`Connecting to MCP server for workspace: ${workspaceRoot}`);
         await lifecycleManager.start(workspaceRoot);
 
-        // Prompt user to enable Historepo Agent for this repository (one-click setup)
+        // Prompt user to enable Portcullis Agent for this repository (one-click setup)
         if (shouldPromptForSetup(context, workspaceRoot)) {
           // Use setImmediate to not block extension activation
           setImmediate(async () => {
