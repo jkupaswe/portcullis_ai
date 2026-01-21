@@ -2,7 +2,7 @@
   "name": "portcullis-vscode",
   "displayName": "Portcullis",
   "description": "Temporal Code Intelligence - Understand code history before making changes",
-  "version": "0.1.5",
+  "version": "0.1.7",
   "publisher": "portcullis",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
