@@ -552,7 +552,7 @@ export function registerCommands(
             // Check if already set up
             if (agentFileExists(workspaceRoot)) {
                 const choice = await vscode.window.showInformationMessage(
-                    'Portcullis Agent is already configured for this repository.',
+                    'Historepo Agent is already configured for this repository.',
                     'Reinstall',
                     'Cancel'
                 );
@@ -579,20 +579,13 @@ export function registerCommands(
                     // Refresh Copilot to recognize the new agent
                     await refreshCopilotAgents();
 
-                    // Auto-open Copilot chat with @portcullis pre-filled
-                    try {
-                        await vscode.commands.executeCommand('workbench.action.chat.open', {
-                            query: '@portcullis ',
-                            isPartialQuery: true
-                        });
-                    } catch {
-                        // Fallback: just open chat without pre-fill
+                    const action = await vscode.window.showInformationMessage(
+                        '✅ Historepo Agent enabled! You can now use @historepo-agent in GitHub Copilot.',
+                        'Open Copilot Chat'
+                    );
+                    if (action === 'Open Copilot Chat') {
                         vscode.commands.executeCommand('workbench.action.chat.open');
                     }
-
-                    vscode.window.showInformationMessage(
-                        '✅ Portcullis Agent enabled! Type @portcullis in Copilot Chat to use temporal code intelligence.'
-                    );
                 } else {
                     throw new Error(result.message);
                 }
@@ -624,7 +617,7 @@ export function registerCommands(
                 const result = await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Setting up Portcullis Agent...',
+                        title: 'Setting up Historepo Agent...',
                         cancellable: false
                     },
                     async () => {
@@ -633,27 +626,16 @@ export function registerCommands(
                 );
 
                 if (result.success) {
-                    const existed = result.message.includes('Updated');
-                    logger.info(`Agent file ${existed ? 'updated' : 'created'}: ${result.message}`);
+                    const existed = result.message.includes('Overwrote');
+                    logger.info(`Agent file ${existed ? 'overwritten' : 'created'}: ${result.message}`);
 
                     // Refresh Copilot to recognize the agent
                     await refreshCopilotAgents();
 
-                    // Auto-open Copilot chat with @portcullis pre-filled
-                    try {
-                        await vscode.commands.executeCommand('workbench.action.chat.open', {
-                            query: '@portcullis ',
-                            isPartialQuery: true
-                        });
-                    } catch {
-                        // Fallback: just open chat without pre-fill
-                        vscode.commands.executeCommand('workbench.action.chat.open');
-                    }
-
                     vscode.window.showInformationMessage(
                         existed
-                            ? '✅ Portcullis Agent file has been restored! Type @portcullis in Copilot Chat.'
-                            : '✅ Portcullis Agent is now available. Type @portcullis in Copilot Chat.'
+                            ? '✅ Historepo Agent file has been restored!'
+                            : '✅ Historepo Agent is now available in GitHub Copilot.'
                     );
                 } else {
                     throw new Error(result.message);

@@ -340,24 +340,12 @@ export async function promptAndSetup(
         if (result.success) {
             // No need to mark as prompted - the file existence is proof of setup
             // If user later deletes the file, they will be re-prompted
-
-            // Auto-open Copilot chat with @portcullis pre-filled for immediate use
-            try {
-                await vscode.commands.executeCommand('workbench.action.chat.open', {
-                    query: '@portcullis ',
-                    isPartialQuery: true
-                });
-            } catch {
-                // Fallback: just open chat without pre-fill if command fails
-                vscode.commands.executeCommand('workbench.action.chat.open');
-            }
-
             vscode.window.showInformationMessage(
-                '✅ Portcullis Agent enabled! Type @portcullis in Copilot Chat to use temporal code intelligence.',
-                'Learn More'
+                '✅ Portcullis Agent enabled! The agent is now available in GitHub Copilot.',
+                'Open Copilot Chat'
             ).then(action => {
-                if (action === 'Learn More') {
-                    vscode.env.openExternal(vscode.Uri.parse('https://github.com/anthropics/portcullis-ai#usage'));
+                if (action === 'Open Copilot Chat') {
+                    vscode.commands.executeCommand('workbench.action.chat.open');
                 }
             });
             return true;
