@@ -15,7 +15,7 @@ import hashlib
 import time
 import os
 import sys
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import Mock, MagicMock
 
 import pytest
 

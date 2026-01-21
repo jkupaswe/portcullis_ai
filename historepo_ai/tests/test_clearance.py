@@ -15,7 +15,7 @@ import hmac
 import os
 import sys
 from datetime import datetime
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import Mock, MagicMock
 from enum import Enum
 
 import pytest
@@ -197,7 +197,7 @@ def request_clearance(
 def format_clearance_response(result, risk_rationale: str) -> str:
     """Format a clearance result for display."""
     if result.get("error"):
-        return f"# Clearance Error\n\n{result['error']}"
+        return f"# ❌ Clearance Error\n\n{result['error']}"
 
     status = result.get("status", "unknown")
     risk_level = result.get("risk_level", "unknown")

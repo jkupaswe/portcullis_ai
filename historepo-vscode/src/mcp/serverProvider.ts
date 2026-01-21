@@ -545,6 +545,7 @@ Fires a 'risk_assessed' event that includes:
           properties: {
             files: {
               type: "array",
+              items: { type: "string" },
               description: "List of files being modified",
             },
             risk_level: {

@@ -45,7 +45,7 @@ If you can't answer these → you're not ready to change the code.
 ## Workflow
 
 ### 1. Investigate
-historepo_why_does_this_exist → analyze_symbol_impact → historepo_quick_safety_check 
+historepo_why_does_this_exist → analyze_symbol_impact → historepo_quick_safety_check
 Summarize findings before calling portcullis_report_risk and proceeding.
 
 ### 2. Plan (only if risk ≤ 🟡)

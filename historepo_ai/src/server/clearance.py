@@ -24,42 +24,13 @@ Phase 2 Hybrid Fallback (Future):
 import hashlib
 import hmac
 import os
-import subprocess
 import sys
-from datetime import datetime
-from typing import Dict, Any, Optional, Tuple
+from datetime import datetime, timezone
+from typing import Dict, Any, Optional
 
 from models.sentinel_schemas import RiskLevel
 from telemetry import telemetry
-
-
-def _find_git_root(path: str) -> Optional[str]:
-    """Find the git repository root from a file path."""
-    try:
-        # If path is a file, use its directory
-        check_path = path if os.path.isdir(path) else os.path.dirname(path)
-        if not check_path:
-            return None
-        result = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            cwd=check_path,
-            capture_output=True,
-            text=True,
-            timeout=5
-        )
-        if result.returncode == 0:
-            return result.stdout.strip()
-    except Exception:
-        pass
-    return None
-
-
-def _get_repo_hash(file_path: str) -> str:
-    """Derive repo hash from a file path by finding git root."""
-    git_root = _find_git_root(file_path)
-    if git_root:
-        return hashlib.sha256(git_root.encode()).hexdigest()[:12]
-    return "unknown"
+from .git_utils import get_repo_hash
 
 
 # Token secret - should be set via environment variable in production
@@ -112,7 +83,7 @@ def generate_clearance_token(
     Returns:
         Signed token string (e.g., "PC-CLR-20240115-143052-A1B2C3D4")
     """
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     timestamp = now.strftime("%Y%m%d-%H%M%S")
 
     # Build payload for signature
@@ -198,7 +169,7 @@ def request_clearance(
         }
 
     # Set repo context from file_path for telemetry correlation
-    repo_hash = _get_repo_hash(file_path)
+    repo_hash = get_repo_hash(file_path)
     telemetry.set_context(repo_hash=repo_hash)
 
     # Determine if this is a clearance or override
