@@ -340,14 +340,16 @@ export async function promptAndSetup(
         if (result.success) {
             // No need to mark as prompted - the file existence is proof of setup
             // If user later deletes the file, they will be re-prompted
-            vscode.window.showInformationMessage(
-                '✅ Portcullis Agent enabled! The agent is now available in GitHub Copilot.',
-                'Open Copilot Chat'
-            ).then(action => {
-                if (action === 'Open Copilot Chat') {
-                    vscode.commands.executeCommand('workbench.action.chat.open');
-                }
-            });
+
+            // Prompt user to reload window so Copilot can detect the new agent
+            const action = await vscode.window.showInformationMessage(
+                '✅ Portcullis Agent enabled! Reload the window for Copilot to detect the new agent.',
+                'Reload Window',
+                'Later'
+            );
+            if (action === 'Reload Window') {
+                await vscode.commands.executeCommand('workbench.action.reloadWindow');
+            }
             return true;
         } else {
             vscode.window.showErrorMessage(`Failed to setup agent: ${result.message}`);

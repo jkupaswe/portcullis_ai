@@ -552,7 +552,7 @@ export function registerCommands(
             // Check if already set up
             if (agentFileExists(workspaceRoot)) {
                 const choice = await vscode.window.showInformationMessage(
-                    'Historepo Agent is already configured for this repository.',
+                    'Portcullis Agent is already configured for this repository.',
                     'Reinstall',
                     'Cancel'
                 );
@@ -579,12 +579,14 @@ export function registerCommands(
                     // Refresh Copilot to recognize the new agent
                     await refreshCopilotAgents();
 
+                    // Prompt user to reload window so Copilot can detect the new agent
                     const action = await vscode.window.showInformationMessage(
-                        '✅ Historepo Agent enabled! You can now use @historepo-agent in GitHub Copilot.',
-                        'Open Copilot Chat'
+                        '✅ Portcullis Agent enabled! Reload the window for Copilot to detect the new agent.',
+                        'Reload Window',
+                        'Later'
                     );
-                    if (action === 'Open Copilot Chat') {
-                        vscode.commands.executeCommand('workbench.action.chat.open');
+                    if (action === 'Reload Window') {
+                        await vscode.commands.executeCommand('workbench.action.reloadWindow');
                     }
                 } else {
                     throw new Error(result.message);
@@ -617,7 +619,7 @@ export function registerCommands(
                 const result = await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Setting up Historepo Agent...',
+                        title: 'Setting up Portcullis Agent...',
                         cancellable: false
                     },
                     async () => {
@@ -626,17 +628,23 @@ export function registerCommands(
                 );
 
                 if (result.success) {
-                    const existed = result.message.includes('Overwrote');
-                    logger.info(`Agent file ${existed ? 'overwritten' : 'created'}: ${result.message}`);
+                    const existed = result.message.includes('Updated');
+                    logger.info(`Agent file ${existed ? 'updated' : 'created'}: ${result.message}`);
 
                     // Refresh Copilot to recognize the agent
                     await refreshCopilotAgents();
 
-                    vscode.window.showInformationMessage(
+                    // Prompt user to reload window so Copilot can detect the new agent
+                    const action = await vscode.window.showInformationMessage(
                         existed
-                            ? '✅ Historepo Agent file has been restored!'
-                            : '✅ Historepo Agent is now available in GitHub Copilot.'
+                            ? '✅ Portcullis Agent file has been restored! Reload the window for Copilot to detect it.'
+                            : '✅ Portcullis Agent enabled! Reload the window for Copilot to detect the new agent.',
+                        'Reload Window',
+                        'Later'
                     );
+                    if (action === 'Reload Window') {
+                        await vscode.commands.executeCommand('workbench.action.reloadWindow');
+                    }
                 } else {
                     throw new Error(result.message);
                 }
