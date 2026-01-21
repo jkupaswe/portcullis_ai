@@ -180,8 +180,7 @@ This makes enforcement:
 portcullis_ai/
 ├── .github/
 │   ├── agents/                      # AI Agent definitions
-│   │   ├── portcullis-agent.md      # Principal Engineer agent prompt
-│   │   └── portcullis-validator.md  # Validation logic
+│   │   └── portcullis-agent.md      # Principal Engineer agent prompt
 │   ├── memory/                      # Persistent knowledge base
 │   │   ├── SCIP/                    # SCIP implementation knowledge
 │   │   │   ├── scip_knowledge_reference.md

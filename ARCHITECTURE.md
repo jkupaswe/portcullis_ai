@@ -936,8 +936,7 @@ TELEMETRY_ENABLED = True  # Env var override available
 ```
 .github/
 ├── agents/                          # AI Agent definitions
-│   ├── portcullis-agent.md         # Principal Engineer agent prompt
-│   └── portcullis-validator.md     # Validation logic
+│   └── portcullis-agent.md         # Principal Engineer agent prompt
 ├── memory/                          # Persistent knowledge base
 │   ├── SCIP/
 │   │   ├── scip_knowledge_reference.md
