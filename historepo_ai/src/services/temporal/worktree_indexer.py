@@ -1320,8 +1320,20 @@ class WorktreeIndexer:
                     )
                 
                 duration = time.time() - start_time
+                duration_ms = duration * 1000
+                indexing_type = "incremental" if is_incremental else "full"
                 
                 if index_data:
+                    doc_count = len(index_data.get('documents', []))
+                    # Track successful indexing telemetry
+                    telemetry.commit_indexed(
+                        indexing_type=indexing_type,
+                        duration_ms=duration_ms,
+                        files_indexed=doc_count,
+                        success=True,
+                        commit_hash_prefix=commit_hash[:8]
+                    )
+
                     return WorktreeIndexResult(
                         commit_hash=commit_hash,
                         order=task.order,
@@ -1331,6 +1343,15 @@ class WorktreeIndexer:
                         worktree_path=wt_path
                     )
                 else:
+                    # Track failed indexing (empty result)
+                    telemetry.commit_indexed(
+                        indexing_type=indexing_type,
+                        duration_ms=duration_ms,
+                        success=False,
+                        commit_hash_prefix=commit_hash[:8],
+                        error_type="empty_index"
+                    )
+
                     return WorktreeIndexResult(
                         commit_hash=commit_hash,
                         order=task.order,

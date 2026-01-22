@@ -1165,11 +1165,17 @@ class TemporalSCIPService:
             overall_progress = 0.10 + (sub_progress * 0.90)
             report_progress(overall_progress, sub_message)
         
-        # Index uncached commits using worktrees
+        # Index uncached commits using worktrees with incremental optimization
         if self._use_worktrees:
-            indexed_data, index_errors = await self._index_with_worktrees(
-                uncached, languages, 
-                progress_callback=indexing_progress_callback  # Pass progress callback
+            # Build incremental indexing plan (finds cached ancestors and changed files)
+            indexing_plan = await self._build_incremental_indexing_plan(
+                uncached, cached, languages
+            )
+            
+            # Use incremental indexer with the plan
+            indexed_data, index_errors = await self._index_with_worktrees_incremental(
+                indexing_plan, languages,
+                progress_callback=indexing_progress_callback
             )
         else:
             indexed_data, index_errors = await self._index_sequential_fallback(
