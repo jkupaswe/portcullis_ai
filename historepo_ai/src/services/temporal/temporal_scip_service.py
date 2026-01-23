@@ -316,7 +316,8 @@ class TemporalSCIPService:
     async def _index_with_worktrees_incremental(
         self,
         indexing_plan: List[Dict[str, Any]],
-        languages: Optional[List[str]]
+        languages: Optional[List[str]],
+        progress_callback: Optional[Callable[[float, str], None]] = None
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
         Index commits using parallel worktrees with INCREMENTAL indexing.
@@ -324,6 +325,11 @@ class TemporalSCIPService:
         For each commit in the plan:
         - If incremental: index only changed files, merge with base
         - If full: index all files
+        
+        Args:
+            indexing_plan: Plan with base commits and changed files
+            languages: Languages to index
+            progress_callback: Optional callback for progress updates
         """
         print(f"[TemporalSCIP] Using worktree-based INCREMENTAL parallel indexing", file=sys.stderr)
         
@@ -337,7 +343,8 @@ class TemporalSCIPService:
             indexed_data, errors = await indexer.index_commits_parallel_incremental(
                 indexing_plan=indexing_plan,
                 languages=languages,
-                extractor_factory=extractor_factory
+                extractor_factory=extractor_factory,
+                progress_callback=progress_callback
             )
             
             return indexed_data, errors
