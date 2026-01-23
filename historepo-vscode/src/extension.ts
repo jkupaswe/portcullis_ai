@@ -11,7 +11,14 @@ import { getConfig } from "./utils/config";
 import { JobStatusTreeProvider } from "./views/jobStatusProvider";
 import { registerChatParticipant } from "./chat/participant";
 import { registerMCPServerProvider } from "./mcp/serverProvider";
-import { shouldPromptForSetup, promptAndSetup } from "./utils/agentSetup";
+import {
+  shouldPromptForSetup,
+  promptAndSetup,
+  isCursorIDE,
+  setupCursorIntegration,
+  needsAgentSetup,
+  promptUnifiedSetup,
+} from "./utils/agentSetup";
 import { telemetry } from "./telemetry";
 import { WorkspaceEditTracker } from "./tracking";
 
@@ -154,16 +161,38 @@ export async function activate(
     if (workspaceRoot) {
       const config = getConfig();
 
+      // Cursor IDE: Auto-setup MCP config immediately (no prompt) for seamless integration
+      // This ensures the MCP server is available right after extension install
+      if (isCursorIDE()) {
+        logger.info("Cursor IDE detected - auto-configuring MCP server...");
+        try {
+          const cursorResult = await setupCursorIntegration(context, workspaceRoot, {
+            setupMCP: true,       // Always setup MCP - critical for Cursor
+            setupRules: false,    // Don't auto-create .cursorrules (prompt for this)
+            updateGitignore: true,
+          });
+          if (cursorResult.success) {
+            logger.info(`Cursor MCP auto-config: ${cursorResult.messages.join('; ')}`);
+          } else {
+            logger.warn(`Cursor MCP auto-config partial failure: ${cursorResult.messages.join('; ')}`);
+          }
+        } catch (err) {
+          logger.warn("Failed to auto-configure Cursor MCP", err);
+        }
+      }
+
       try {
         logger.info(`Connecting to MCP server for workspace: ${workspaceRoot}`);
         await lifecycleManager.start(workspaceRoot);
 
-        // Prompt user to enable Historepo Agent for this repository (one-click setup)
-        if (shouldPromptForSetup(context, workspaceRoot)) {
+        // Prompt user to enable agent integration for this repository
+        // Uses unified prompt that handles both Copilot and Cursor
+        const needs = needsAgentSetup(context, workspaceRoot);
+        if (needs.copilot || needs.cursor) {
           // Use setImmediate to not block extension activation
           setImmediate(async () => {
             try {
-              await promptAndSetup(context, workspaceRoot);
+              await promptUnifiedSetup(context, workspaceRoot);
             } catch (err) {
               logger?.warn("Failed to prompt for agent setup", err);
             }

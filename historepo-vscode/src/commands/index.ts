@@ -9,7 +9,16 @@ import { Logger } from '../utils/logger';
 import { ContextManager } from '../utils/context';
 import { getConfig } from '../utils/config';
 import { getMCPServerConfig } from '../mcp/serverProvider';
-import { setupAgentFile, agentFileExists, refreshCopilotAgents } from '../utils/agentSetup';
+import {
+    setupAgentFile,
+    agentFileExists,
+    refreshCopilotAgents,
+    isCursorIDE,
+    setupCursorIntegration,
+    hasCursorMCPConfig,
+    hasPortcullisCursorRules,
+} from '../utils/agentSetup';
+import { setupCursorRules, setupGlobalCursorMCPConfig } from '../utils/cursorSetup';
 import { telemetry } from '../telemetry';
 
 interface CommandServices {
@@ -736,6 +745,227 @@ export function registerCommands(
                 });
                 vscode.window.showErrorMessage(
                     `Failed to clear cache: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
+
+    // Setup Cursor IDE Integration - full setup command
+    context.subscriptions.push(
+        vscode.commands.registerCommand('portcullis.setupCursor', async () => {
+            telemetry.commandExecuted('setup_cursor');
+
+            const workspaceRoot = getWorkspaceRoot();
+            if (!workspaceRoot) {
+                vscode.window.showErrorMessage(
+                    'Portcullis requires an open workspace to setup Cursor integration.'
+                );
+                telemetry.error('no_workspace', 'setup_cursor');
+                return;
+            }
+
+            // Check current status
+            const hasMCP = hasCursorMCPConfig(workspaceRoot);
+            const hasRules = hasPortcullisCursorRules(workspaceRoot);
+
+            if (hasMCP && hasRules) {
+                const choice = await vscode.window.showInformationMessage(
+                    'Cursor integration is already configured. Reinstall?',
+                    'Reinstall',
+                    'Cancel'
+                );
+                if (choice !== 'Reinstall') {
+                    return;
+                }
+            }
+
+            try {
+                const result = await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: 'Setting up Cursor IDE integration...',
+                        cancellable: false
+                    },
+                    async () => {
+                        return await setupCursorIntegration(context, workspaceRoot, {
+                            setupMCP: true,
+                            setupRules: true,
+                            rulesMode: 'overwrite',
+                            updateGitignore: true,
+                        });
+                    }
+                );
+
+                if (result.success) {
+                    logger.info(`Cursor setup complete: ${result.messages.join('; ')}`);
+
+                    vscode.window.showInformationMessage(
+                        '✅ Cursor IDE integration configured! The MCP server is now available.',
+                        'View Files'
+                    ).then(choice => {
+                        if (choice === 'View Files') {
+                            // Open .cursor folder in explorer
+                            const cursorUri = vscode.Uri.file(path.join(workspaceRoot, '.cursor'));
+                            vscode.commands.executeCommand('revealFileInOS', cursorUri);
+                        }
+                    });
+                } else {
+                    throw new Error(result.messages.join('; '));
+                }
+            } catch (error) {
+                logger.error('Failed to setup Cursor integration', error);
+                vscode.window.showErrorMessage(
+                    `Failed to setup Cursor integration: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
+
+    // Create .cursorrules File command
+    context.subscriptions.push(
+        vscode.commands.registerCommand('portcullis.setupCursorRules', async () => {
+            telemetry.commandExecuted('setup_cursor_rules');
+
+            const workspaceRoot = getWorkspaceRoot();
+            if (!workspaceRoot) {
+                vscode.window.showErrorMessage(
+                    'Portcullis requires an open workspace to create .cursorrules.'
+                );
+                telemetry.error('no_workspace', 'setup_cursor_rules');
+                return;
+            }
+
+            // Check if .cursorrules already exists
+            const hasRules = hasPortcullisCursorRules(workspaceRoot);
+            let mode: 'overwrite' | 'append' | 'skip' = 'overwrite';
+
+            if (hasRules) {
+                const choice = await vscode.window.showWarningMessage(
+                    '.cursorrules already contains Portcullis rules. What would you like to do?',
+                    'Overwrite',
+                    'Cancel'
+                );
+                if (choice !== 'Overwrite') {
+                    return;
+                }
+            } else if (fs.existsSync(path.join(workspaceRoot, '.cursorrules'))) {
+                const choice = await vscode.window.showWarningMessage(
+                    '.cursorrules exists with other rules. How would you like to proceed?',
+                    'Append Portcullis Rules',
+                    'Replace Entirely',
+                    'Cancel'
+                );
+                if (choice === 'Append Portcullis Rules') {
+                    mode = 'append';
+                } else if (choice === 'Replace Entirely') {
+                    mode = 'overwrite';
+                } else {
+                    return;
+                }
+            }
+
+            try {
+                const result = await setupCursorRules(workspaceRoot, mode);
+
+                if (result.success) {
+                    logger.info(`Cursor rules setup: ${result.message}`);
+
+                    // Open the file
+                    const rulesUri = vscode.Uri.file(path.join(workspaceRoot, '.cursorrules'));
+                    await vscode.window.showTextDocument(rulesUri);
+
+                    vscode.window.showInformationMessage(
+                        `✅ ${result.message}`
+                    );
+                } else {
+                    throw new Error(result.message);
+                }
+            } catch (error) {
+                logger.error('Failed to create .cursorrules', error);
+                vscode.window.showErrorMessage(
+                    `Failed to create .cursorrules: ${error instanceof Error ? error.message : 'Unknown error'}`
+                );
+            }
+        })
+    );
+
+    // Setup Cursor MCP Config command
+    context.subscriptions.push(
+        vscode.commands.registerCommand('portcullis.setupCursorMCP', async () => {
+            telemetry.commandExecuted('setup_cursor_mcp');
+
+            const workspaceRoot = getWorkspaceRoot();
+            if (!workspaceRoot) {
+                vscode.window.showErrorMessage(
+                    'Portcullis requires an open workspace to setup Cursor MCP.'
+                );
+                telemetry.error('no_workspace', 'setup_cursor_mcp');
+                return;
+            }
+
+            // Ask if they want workspace-level or global config
+            const scope = await vscode.window.showQuickPick(
+                [
+                    {
+                        label: 'Workspace Only',
+                        description: 'Create .cursor/mcp.json in this workspace',
+                        value: 'workspace'
+                    },
+                    {
+                        label: 'Global (All Workspaces)',
+                        description: 'Create ~/.cursor/mcp.json for all Cursor workspaces',
+                        value: 'global'
+                    },
+                    {
+                        label: 'Both',
+                        description: 'Create both workspace and global config',
+                        value: 'both'
+                    }
+                ],
+                {
+                    placeHolder: 'Where should the MCP server be configured?'
+                }
+            );
+
+            if (!scope) {
+                return;
+            }
+
+            try {
+                const results: string[] = [];
+
+                if (scope.value === 'workspace' || scope.value === 'both') {
+                    const workspaceResult = await setupCursorIntegration(context, workspaceRoot, {
+                        setupMCP: true,
+                        setupRules: false,
+                        updateGitignore: true,
+                    });
+                    results.push(`Workspace: ${workspaceResult.messages.join(', ')}`);
+                }
+
+                if (scope.value === 'global' || scope.value === 'both') {
+                    const globalResult = await setupGlobalCursorMCPConfig(context);
+                    results.push(`Global: ${globalResult.message}`);
+                }
+
+                logger.info(`Cursor MCP setup: ${results.join('; ')}`);
+
+                vscode.window.showInformationMessage(
+                    `✅ Cursor MCP configured! ${results.join('. ')}`,
+                    'View Config'
+                ).then(async choice => {
+                    if (choice === 'View Config') {
+                        const configPath = scope.value === 'global'
+                            ? path.join(process.env.HOME || process.env.USERPROFILE || '', '.cursor', 'mcp.json')
+                            : path.join(workspaceRoot, '.cursor', 'mcp.json');
+                        const configUri = vscode.Uri.file(configPath);
+                        await vscode.window.showTextDocument(configUri);
+                    }
+                });
+            } catch (error) {
+                logger.error('Failed to setup Cursor MCP config', error);
+                vscode.window.showErrorMessage(
+                    `Failed to setup Cursor MCP config: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })

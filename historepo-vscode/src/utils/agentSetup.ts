@@ -1,10 +1,22 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import {
+    isCursorIDE,
+    setupCursorIntegration,
+    shouldPromptForCursorSetup,
+    promptCursorSetup,
+    hasCursorMCPConfig,
+    hasPortcullisCursorRules,
+} from './cursorSetup';
 
 /**
- * Agent setup utility for creating GitHub Copilot agent definition files.
- * This enables the Portcullis agents to appear in Copilot's agent selector.
+ * Agent setup utility for creating GitHub Copilot agent definition files
+ * and Cursor IDE integration files.
+ *
+ * Supports:
+ * - GitHub Copilot: .github/agents/portcullis-agent.md
+ * - Cursor IDE: .cursorrules + .cursor/mcp.json
  */
 
 const PORTCULLIS_AGENT_FILE = 'portcullis-agent.md';
@@ -363,3 +375,168 @@ export async function promptAndSetup(
 
     return false;
 }
+
+/**
+ * Unified setup that handles both Copilot and Cursor integration.
+ *
+ * This is the recommended entry point for setting up Portcullis
+ * in any IDE environment.
+ */
+export async function setupAllAgentIntegrations(
+    context: vscode.ExtensionContext,
+    workspaceRoot: string
+): Promise<{ success: boolean; messages: string[] }> {
+    const messages: string[] = [];
+    let success = true;
+
+    // Always setup Copilot agent file
+    const copilotResult = await setupAgentFile(workspaceRoot);
+    messages.push(`Copilot: ${copilotResult.message}`);
+    if (!copilotResult.success) {
+        success = false;
+    }
+
+    // Setup Cursor integration if in Cursor IDE
+    if (isCursorIDE()) {
+        const cursorResult = await setupCursorIntegration(context, workspaceRoot, {
+            setupMCP: true,
+            setupRules: true,
+            rulesMode: 'skip', // Don't overwrite existing rules
+            updateGitignore: true,
+        });
+        for (const msg of cursorResult.messages) {
+            messages.push(`Cursor: ${msg}`);
+        }
+        if (!cursorResult.success) {
+            success = false;
+        }
+    }
+
+    return { success, messages };
+}
+
+/**
+ * Check if any agent setup is needed (Copilot or Cursor).
+ */
+export function needsAgentSetup(
+    context: vscode.ExtensionContext,
+    workspaceRoot: string
+): { copilot: boolean; cursor: boolean } {
+    const needsCopilot = !agentFileExists(workspaceRoot);
+
+    const needsCursor = isCursorIDE() && (
+        !hasCursorMCPConfig(workspaceRoot) ||
+        !hasPortcullisCursorRules(workspaceRoot)
+    );
+
+    return { copilot: needsCopilot, cursor: needsCursor };
+}
+
+/**
+ * Smart prompt that handles both Copilot and Cursor setup.
+ *
+ * Shows a single unified prompt when multiple integrations are needed.
+ */
+export async function promptUnifiedSetup(
+    context: vscode.ExtensionContext,
+    workspaceRoot: string
+): Promise<boolean> {
+    const needs = needsAgentSetup(context, workspaceRoot);
+
+    // Check if user has declined for this workspace
+    const dontAskWorkspaces = context.globalState.get<string[]>('portcullis.dontAskAgainWorkspaces') || [];
+    const cursorDontAsk = context.globalState.get<string[]>('portcullis.cursor.dontAskAgainWorkspaces') || [];
+
+    const userDeclinedCopilot = dontAskWorkspaces.includes(workspaceRoot);
+    const userDeclinedCursor = cursorDontAsk.includes(workspaceRoot);
+
+    // Determine what to prompt for
+    const promptCopilot = needs.copilot && !userDeclinedCopilot;
+    const promptCursor = needs.cursor && !userDeclinedCursor;
+
+    if (!promptCopilot && !promptCursor) {
+        return true; // Nothing to do or user declined all
+    }
+
+    // Build prompt message
+    let message: string;
+    let setupItems: string[] = [];
+
+    if (promptCopilot && promptCursor) {
+        message = 'Enable Portcullis for this repository? This will configure both GitHub Copilot and Cursor IDE integration.';
+        setupItems = ['Copilot agent definition', 'Cursor MCP config', '.cursorrules'];
+    } else if (promptCopilot) {
+        message = 'Enable Portcullis Agent for GitHub Copilot? This will create the agent definition file.';
+        setupItems = ['Copilot agent definition'];
+    } else {
+        message = 'Enable Portcullis for Cursor IDE? This will create MCP config and .cursorrules.';
+        setupItems = ['Cursor MCP config', '.cursorrules'];
+    }
+
+    const choice = await vscode.window.showInformationMessage(
+        message,
+        'Enable',
+        'Not Now',
+        "Don't Ask Again"
+    );
+
+    if (choice === 'Enable') {
+        const results: string[] = [];
+        let allSuccess = true;
+
+        if (promptCopilot) {
+            const copilotResult = await setupAgentFile(workspaceRoot);
+            results.push(copilotResult.message);
+            if (!copilotResult.success) allSuccess = false;
+        }
+
+        if (promptCursor) {
+            const cursorResult = await setupCursorIntegration(context, workspaceRoot, {
+                setupMCP: true,
+                setupRules: true,
+                rulesMode: 'skip',
+                updateGitignore: true,
+            });
+            results.push(...cursorResult.messages);
+            if (!cursorResult.success) allSuccess = false;
+        }
+
+        if (allSuccess) {
+            // Prompt for reload if needed
+            const action = await vscode.window.showInformationMessage(
+                `Portcullis enabled! ${results.join('; ')}. Reload the window for full integration.`,
+                'Reload Window',
+                'Later'
+            );
+            if (action === 'Reload Window') {
+                await vscode.commands.executeCommand('workbench.action.reloadWindow');
+            }
+            return true;
+        } else {
+            vscode.window.showErrorMessage(`Setup partially failed: ${results.join('; ')}`);
+            return false;
+        }
+    } else if (choice === "Don't Ask Again") {
+        // Mark both as declined
+        if (promptCopilot && !userDeclinedCopilot) {
+            dontAskWorkspaces.push(workspaceRoot);
+            await context.globalState.update('portcullis.dontAskAgainWorkspaces', dontAskWorkspaces);
+        }
+        if (promptCursor && !userDeclinedCursor) {
+            cursorDontAsk.push(workspaceRoot);
+            await context.globalState.update('portcullis.cursor.dontAskAgainWorkspaces', cursorDontAsk);
+        }
+    }
+
+    return false;
+}
+
+// Re-export Cursor utilities for convenience
+export {
+    isCursorIDE,
+    setupCursorIntegration,
+    shouldPromptForCursorSetup,
+    promptCursorSetup,
+    hasCursorMCPConfig,
+    hasPortcullisCursorRules,
+} from './cursorSetup';
