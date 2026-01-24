@@ -8,7 +8,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Filter } from "lucide-react";
-import { RISK_LEVEL_COLORS, ACTION_TYPE_COLORS } from "@/lib/constants/dashboard";
+import { RISK_LEVEL_COLORS } from "@/lib/constants/dashboard";
 import type { RiskLevel, ActionType } from "@/types/dashboard";
 
 interface AuditLogFiltersProps {
@@ -76,7 +76,11 @@ export function AuditLogFilters({
 					)}
 				</Button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="w-48" data-testid="audit-log-filter-menu">
+			<DropdownMenuContent
+				align="end"
+				className="w-48"
+				data-testid="audit-log-filter-menu"
+			>
 				<DropdownMenuLabel>Risk Level</DropdownMenuLabel>
 				{RISK_LEVELS.map((level) => (
 					<DropdownMenuCheckboxItem

@@ -1,25 +1,98 @@
-import type { DashboardFilters } from "@/types/dashboard";
+import { useQuery } from "@tanstack/react-query";
+import { formatDistanceToNow } from "date-fns";
+
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { RiskBadge } from "./risk-badge";
+import { recentOverridesQueryOptions } from "@/lib/queries/dashboard-queries";
+import type { DashboardFilters, RiskEvent } from "@/types/dashboard";
 
 interface OverridesPanelProps {
-  /** Current filter state */
-  filters: DashboardFilters;
+	/** Current filter state for the dashboard */
+	filters: DashboardFilters;
 }
 
 /**
- * Panel showing recent override decisions.
- * Displays who overrode, when, and the reason given.
+ * Panel showing the 5 most recent override events.
  */
-export function OverridesPanel({ filters: _filters }: OverridesPanelProps) {
-  return (
-    <div
-      className="border rounded-lg p-4 bg-card"
-      data-testid="overrides-panel"
-    >
-      <h2 className="text-lg font-semibold mb-4">Recent Overrides</h2>
-      {/* Overrides list will be implemented in a later step */}
-      <p className="text-muted-foreground text-sm">
-        Recent override decisions will appear here.
-      </p>
-    </div>
-  );
+export function OverridesPanel({ filters }: OverridesPanelProps) {
+	const { data, isLoading } = useQuery(
+		recentOverridesQueryOptions({
+			timeRange: filters.timeRange,
+			riskLevels: filters.riskLevels,
+			fileFilter: filters.fileFilter,
+		}),
+	);
+
+	return (
+		<Card data-testid="overrides-panel">
+			<CardHeader className="pb-3">
+				<CardTitle className="text-lg">Recent Overrides</CardTitle>
+			</CardHeader>
+			<CardContent>
+				{isLoading ? (
+					<div className="space-y-3">
+						{Array.from({ length: 3 }).map((_, i) => (
+							<Skeleton
+								key={i}
+								className="h-16 w-full"
+								data-testid={`override-skeleton-${i}`}
+							/>
+						))}
+					</div>
+				) : data && data.length > 0 ? (
+					<div className="space-y-3">
+						{data.map((event) => (
+							<OverrideRow key={event.id} event={event} />
+						))}
+					</div>
+				) : (
+					<p
+						className="text-muted-foreground text-sm"
+						data-testid="overrides-empty"
+					>
+						No overrides in this time range
+					</p>
+				)}
+			</CardContent>
+		</Card>
+	);
+}
+
+interface OverrideRowProps {
+	event: RiskEvent;
+}
+
+/**
+ * A single row in the overrides panel.
+ */
+function OverrideRow({ event }: OverrideRowProps) {
+	/** Extract just the filename for display */
+	const fileName = event.primaryFile.split("/").pop() ?? event.primaryFile;
+
+	/** Format the timestamp as relative time */
+	const timeAgo = formatDistanceToNow(event.timestamp, { addSuffix: true });
+
+	return (
+		<div
+			className="p-3 rounded-md border bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800"
+			data-testid={`override-row-${event.id}`}
+		>
+			<div className="flex items-center justify-between gap-2">
+				<span className="text-xs text-muted-foreground">{timeAgo}</span>
+				<span
+					className="font-mono text-sm truncate flex-1"
+					title={event.primaryFile}
+				>
+					{fileName}
+				</span>
+				<RiskBadge level={event.riskLevel} showEmoji />
+			</div>
+			{event.overrideReason && (
+				<p className="text-sm mt-2 text-muted-foreground line-clamp-2">
+					"{event.overrideReason}"
+				</p>
+			)}
+		</div>
+	);
 }

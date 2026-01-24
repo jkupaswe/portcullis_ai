@@ -21,7 +21,11 @@ interface RiskBadgeProps {
  * // Renders: 🟠 HIGH
  * ```
  */
-export function RiskBadge({ level, showEmoji = true, className }: RiskBadgeProps) {
+export function RiskBadge({
+	level,
+	showEmoji = true,
+	className,
+}: RiskBadgeProps) {
 	const colors = RISK_LEVEL_COLORS[level];
 
 	return (
@@ -32,7 +36,7 @@ export function RiskBadge({ level, showEmoji = true, className }: RiskBadgeProps
 				colors.text,
 				colors.border,
 				"font-medium uppercase",
-				className
+				className,
 			)}
 			data-testid={`risk-badge-${level}`}
 		>

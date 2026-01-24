@@ -51,13 +51,14 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         />
       </head>
       <body className="bg-background text-foreground">
-        <ThemeProvider>
-          {children}
-        </ThemeProvider>
+        <ThemeProvider>{children}</ThemeProvider>
         <TanStackDevtools
           config={{ position: "bottom-right" }}
           plugins={[
-            { name: "TanStack Router", render: <TanStackRouterDevtoolsPanel /> },
+            {
+              name: "TanStack Router",
+              render: <TanStackRouterDevtoolsPanel />,
+            },
             TanStackQueryDevtools,
           ]}
         />

@@ -39,10 +39,7 @@ export function StatCard({
 					</div>
 				) : (
 					<>
-						<div
-							className="text-2xl font-bold"
-							data-testid={`${testId}-value`}
-						>
+						<div className="text-2xl font-bold" data-testid={`${testId}-value`}>
 							{value}
 						</div>
 						{subtext && (

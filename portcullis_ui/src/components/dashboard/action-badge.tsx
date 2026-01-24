@@ -25,7 +25,7 @@ export function ActionBadge({ action, className }: ActionBadgeProps) {
 				colors.text,
 				colors.border,
 				"font-medium uppercase",
-				className
+				className,
 			)}
 			data-testid={`action-badge-${action}`}
 		>
