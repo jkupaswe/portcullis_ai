@@ -1,7 +1,7 @@
 {
   "name": "portcullis-vscode",
   "displayName": "Portcullis",
-  "description": "Temporal Code Intelligence - Understand code history before making changes",
+  "description": "Governance and guardrails for AI-Assisted Development",
   "version": "0.1.7",
   "publisher": "portcullis",
   "license": "SEE LICENSE IN LICENSE",
