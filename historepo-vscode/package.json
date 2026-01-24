@@ -432,7 +432,7 @@
     },
     "mcpServerDefinitionProviders": [
       {
-        "id": "portcullis-ai",
+        "id": "portcullis-ai-guardrails",
         "label": "Portcullis AI Guardrails"
       }
     ]

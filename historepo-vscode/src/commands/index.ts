@@ -519,8 +519,8 @@ export function registerCommands(
 
                 // Remove from disabled list if present
                 const disabledServers = config.get<string[]>('mcp.disabledServers') || [];
-                if (disabledServers.includes('portcullis-ai')) {
-                    const updatedDisabled = disabledServers.filter(s => s !== 'portcullis-ai');
+                if (disabledServers.includes('portcullis-ai-guardrails')) {
+                    const updatedDisabled = disabledServers.filter(s => s !== 'portcullis-ai-guardrails');
                     await config.update('mcp.disabledServers', updatedDisabled, vscode.ConfigurationTarget.Global);
                 }
 
