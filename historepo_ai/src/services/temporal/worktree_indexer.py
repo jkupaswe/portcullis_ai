@@ -1181,107 +1181,151 @@ class WorktreeIndexer:
         
         indexed_data: Dict[str, Dict[str, Any]] = {}
         errors: List[str] = []
-        
-        # Create tasks from plan
-        tasks = [
-            WorktreeIndexTask(
-                commit_hash=plan["commit_hash"],
-                order=i,
-                languages=languages,
-                priority=len(indexing_plan) - i
-            )
-            for i, plan in enumerate(indexing_plan)
-        ]
-        
-        # Create plan lookup
-        plan_by_commit = {p["commit_hash"]: p for p in indexing_plan}
-        
-        # Process with semaphore for resource control
-        semaphore = asyncio.Semaphore(self.max_workers)
-        
-        async def index_with_semaphore(task: WorktreeIndexTask) -> WorktreeIndexResult:
-            async with semaphore:
-                plan = plan_by_commit[task.commit_hash]
-                return await self._index_single_commit_incremental(
-                    task, 
-                    plan,
-                    extractor_factory
-                )
-        
-        # Process all tasks concurrently
-        total = len(tasks)
-        
+
+        total = len(indexing_plan)
+        if total == 0:
+            report_progress(1.0, "No commits to index")
+            return indexed_data, errors
+
         report_progress(0.1, f"Creating {total} indexing tasks...")
-        
-        async_tasks = [
-            asyncio.wait_for(
-                index_with_semaphore(task),
-                timeout=self.timeout_seconds + 30
-            )
-            for task in tasks
-        ]
-        
+
+        plan_by_commit = {p["commit_hash"]: p for p in indexing_plan}
+        order_by_commit = {p["commit_hash"]: i for i, p in enumerate(indexing_plan)}
+        dependents: Dict[str, List[str]] = {}
+        queued: Set[str] = set()
+
+        for plan in indexing_plan:
+            base_commit = plan.get("base_commit")
+            if base_commit and base_commit in plan_by_commit and not plan.get("base_index"):
+                dependents.setdefault(base_commit, []).append(plan["commit_hash"])
+
+        ready_queue: asyncio.Queue[Optional[str]] = asyncio.Queue()
+        result_lock = asyncio.Lock()
+        processed = 0
+
+        async def enqueue(commit_hash: str) -> None:
+            if commit_hash in queued:
+                return
+            queued.add(commit_hash)
+            await ready_queue.put(commit_hash)
+
+        for plan in indexing_plan:
+            base_commit = plan.get("base_commit")
+            if base_commit and base_commit in plan_by_commit and not plan.get("base_index"):
+                continue
+            await enqueue(plan["commit_hash"])
+
         report_progress(0.2, f"Indexing {total} commits in parallel (max {self.max_workers} workers)...")
-        
-        results = await asyncio.gather(*async_tasks, return_exceptions=True)
-        
-        report_progress(0.8, "Processing indexing results...")
-        
-        # Process results
-        completed = 0
-        for task, result in zip(tasks, results):
-            commit_hash = task.commit_hash
-            plan = plan_by_commit[commit_hash]
-            
-            if isinstance(result, asyncio.TimeoutError):
-                error_msg = f"Timeout indexing {commit_hash[:8]} after {self.timeout_seconds}s"
-                errors.append(error_msg)
-                print(f"[WorktreeIndexer] ✗ {error_msg}", file=sys.stderr)
-                
-            elif isinstance(result, Exception):
-                error_msg = f"Exception indexing {commit_hash[:8]}: {str(result)[:200]}"
-                errors.append(error_msg)
-                print(f"[WorktreeIndexer] ✗ {error_msg}", file=sys.stderr)
-                
-            elif isinstance(result, WorktreeIndexResult):
-                if result.success and result.index:
-                    # For incremental: merge with base index
-                    if plan.get("is_incremental") and plan.get("base_index"):
-                        merged_index = self._merge_incremental_index(
-                            base_index=plan["base_index"],
-                            delta_index=result.index,
-                            changed_files=plan.get("changed_files", []),
-                            commit_hash=commit_hash
-                        )
-                        indexed_data[commit_hash] = merged_index
-                        
-                        files_changed = len(plan.get("changed_files", []))
-                        print(f"[WorktreeIndexer] ✓ Incremental: {commit_hash[:8]} "
-                              f"({files_changed} files) in {result.duration_seconds:.1f}s", 
-                              file=sys.stderr)
-                    else:
-                        indexed_data[commit_hash] = result.index
-                        print(f"[WorktreeIndexer] ✓ Full: {commit_hash[:8]} "
-                              f"in {result.duration_seconds:.1f}s", file=sys.stderr)
-                        
-                elif result.error:
-                    errors.append(result.error)
-                    print(f"[WorktreeIndexer] ✗ Failed {commit_hash[:8]}: {result.error[:100]}", 
+
+        async def process_result(commit_hash: str, plan: Dict[str, Any], result: WorktreeIndexResult) -> None:
+            nonlocal processed
+            available_index: Optional[Dict[str, Any]] = None
+
+            if result.success and result.index:
+                # For incremental: merge with base index
+                if plan.get("is_incremental") and plan.get("base_index"):
+                    merged_index = self._merge_incremental_index(
+                        base_index=plan["base_index"],
+                        delta_index=result.index,
+                        changed_files=plan.get("changed_files", []),
+                        commit_hash=commit_hash
+                    )
+                    indexed_data[commit_hash] = merged_index
+                    available_index = merged_index
+
+                    files_changed = len(plan.get("changed_files", []))
+                    print(f"[WorktreeIndexer] ✓ Incremental: {commit_hash[:8]} "
+                          f"({files_changed} files) in {result.duration_seconds:.1f}s",
                           file=sys.stderr)
+                else:
+                    indexed_data[commit_hash] = result.index
+                    available_index = result.index
+                    print(f"[WorktreeIndexer] ✓ Full: {commit_hash[:8]} "
+                          f"in {result.duration_seconds:.1f}s", file=sys.stderr)
+            elif result.error:
+                errors.append(result.error)
+                print(f"[WorktreeIndexer] ✗ Failed {commit_hash[:8]}: {result.error[:100]}",
+                      file=sys.stderr)
+
+            processed += 1
+            if processed % 5 == 0 or processed == total:
+                result_progress = 0.8 + (processed / total) * 0.2
+                report_progress(
+                    result_progress,
+                    f"Processed {processed}/{total} commits "
+                    f"({len(indexed_data)} successful, {len(errors)} errors)"
+                )
+
+            if available_index is not None:
+                for dependent in dependents.get(commit_hash, []):
+                    dependent_plan = plan_by_commit[dependent]
+                    dependent_plan["base_index"] = available_index
+                    await enqueue(dependent)
             else:
-                error_msg = f"Unknown result type for {commit_hash[:8]}: {type(result)}"
-                errors.append(error_msg)
-            
-            # Report progress for each processed result
-            completed += 1
-            if completed % 5 == 0 or completed == total:  # Report every 5 commits or at end
-                result_progress = 0.8 + (completed / total) * 0.2  # 80-100%
-                report_progress(result_progress, 
-                              f"Processed {completed}/{total} commits "
-                              f"({len(indexed_data)} successful, {len(errors)} errors)")
-        
+                for dependent in dependents.get(commit_hash, []):
+                    dependent_plan = plan_by_commit[dependent]
+                    dependent_plan["is_incremental"] = False
+                    dependent_plan["base_index"] = None
+                    await enqueue(dependent)
+
+        async def worker(worker_id: int) -> None:
+            while True:
+                commit_hash = await ready_queue.get()
+                if commit_hash is None:
+                    ready_queue.task_done()
+                    return
+
+                plan = plan_by_commit[commit_hash]
+                task = WorktreeIndexTask(
+                    commit_hash=commit_hash,
+                    order=order_by_commit[commit_hash],
+                    languages=languages,
+                    priority=total - order_by_commit[commit_hash]
+                )
+
+                try:
+                    result = await asyncio.wait_for(
+                        self._index_single_commit_incremental(task, plan, extractor_factory),
+                        timeout=self.timeout_seconds + 30
+                    )
+                except asyncio.TimeoutError:
+                    error_msg = f"Timeout indexing {commit_hash[:8]} after {self.timeout_seconds}s"
+                    result = WorktreeIndexResult(
+                        commit_hash=commit_hash,
+                        order=task.order,
+                        success=False,
+                        error=error_msg,
+                        duration_seconds=self.timeout_seconds,
+                        worktree_path=None
+                    )
+                except Exception as exc:
+                    error_msg = f"Exception indexing {commit_hash[:8]}: {str(exc)[:200]}"
+                    result = WorktreeIndexResult(
+                        commit_hash=commit_hash,
+                        order=task.order,
+                        success=False,
+                        error=error_msg,
+                        duration_seconds=0.0,
+                        worktree_path=None
+                    )
+
+                async with result_lock:
+                    await process_result(commit_hash, plan, result)
+
+                ready_queue.task_done()
+
+        workers = [
+            asyncio.create_task(worker(worker_id))
+            for worker_id in range(min(self.max_workers, total))
+        ]
+
+        await ready_queue.join()
+        for _ in workers:
+            await ready_queue.put(None)
+        await asyncio.gather(*workers)
+
         report_progress(1.0, f"Incremental indexing complete: {len(indexed_data)}/{total} successful")
-        
+
         return indexed_data, errors
     
     async def _index_single_commit_incremental(

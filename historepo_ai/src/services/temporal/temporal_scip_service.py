@@ -228,9 +228,14 @@ class TemporalSCIPService:
         plan = []
         cached_set = set(cached_commits.keys())
         
-        for commit_hash in uncached_commits:
+        for i, commit_hash in enumerate(uncached_commits):
             # Find nearest cached ancestor
             base_commit = self._find_nearest_cached_ancestor(commit_hash, cached_set)
+            previous_commit = uncached_commits[i - 1] if i > 0 else None
+
+            # If no cached ancestor, fall back to the previous commit in this run.
+            if not base_commit and previous_commit:
+                base_commit = previous_commit
             
             if base_commit:
                 # Get changed files between base and current
