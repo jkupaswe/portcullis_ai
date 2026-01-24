@@ -1478,6 +1478,20 @@ class WorktreeIndexer:
         """
         if not file_paths:
             print(f"[WorktreeIndexer] No files to index for {commit_hash[:8]}", file=sys.stderr)
+            telemetry.commit_indexing_started(
+                commit_hash_prefix=commit_hash[:8],
+                languages_detected=[],
+                is_incremental=True
+            )
+            telemetry.commit_indexing_completed(
+                commit_hash_prefix=commit_hash[:8],
+                duration_ms=0,
+                languages_indexed=[],
+                files_by_language={},
+                total_files=0,
+                success=True,
+                is_incremental=True
+            )
             return {"metadata": {"commit_hash": commit_hash}, "documents": []}
         
         # Detect languages from file extensions if not specified
@@ -1488,6 +1502,15 @@ class WorktreeIndexer:
         
         if not languages:
             return None
+
+        commit_start_time = time.time()
+        commit_hash_prefix = commit_hash[:8]
+
+        telemetry.commit_indexing_started(
+            commit_hash_prefix=commit_hash_prefix,
+            languages_detected=languages,
+            is_incremental=True
+        )
         
         # Combined index for changed files only
         combined_index = {
@@ -1513,6 +1536,9 @@ class WorktreeIndexer:
         files_by_lang = self._group_files_by_language(file_paths)
         
         # Run each language's indexer on its files
+        languages_indexed: List[str] = []
+        files_by_language: Dict[str, int] = {}
+
         for lang, lang_files in files_by_lang.items():
             if lang not in extractors:
                 print(f"[WorktreeIndexer] No extractor for {lang}", file=sys.stderr)
@@ -1542,15 +1568,32 @@ class WorktreeIndexer:
                     for doc in index.get("documents", []):
                         combined_index["documents"].append(doc)
                 
-                print(f"[WorktreeIndexer] {lang}: indexed {len(lang_files)} files", 
+                print(f"[WorktreeIndexer] {lang}: indexed {len(lang_files)} files",
                       file=sys.stderr)
+                languages_indexed.append(lang)
+                files_by_language[lang] = len(lang_files)
                           
             except Exception as e:
                 print(f"[WorktreeIndexer] Error indexing {lang} files: {e}", file=sys.stderr)
                 traceback.print_exc()
         
+        if not combined_index["documents"]:
+            commit_duration_ms = (time.time() - commit_start_time) * 1000
+            telemetry.commit_indexing_completed(
+                commit_hash_prefix=commit_hash_prefix,
+                duration_ms=commit_duration_ms,
+                languages_indexed=languages_indexed,
+                files_by_language=files_by_language,
+                total_files=0,
+                success=False,
+                is_incremental=True,
+                error_type="NoDocumentsIndexed",
+                error_message="No documents were indexed for any language"
+            )
+            return None
+
         # Resolve local symbols
-        if HAS_SOURCE_RESOLVER and combined_index["documents"]:
+        if HAS_SOURCE_RESOLVER:
             print(f"[WorktreeIndexer] Resolving local symbol names...", file=sys.stderr)
 
             missing_on_disk = 0
@@ -1576,9 +1619,20 @@ class WorktreeIndexer:
                 commit_hash=None,       # <- key change
             )
         
-        print(f"[WorktreeIndexer] Incremental index: {len(combined_index['documents'])} documents", 
+        print(f"[WorktreeIndexer] Incremental index: {len(combined_index['documents'])} documents",
               file=sys.stderr)
-        
+
+        commit_duration_ms = (time.time() - commit_start_time) * 1000
+        telemetry.commit_indexing_completed(
+            commit_hash_prefix=commit_hash_prefix,
+            duration_ms=commit_duration_ms,
+            languages_indexed=languages_indexed,
+            files_by_language=files_by_language,
+            total_files=len(combined_index["documents"]),
+            success=True,
+            is_incremental=True
+        )
+
         return combined_index
     
     async def _index_files_individually(
