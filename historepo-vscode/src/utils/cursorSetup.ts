@@ -296,7 +296,7 @@ export function buildCursorMCPConfig(
 
     return {
         mcpServers: {
-            'portcullis-temporal-intelligence': {
+            'portcullis-ai-guardrails': {
                 command: pythonPath,
                 args: [serverPath],
                 env: {
@@ -325,7 +325,7 @@ export function hasCursorMCPConfig(workspaceRoot: string): boolean {
     try {
         const content = fs.readFileSync(mcpConfigPath, 'utf8');
         const config = JSON.parse(content);
-        return config?.mcpServers?.['portcullis-temporal-intelligence'] !== undefined;
+        return config?.mcpServers?.['portcullis-ai-guardrails'] !== undefined;
     } catch {
         return false;
     }
@@ -428,7 +428,7 @@ export async function setupGlobalCursorMCPConfig(
 
         const globalConfig = {
             mcpServers: {
-                'portcullis-temporal-intelligence': {
+                'portcullis-ai-guardrails': {
                     command: pythonPath,
                     args: [serverPath],
                     env: {

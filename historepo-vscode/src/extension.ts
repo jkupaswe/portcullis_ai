@@ -180,7 +180,7 @@ export async function activate(
               // Delay slightly to not overwhelm user on first load
               setTimeout(() => {
                 vscode.window.showInformationMessage(
-                  '🏰 Portcullis MCP server configured! If tools are not available, go to Cursor Settings → MCP and enable "portcullis-temporal-intelligence".',
+                  '🏰 Portcullis MCP server configured! If tools are not available, go to Cursor Settings → MCP and enable "portcullis-ai-guardrails".',
                   'Open Settings',
                   'Got it'
                 ).then(choice => {

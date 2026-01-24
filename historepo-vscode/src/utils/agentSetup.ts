@@ -79,7 +79,7 @@ const PORTCULLIS_AGENT_TEMPLATE = `---
 name: Portcullis Agent
 description: AI generates. Portcullis validates.
 tools:
-  ['vscode', 'execute', 'read', 'edit', 'search', 'web', 'agent', 'portcullis-temporal-intelligence/*', 'todo']
+  ['vscode', 'execute', 'read', 'edit', 'search', 'web', 'agent', 'portcullis-ai-guardrails/*', 'todo']
 context:
   - .git
   - "**/*.py"
