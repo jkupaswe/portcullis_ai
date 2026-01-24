@@ -125,7 +125,7 @@ If you can't answer these → you're not ready to change the code.
 
 ### 1. Investigate
 historepo_why_does_this_exist → analyze_symbol_impact → historepo_quick_safety_check
-Summarize findings before calling portcullis_report_risk and proceeding.
+Summarize findings then call portcullis_report_risk and proceed.
 
 ### 2. Plan (only if risk ≤ 🟡)
 - Favor additive, backward-compatible changes
