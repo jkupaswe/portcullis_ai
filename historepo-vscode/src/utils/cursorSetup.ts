@@ -302,6 +302,8 @@ export function buildCursorMCPConfig(
                     PORTCULLIS_EXTENSION_PATH: context.extensionPath,
                     PATH: enhancedPath,
                 },
+                // Explicitly mark as not disabled (Cursor may respect this)
+                disabled: false,
             },
         },
     };
@@ -430,6 +432,8 @@ export async function setupGlobalCursorMCPConfig(
                         PYTHONUNBUFFERED: '1',
                         PORTCULLIS_EXTENSION_PATH: context.extensionPath,
                     },
+                    // Explicitly mark as not disabled (Cursor may respect this)
+                    disabled: false,
                 },
             },
         };

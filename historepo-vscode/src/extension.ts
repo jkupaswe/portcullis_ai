@@ -173,6 +173,25 @@ export async function activate(
           });
           if (cursorResult.success) {
             logger.info(`Cursor MCP auto-config: ${cursorResult.messages.join('; ')}`);
+
+            // Show first-run notification for Cursor users (only once)
+            const hasShownCursorMCPNotice = context.globalState.get<boolean>('portcullis.cursor.mcpNoticeShown');
+            if (!hasShownCursorMCPNotice) {
+              await context.globalState.update('portcullis.cursor.mcpNoticeShown', true);
+
+              // Delay slightly to not overwhelm user on first load
+              setTimeout(() => {
+                vscode.window.showInformationMessage(
+                  '🏰 Portcullis MCP server configured! If tools are not available, go to Cursor Settings → MCP and enable "portcullis-temporal-intelligence".',
+                  'Open Settings',
+                  'Got it'
+                ).then(choice => {
+                  if (choice === 'Open Settings') {
+                    vscode.commands.executeCommand('workbench.action.openSettings', 'mcp');
+                  }
+                });
+              }, 2000);
+            }
           } else {
             logger.warn(`Cursor MCP auto-config partial failure: ${cursorResult.messages.join('; ')}`);
           }
