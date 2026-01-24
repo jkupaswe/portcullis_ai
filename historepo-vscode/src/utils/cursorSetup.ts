@@ -159,15 +159,7 @@ export function isCursorIDE(): boolean {
         return true;
     }
 
-    // Check for Cursor-specific commands
-    // Cursor registers some unique commands
-    const cursorCommands = [
-        'cursor.newChat',
-        'cursor.openComposer',
-        'aichat.newchataction'
-    ];
-
-    // We can't synchronously check commands, so also check env
+    // Check env variables (can't synchronously check commands)
     const appHost = vscode.env.appHost?.toLowerCase() || '';
     if (appHost.includes('cursor')) {
         return true;

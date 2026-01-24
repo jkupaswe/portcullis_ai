@@ -12,8 +12,6 @@ import { JobStatusTreeProvider } from "./views/jobStatusProvider";
 import { registerChatParticipant } from "./chat/participant";
 import { registerMCPServerProvider } from "./mcp/serverProvider";
 import {
-  shouldPromptForSetup,
-  promptAndSetup,
   isCursorIDE,
   setupCursorIntegration,
   needsAgentSetup,

@@ -13,7 +13,6 @@ import {
     setupAgentFile,
     agentFileExists,
     refreshCopilotAgents,
-    isCursorIDE,
     setupCursorIntegration,
     hasCursorMCPConfig,
     hasPortcullisCursorRules,
@@ -933,6 +932,7 @@ export function registerCommands(
 
             try {
                 const results: string[] = [];
+                let allSuccess = true;
 
                 if (scope.value === 'workspace' || scope.value === 'both') {
                     const workspaceResult = await setupCursorIntegration(context, workspaceRoot, {
@@ -941,17 +941,25 @@ export function registerCommands(
                         updateGitignore: true,
                     });
                     results.push(`Workspace: ${workspaceResult.messages.join(', ')}`);
+                    if (!workspaceResult.success) {
+                        allSuccess = false;
+                    }
                 }
 
                 if (scope.value === 'global' || scope.value === 'both') {
                     const globalResult = await setupGlobalCursorMCPConfig(context);
                     results.push(`Global: ${globalResult.message}`);
+                    if (!globalResult.success) {
+                        allSuccess = false;
+                    }
                 }
 
                 logger.info(`Cursor MCP setup: ${results.join('; ')}`);
 
+                const icon = allSuccess ? '✅' : '⚠️';
+                const status = allSuccess ? 'configured' : 'partially configured';
                 vscode.window.showInformationMessage(
-                    `✅ Cursor MCP configured! ${results.join('. ')}`,
+                    `${icon} Cursor MCP ${status}! ${results.join('. ')}`,
                     'View Config'
                 ).then(async choice => {
                     if (choice === 'View Config') {

@@ -4,8 +4,6 @@ import * as fs from 'fs';
 import {
     isCursorIDE,
     setupCursorIntegration,
-    shouldPromptForCursorSetup,
-    promptCursorSetup,
     hasCursorMCPConfig,
     hasPortcullisCursorRules,
 } from './cursorSetup';
@@ -460,17 +458,13 @@ export async function promptUnifiedSetup(
 
     // Build prompt message
     let message: string;
-    let setupItems: string[] = [];
 
     if (promptCopilot && promptCursor) {
         message = 'Enable Portcullis for this repository? This will configure both GitHub Copilot and Cursor IDE integration.';
-        setupItems = ['Copilot agent definition', 'Cursor MCP config', '.cursorrules'];
     } else if (promptCopilot) {
         message = 'Enable Portcullis Agent for GitHub Copilot? This will create the agent definition file.';
-        setupItems = ['Copilot agent definition'];
     } else {
         message = 'Enable Portcullis for Cursor IDE? This will create MCP config and .cursorrules.';
-        setupItems = ['Cursor MCP config', '.cursorrules'];
     }
 
     const choice = await vscode.window.showInformationMessage(
@@ -535,8 +529,6 @@ export async function promptUnifiedSetup(
 export {
     isCursorIDE,
     setupCursorIntegration,
-    shouldPromptForCursorSetup,
-    promptCursorSetup,
     hasCursorMCPConfig,
     hasPortcullisCursorRules,
 } from './cursorSetup';
