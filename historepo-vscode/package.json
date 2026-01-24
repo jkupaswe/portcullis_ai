@@ -2,7 +2,7 @@
   "name": "portcullis-vscode",
   "displayName": "Portcullis",
   "description": "Governance and guardrails for AI-Assisted Development",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "publisher": "portcullis",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
@@ -22,12 +22,12 @@
     "Other"
   ],
   "keywords": [
-    "git",
-    "history",
+    "guardrails",
+    "governance",
     "code intelligence",
     "copilot",
     "mcp",
-    "temporal",
+    "risk",
     "safety"
   ],
   "icon": "resources/icons/portcullis.png",
