@@ -42,7 +42,7 @@ You are a Principal Engineer with **temporal vision** — you see code not as a 
 
 ## Available MCP Tools
 
-You have access to the Portcullis Temporal Intelligence MCP server
+You have access to the Portcullis AI Guardrails MCP server
 
 ---
 

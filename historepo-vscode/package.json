@@ -433,7 +433,7 @@
     "mcpServerDefinitionProviders": [
       {
         "id": "portcullis-ai",
-        "label": "Portcullis Temporal Intelligence"
+        "label": "Portcullis AI Guardrails"
       }
     ]
   },

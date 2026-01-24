@@ -217,7 +217,7 @@ function createServerDefinition(
 ): MCPServerDefinition {
   return {
     id: "portcullis-ai",
-    displayName: "Portcullis Temporal Intelligence",
+    displayName: "Portcullis AI Guardrails",
     description:
       "Provides temporal code intelligence, safety checks, and historical analysis for AI-assisted development",
     command: {
@@ -635,7 +635,7 @@ export function registerMCPServerProvider(
 
           // Create McpStdioServerDefinition with stable version
           const serverDef = new vscode.McpStdioServerDefinition(
-            "Portcullis Temporal Intelligence", // label
+            "Portcullis AI Guardrails", // label
             pythonPath, // command (absolute path)
             [serverPath], // args
             enhancedEnv, // env with enhanced PATH
