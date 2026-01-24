@@ -236,7 +236,7 @@
     "viewsWelcome": [
       {
         "view": "portcullis.welcome",
-        "contents": "Welcome to Portcullis!\n\nAnalyze your repository's code history to make safer changes.\n\n[Initialize Portcullis](command:portcullis.initialize)\n\n**GitHub Copilot:**\n[Setup Copilot Agent](command:portcullis.setupRepository)\n[Enable MCP Tools](command:portcullis.enableMCPTools)\n\n**Cursor IDE:**\n[Setup Cursor Integration](command:portcullis.setupCursor)\n\nUse `@portcullis` in chat for temporal code intelligence.\n\nLearn more about [Portcullis](https://github.com/jkupaswe/portcullis_ai)."
+        "contents": "Welcome to Portcullis!\n\nAnalyze your repository's code history to make safer changes.\n\n[Initialize Portcullis](command:portcullis.initialize)\n\n**GitHub Copilot:**\n[Setup Copilot Agent](command:portcullis.setupRepository)\n\n**Cursor IDE:**\n[Setup Cursor Integration](command:portcullis.setupCursor)\n\nUse `@portcullis` in chat for temporal code intelligence.\n\nLearn more about [Portcullis](https://github.com/jkupaswe/portcullis_ai)."
       },
       {
         "view": "portcullis.jobs",

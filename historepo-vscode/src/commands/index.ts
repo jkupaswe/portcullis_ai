@@ -16,6 +16,7 @@ import {
     setupCursorIntegration,
     hasCursorMCPConfig,
     hasPortcullisCursorRules,
+    isCursorIDE,
 } from '../utils/agentSetup';
 import { setupCursorRules, setupGlobalCursorMCPConfig } from '../utils/cursorSetup';
 import { telemetry } from '../telemetry';
@@ -497,10 +498,20 @@ export function registerCommands(
         })
     );
 
-    // Enable MCP Tools command - helps users configure MCP server for Copilot
+    // Enable MCP Tools command - only needed for Cursor, VS Code uses API registration
     context.subscriptions.push(
         vscode.commands.registerCommand('portcullis.enableMCPTools', async () => {
             telemetry.commandExecuted('enable_mcp_tools');
+
+            // This command is only needed for Cursor - VS Code registers via API
+            if (!isCursorIDE()) {
+                vscode.window.showInformationMessage(
+                    'Portcullis MCP tools are already available in VS Code. The extension registers automatically via the VS Code API.',
+                    'OK'
+                );
+                return;
+            }
+
             try {
                 const config = vscode.workspace.getConfiguration();
                 const mcpServerConfig = getMCPServerConfig(context);
@@ -525,7 +536,7 @@ export function registerCommands(
                 }
 
                 vscode.window.showInformationMessage(
-                    '✅ Portcullis MCP tools enabled! Restart VS Code or reload the window for changes to take effect.',
+                    '✅ Portcullis MCP tools enabled! Restart Cursor or reload the window for changes to take effect.',
                     'Reload Window'
                 ).then(choice => {
                     if (choice === 'Reload Window') {
