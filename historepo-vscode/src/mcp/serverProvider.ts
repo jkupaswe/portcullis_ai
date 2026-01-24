@@ -682,7 +682,7 @@ export function getMCPServerConfig(
   context: vscode.ExtensionContext
 ): Record<string, unknown> {
   return {
-    "portcullis-ai-guardrails": {
+    "Portcullis AI Guardrails": {
       command: getBundledPythonPath(context),
       args: [getServerScriptPath(context)],
       env: {
