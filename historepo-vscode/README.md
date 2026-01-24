@@ -4,7 +4,6 @@
 
 [![VS Code](https://img.shields.io/badge/VS%20Code-Marketplace-007ACC.svg)](https://marketplace.visualstudio.com/)
 [![Open VSX](https://img.shields.io/badge/Open%20VSX-Registry-purple.svg)](https://open-vsx.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 ---
 
@@ -85,4 +84,4 @@ Questions? Reach out at **help@portcullisai.com**
 
 ## License
 
-MIT License
+Copyright (c) 2026 Portcullis AI Inc. All Rights Reserved.
