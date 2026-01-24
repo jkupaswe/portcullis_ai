@@ -9,6 +9,10 @@
     "type": "git",
     "url": "https://github.com/jkupaswe/portcullis_ai"
   },
+  "homepage": "https://portcullisai.com",
+  "bugs": {
+    "email": "help@portcullisai.com"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
