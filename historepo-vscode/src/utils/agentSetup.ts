@@ -387,14 +387,7 @@ export async function setupAllAgentIntegrations(
     const messages: string[] = [];
     let success = true;
 
-    // Always setup Copilot agent file
-    const copilotResult = await setupAgentFile(workspaceRoot);
-    messages.push(`Copilot: ${copilotResult.message}`);
-    if (!copilotResult.success) {
-        success = false;
-    }
-
-    // Setup Cursor integration if in Cursor IDE
+    // Setup Cursor integration if in Cursor IDE (uses .cursorrules, not .github/agents/)
     if (isCursorIDE()) {
         const cursorResult = await setupCursorIntegration(context, workspaceRoot, {
             setupMCP: true,
@@ -408,6 +401,13 @@ export async function setupAllAgentIntegrations(
         if (!cursorResult.success) {
             success = false;
         }
+    } else {
+        // Setup Copilot agent file for VS Code
+        const copilotResult = await setupAgentFile(workspaceRoot);
+        messages.push(`Copilot: ${copilotResult.message}`);
+        if (!copilotResult.success) {
+            success = false;
+        }
     }
 
     return { success, messages };
@@ -415,14 +415,18 @@ export async function setupAllAgentIntegrations(
 
 /**
  * Check if any agent setup is needed (Copilot or Cursor).
+ * Cursor uses .cursorrules, VS Code/Copilot uses .github/agents/
  */
 export function needsAgentSetup(
     context: vscode.ExtensionContext,
     workspaceRoot: string
 ): { copilot: boolean; cursor: boolean } {
-    const needsCopilot = !agentFileExists(workspaceRoot);
+    // Cursor uses .cursorrules, not .github/agents/
+    const inCursor = isCursorIDE();
 
-    const needsCursor = isCursorIDE() && (
+    const needsCopilot = !inCursor && !agentFileExists(workspaceRoot);
+
+    const needsCursor = inCursor && (
         !hasCursorMCPConfig(workspaceRoot) ||
         !hasPortcullisCursorRules(workspaceRoot)
     );
