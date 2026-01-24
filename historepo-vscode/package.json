@@ -2,7 +2,7 @@
   "name": "portcullis-vscode",
   "displayName": "Portcullis",
   "description": "Governance and guardrails for AI-Assisted Development",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "publisher": "portcullis",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
