@@ -216,8 +216,8 @@ function createServerDefinition(
   context: vscode.ExtensionContext
 ): MCPServerDefinition {
   return {
-    id: "portcullis-ai",
-    displayName: "Portcullis Temporal Intelligence",
+    id: "portcullis-ai-guardrails",
+    displayName: "Portcullis AI Guardrails",
     description:
       "Provides temporal code intelligence, safety checks, and historical analysis for AI-assisted development",
     command: {
@@ -613,7 +613,7 @@ export function registerMCPServerProvider(
 
     // Register using the mcpServerDefinitionProviders contribution point
     const disposable = vscode.lm.registerMcpServerDefinitionProvider(
-      "portcullis-ai",
+      "portcullis-ai-guardrails",
       {
         // Server definitions are static for extension lifetime, so no change events needed
         // Using a no-op event since definitions never change dynamically
@@ -635,7 +635,7 @@ export function registerMCPServerProvider(
 
           // Create McpStdioServerDefinition with stable version
           const serverDef = new vscode.McpStdioServerDefinition(
-            "Portcullis Temporal Intelligence", // label
+            "Portcullis AI Guardrails", // label
             pythonPath, // command (absolute path)
             [serverPath], // args
             enhancedEnv, // env with enhanced PATH
@@ -682,7 +682,7 @@ export function getMCPServerConfig(
   context: vscode.ExtensionContext
 ): Record<string, unknown> {
   return {
-    "portcullis-ai": {
+    "Portcullis AI Guardrails": {
       command: getBundledPythonPath(context),
       args: [getServerScriptPath(context)],
       env: {
