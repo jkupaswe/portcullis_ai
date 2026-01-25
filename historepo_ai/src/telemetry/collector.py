@@ -60,7 +60,49 @@ class TelemetryCollector:
         else:
             print(f"[Portcullis] Telemetry disabled", file=__import__("sys").stderr)
 
+        # Initialize context from environment variables (set by VS Code extension)
+        # This ensures telemetry context is available even when Copilot calls tools
+        # directly (bypassing the extension's client.ts _telemetry enrichment)
+        self._init_context_from_env()
+
         self._initialized = True
+
+    def _init_context_from_env(self) -> None:
+        """
+        Initialize telemetry context from environment variables.
+
+        The VS Code extension sets these when starting the MCP server,
+        ensuring context is available for all tool calls (including those
+        made directly by Copilot that bypass the extension's client.ts).
+        """
+        import sys
+
+        # Read telemetry context from environment
+        env_user_id = os.getenv("PORTCULLIS_USER_ID")
+        env_github_username = os.getenv("PORTCULLIS_GITHUB_USERNAME")
+        env_repo_hash = os.getenv("PORTCULLIS_REPO_HASH")
+        env_repo_name = os.getenv("PORTCULLIS_REPO_NAME")
+        env_session_id = os.getenv("PORTCULLIS_SESSION_ID")
+        env_ide_type = os.getenv("PORTCULLIS_IDE_TYPE")
+
+        # Apply values if present (don't override defaults with empty strings)
+        if env_user_id:
+            self._user_id = env_user_id
+        if env_github_username:
+            self._github_username = env_github_username
+        if env_repo_hash:
+            self._repo_hash = env_repo_hash
+        if env_repo_name:
+            self._repo_name = env_repo_name
+        if env_session_id:
+            self._session_id = env_session_id
+        if env_ide_type:
+            self._ide_type = env_ide_type
+
+        # Log what we got from environment
+        print(f"[Portcullis] Telemetry context from env: user_id={env_user_id}, "
+              f"repo_hash={env_repo_hash}, repo_name={env_repo_name}, "
+              f"ide_type={env_ide_type}", file=sys.stderr)
 
     def _get_machine_id(self) -> str:
         """
@@ -124,6 +166,16 @@ class TelemetryCollector:
     def repo_hash(self) -> str:
         """Get current repo hash."""
         return self._repo_hash
+
+    @property
+    def user_identifier(self) -> str:
+        """Get the user identifier (user_id if available, else machine_id)."""
+        return self._user_id or self._machine_id
+
+    @property
+    def repo_name(self) -> Optional[str]:
+        """Get the repository name."""
+        return self._repo_name
 
     def capture(self, event: str, properties: Optional[Dict[str, Any]] = None) -> None:
         """

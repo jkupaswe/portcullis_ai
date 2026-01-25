@@ -385,10 +385,15 @@ class TelemetryService {
     /**
      * Track MCP tool invocation.
      */
-    mcpToolInvoked(toolName: string, hasArguments: boolean = true): void {
+    mcpToolInvoked(
+        toolName: string,
+        hasArguments: boolean = true,
+        properties: TelemetryProperties = {}
+    ): void {
         this.capture('mcp_tool_invoked', {
             tool_name: toolName,
-            has_arguments: hasArguments
+            has_arguments: hasArguments,
+            ...properties
         });
     }
 

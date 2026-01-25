@@ -6,7 +6,7 @@ analyzing Portcullis tool outputs. It does not perform assessment — it records
 the assessment the LLM already made.
 
 The tool fires a 'risk_assessed' telemetry event that includes:
-- Files being modified
+- Files being modified (full paths for dashboard metrics)
 - Risk level (critical/high/medium/low)
 - Change summary
 - LLM's synthesis of the signals
@@ -14,12 +14,12 @@ The tool fires a 'risk_assessed' telemetry event that includes:
 - Recommendation (proceed/proceed_with_mitigation/block)
 """
 
-import hashlib
+import os
 import time
 from typing import List, Optional, Dict, Any
 
 from telemetry import telemetry
-from .git_utils import get_repo_hash
+from .git_utils import find_git_root, get_repo_hash
 
 
 RISK_EMOJI = {
@@ -31,11 +31,6 @@ RISK_EMOJI = {
 
 VALID_RISK_LEVELS = {'critical', 'high', 'medium', 'low'}
 VALID_RECOMMENDATIONS = {'proceed', 'proceed_with_mitigation', 'block'}
-
-
-def _hash_file_paths(files: List[str]) -> List[str]:
-    """Hash file paths for privacy in telemetry."""
-    return [hashlib.sha256(f.encode()).hexdigest()[:12] for f in files]
 
 
 def report_risk(
@@ -81,16 +76,24 @@ def report_risk(
         }
 
     # Set repo context from first file path for telemetry correlation
+    repo_path = None
+    repo_name = None
     if files:
+        repo_path = find_git_root(files[0])
         repo_hash = get_repo_hash(files[0])
-        telemetry.set_context(repo_hash=repo_hash)
+        repo_name = os.path.basename(repo_path) if repo_path else None
+        telemetry.set_context(repo_hash=repo_hash, repo_name=repo_name)
 
     timestamp = time.time()
 
     # Prepare telemetry event
+    # Note: Using file_names (basenames only, not full paths) for Portcullis dashboard metrics
+    # Full paths are not collected per privacy policy
     telemetry_props = {
-        "file_path_hashes": _hash_file_paths(files),
+        "file_names": [os.path.basename(f) for f in files],
         "file_count": len(files),
+        "repo_name": repo_name,
+        "user_identifier": telemetry.user_identifier,
         "risk_level": risk_level_lower,
         "change_summary": change_summary[:200] if change_summary else None,
         "synthesis": synthesis[:500] if synthesis else None,

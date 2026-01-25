@@ -30,7 +30,7 @@ from typing import Dict, Any, Optional
 
 from models.sentinel_schemas import RiskLevel
 from telemetry import telemetry
-from .git_utils import get_repo_hash
+from .git_utils import find_git_root, get_repo_hash
 
 
 # Token secret - should be set via environment variable in production
@@ -169,8 +169,10 @@ def request_clearance(
         }
 
     # Set repo context from file_path for telemetry correlation
+    repo_path = find_git_root(file_path)
     repo_hash = get_repo_hash(file_path)
-    telemetry.set_context(repo_hash=repo_hash)
+    repo_name = os.path.basename(repo_path) if repo_path else None
+    telemetry.set_context(repo_hash=repo_hash, repo_name=repo_name)
 
     # Determine if this is a clearance or override
     is_high_risk = risk_level_lower in ("critical", "high")
@@ -179,8 +181,11 @@ def request_clearance(
     # For critical/high risk without override_reason, we deny
     if is_high_risk and not override_reason:
         # Emit telemetry for denied clearance
+        # Note: Using file_name (basename only, not full path) per privacy policy
         telemetry.capture("clearance_denied", {
-            "file_path_hash": hashlib.sha256(file_path.encode()).hexdigest()[:12],
+            "file_name": os.path.basename(file_path),
+            "repo_name": repo_name,
+            "user_identifier": telemetry.user_identifier,
             "risk_level": risk_level_lower,
             "line_number": line_number,
             "symbol_name": symbol_name,
@@ -207,9 +212,12 @@ def request_clearance(
     )
 
     # Build telemetry event
+    # Note: Using file_name (basename only, not full path) per privacy policy
     telemetry_event = "clearance_override" if is_override else "clearance_granted"
     telemetry_props = {
-        "file_path_hash": hashlib.sha256(file_path.encode()).hexdigest()[:12],
+        "file_name": os.path.basename(file_path),
+        "repo_name": repo_name,
+        "user_identifier": telemetry.user_identifier,
         "risk_level": risk_level_lower,
         "line_number": line_number,
         "symbol_name": symbol_name,
