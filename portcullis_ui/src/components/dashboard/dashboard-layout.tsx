@@ -1,4 +1,5 @@
 import { useSearch, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 
 import { DashboardHeader } from "./dashboard-header";
 import { StatsRow } from "./stats-row";
@@ -7,6 +8,7 @@ import { HotspotsPanel } from "./hotspots-panel";
 import { OverridesPanel } from "./overrides-panel";
 import { AuditLogTable } from "./audit-log-table";
 
+import { hotspotsQueryOptions } from "@/lib/queries/dashboard-queries";
 import type { DashboardSearch } from "@/routes/index";
 import type { DashboardFilters } from "@/types/dashboard";
 
@@ -30,6 +32,19 @@ export function DashboardLayout() {
 		page: search.page,
 	};
 
+	// Fetch hotspots to get the list of files for the header combobox
+	const hotspotsQuery = useQuery(
+		hotspotsQueryOptions({
+			timeRange: filters.timeRange,
+			riskLevels: filters.riskLevels,
+			actionTypes: filters.actionTypes,
+		})
+	);
+
+	// Extract unique file paths from hotspots, sorted by most events
+	const fileList =
+		hotspotsQuery.data?.map((hotspot) => hotspot.filePath) ?? [];
+
 	/**
 	 * Updates the URL search params when filters change.
 	 * Uses replace to avoid adding to browser history for filter changes.
@@ -46,6 +61,15 @@ export function DashboardLayout() {
 			}),
 			replace: true,
 		});
+	};
+
+	/**
+	 * Handles changing the file filter from the header combobox.
+	 *
+	 * @param filePath - The file path to filter by, or undefined to clear
+	 */
+	const handleFileFilterChange = (filePath?: string) => {
+		updateFilters({ fileFilter: filePath });
 	};
 
 	/**
@@ -74,6 +98,10 @@ export function DashboardLayout() {
 			<DashboardHeader
 				timeRange={filters.timeRange}
 				onTimeRangeChange={(timeRange) => updateFilters({ timeRange })}
+				fileFilter={filters.fileFilter}
+				onFileFilterChange={handleFileFilterChange}
+				files={fileList}
+				isLoadingFiles={hotspotsQuery.isLoading}
 			/>
 
 			<main className="container mx-auto px-4 py-6 space-y-6">

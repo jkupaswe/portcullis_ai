@@ -72,13 +72,18 @@ export function AuditLogTable({
 				{fileFilter && (
 					<div className="flex items-center gap-2 mt-2">
 						<span className="text-sm text-muted-foreground">Filtered by:</span>
-						<Badge variant="secondary" className="gap-1">
+						<Badge
+							variant="secondary"
+							className="gap-1"
+							data-testid="audit-log-file-filter-badge"
+						>
 							{fileFilter}
 							<button
 								type="button"
 								onClick={onClearFileFilter}
 								className="ml-1 hover:bg-muted rounded"
 								aria-label="Clear file filter"
+								data-testid="audit-log-clear-file-filter"
 							>
 								<X className="h-3 w-3" />
 							</button>

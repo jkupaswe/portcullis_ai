@@ -13,6 +13,29 @@ import type {
   RiskEvent,
 } from "@/types/dashboard";
 
+// Extend Window interface for test data injection
+declare global {
+  interface Window {
+    __PORTCULLIS_TEST_EVENTS__?: Array<RiskEvent & { timestamp: string }>;
+  }
+}
+
+/**
+ * Gets the data source for dashboard queries.
+ * In test mode, uses injected test events from window.__PORTCULLIS_TEST_EVENTS__.
+ * Otherwise, falls back to MOCK_EVENTS.
+ */
+function getDataSource(): RiskEvent[] {
+  if (typeof window !== "undefined" && window?.__PORTCULLIS_TEST_EVENTS__) {
+    // Parse ISO date strings back to Date objects
+    return window.__PORTCULLIS_TEST_EVENTS__.map((event) => ({
+      ...event,
+      timestamp: new Date(event.timestamp),
+    }));
+  }
+  return MOCK_EVENTS;
+}
+
 /** Simulated network delay in milliseconds for mock data fetching */
 const MOCK_NETWORK_DELAY_MS = 300;
 
@@ -104,7 +127,7 @@ export function auditLogQueryOptions(filters: DashboardFilters) {
       // Simulate network delay
       await new Promise((resolve) => setTimeout(resolve, MOCK_NETWORK_DELAY_MS));
 
-      const filtered = filterEvents(MOCK_EVENTS, filters);
+      const filtered = filterEvents(getDataSource(), filters);
       const startIndex = (filters.page - 1) * AUDIT_LOG_PAGE_SIZE;
       const paginated = filtered.slice(
         startIndex,
@@ -139,7 +162,7 @@ export function dashboardStatsQueryOptions(
         setTimeout(resolve, MOCK_NETWORK_DELAY_MS * STATS_DELAY_MULTIPLIER)
       );
 
-      const filtered = filterEvents(MOCK_EVENTS, { ...filters, page: 1 });
+      const filtered = filterEvents(getDataSource(), { ...filters, page: 1 });
 
       const overrides = filtered.filter((e) => e.isOverride);
       const blocks = filtered.filter(
@@ -184,7 +207,7 @@ export function riskDistributionQueryOptions(
         setTimeout(resolve, MOCK_NETWORK_DELAY_MS * DISTRIBUTION_DELAY_MULTIPLIER)
       );
 
-      const filtered = filterEvents(MOCK_EVENTS, { ...filters, page: 1 });
+      const filtered = filterEvents(getDataSource(), { ...filters, page: 1 });
 
       return {
         low: filtered.filter((e) => e.riskLevel === "low").length,
@@ -223,7 +246,7 @@ export function hotspotsQueryOptions(
         setTimeout(resolve, MOCK_NETWORK_DELAY_MS * HOTSPOTS_DELAY_MULTIPLIER)
       );
 
-      const filtered = filterEvents(MOCK_EVENTS, { ...filters, page: 1 });
+      const filtered = filterEvents(getDataSource(), { ...filters, page: 1 });
 
       // Aggregate by file
       const fileMap = new Map<string, { highCritical: number; total: number }>();
@@ -276,7 +299,7 @@ export function recentOverridesQueryOptions(
         setTimeout(resolve, MOCK_NETWORK_DELAY_MS * STATS_DELAY_MULTIPLIER)
       );
 
-      const filtered = filterEvents(MOCK_EVENTS, {
+      const filtered = filterEvents(getDataSource(), {
         ...filters,
         actionTypes: ["override"],
         page: 1,
