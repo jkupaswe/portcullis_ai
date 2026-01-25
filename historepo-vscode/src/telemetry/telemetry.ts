@@ -15,26 +15,7 @@ import {
     FLUSH_AT,
     FLUSH_INTERVAL,
 } from './config';
-
-/**
- * Detect if we're running in Cursor IDE.
- * Cursor is a VS Code fork with different product naming.
- */
-function isCursorIDE(): boolean {
-    const appName = vscode.env.appName?.toLowerCase() || '';
-    if (appName.includes('cursor')) {
-        return true;
-    }
-    const appHost = vscode.env.appHost?.toLowerCase() || '';
-    if (appHost.includes('cursor')) {
-        return true;
-    }
-    const uriScheme = vscode.env.uriScheme?.toLowerCase() || '';
-    if (uriScheme === 'cursor') {
-        return true;
-    }
-    return false;
-}
+import { isCursorIDE } from '../utils/cursorSetup';
 
 export interface TelemetryProperties {
     [key: string]: string | number | boolean | string[] | null | undefined;
@@ -160,7 +141,7 @@ class TelemetryService {
                 this._githubUsername = githubAuth.username;
                 this._userId = githubAuth.username;
                 this.distinctId = githubAuth.username; // Use GitHub username as primary identifier
-                console.log(`[Portcullis] User identified via GitHub: ${this._githubUsername}`);
+                console.log('[Portcullis] User identified via GitHub');
             } else {
                 console.log('[Portcullis] User identified via machine ID');
             }
@@ -267,14 +248,20 @@ class TelemetryService {
             }
 
             // Try to get existing GitHub session without prompting user
-            const session = await vscode.authentication.getSession('github', ['user:email'], {
+            // Use read:user scope - we only need the username, not email access
+            const session = await vscode.authentication.getSession('github', ['read:user'], {
                 createIfNone: false
             });
 
             if (session) {
-                console.log('[Portcullis] GitHub auth found:', session.account.label);
+                const label = session.account.label?.trim();
+                if (!label) {
+                    console.log('[Portcullis] GitHub auth session found but account label is empty');
+                    return null;
+                }
+                console.log('[Portcullis] GitHub auth found');
                 return {
-                    username: session.account.label,
+                    username: label,
                     id: session.account.id,
                 };
             }
@@ -744,3 +731,32 @@ class TelemetryService {
 
 // Singleton export
 export const telemetry = new TelemetryService();
+
+/**
+ * Build telemetry context environment variables for MCP server processes.
+ * Returns an object with PORTCULLIS_* env vars that can be spread into process env.
+ */
+export function buildTelemetryEnvVars(): Record<string, string> {
+    const env: Record<string, string> = {};
+
+    if (telemetry.userId) {
+        env.PORTCULLIS_USER_ID = telemetry.userId;
+    }
+    if (telemetry.githubUsername) {
+        env.PORTCULLIS_GITHUB_USERNAME = telemetry.githubUsername;
+    }
+    if (telemetry.repoHash) {
+        env.PORTCULLIS_REPO_HASH = telemetry.repoHash;
+    }
+    if (telemetry.repoName) {
+        env.PORTCULLIS_REPO_NAME = telemetry.repoName;
+    }
+    if (telemetry.sessionId) {
+        env.PORTCULLIS_SESSION_ID = telemetry.sessionId;
+    }
+    if (telemetry.ideType) {
+        env.PORTCULLIS_IDE_TYPE = telemetry.ideType;
+    }
+
+    return env;
+}
