@@ -238,9 +238,11 @@ portcullis_ui/src/
 
 ## 4. Implementation Details
 
-### 4.1 Server-Side API Route
+### 4.1 Server-Side API Route (SECURE - No Raw HogQL)
 
 **File: `src/routes/api/posthog/query.ts`**
+
+The API route accepts **typed query requests only** - never raw HogQL. All queries are built server-side with validated, sanitized inputs.
 
 ```typescript
 import { createAPIFileRoute } from "@tanstack/react-start/api";
@@ -250,125 +252,168 @@ const POSTHOG_API_KEY = process.env.POSTHOG_PERSONAL_API_KEY;
 const POSTHOG_PROJECT_ID = process.env.POSTHOG_PROJECT_ID;
 const POSTHOG_HOST = "https://us.posthog.com";
 
-// Request validation schema
-const queryRequestSchema = z.object({
-  query: z.string(),  // HogQL query
-  variables: z.record(z.unknown()).optional(),
+// ============================================================================
+// INPUT VALIDATION SCHEMAS (Allowlists - No Injection Possible)
+// ============================================================================
+
+const timeRangeSchema = z.enum(["24h", "7d", "30d"]);
+const riskLevelSchema = z.enum(["low", "medium", "high", "critical"]);
+const actionTypeSchema = z.enum(["proceed", "block", "override"]);
+const repoHashSchema = z.string().regex(/^[a-f0-9]{12}$/).optional();
+
+const filtersSchema = z.object({
+  timeRange: timeRangeSchema,
+  riskLevels: z.array(riskLevelSchema).default([]),
+  actionTypes: z.array(actionTypeSchema).default([]),
+  repoHash: repoHashSchema,
+  fileFilter: z.string().max(200).optional(),
+  page: z.number().int().positive().default(1),
+  pageSize: z.number().int().min(1).max(100).default(25),
 });
 
-export const Route = createAPIFileRoute("/api/posthog/query")({
-  POST: async ({ request }) => {
-    // Validate API key is configured
-    if (!POSTHOG_API_KEY || !POSTHOG_PROJECT_ID) {
-      return new Response(
-        JSON.stringify({ error: "PostHog not configured" }),
-        { status: 500 }
-      );
-    }
+// Typed query request - client specifies WHAT they want, not HOW to get it
+const queryRequestSchema = z.discriminatedUnion("queryType", [
+  z.object({
+    queryType: z.literal("dashboardStats"),
+    filters: filtersSchema,
+  }),
+  z.object({
+    queryType: z.literal("riskDistribution"),
+    filters: filtersSchema,
+  }),
+  z.object({
+    queryType: z.literal("riskEvents"),
+    filters: filtersSchema,
+  }),
+  z.object({
+    queryType: z.literal("clearanceOverrides"),
+    filters: filtersSchema,
+  }),
+  z.object({
+    queryType: z.literal("auditLog"),
+    filters: filtersSchema,
+  }),
+  z.object({
+    queryType: z.literal("fileHotspots"),
+    filters: filtersSchema,
+  }),
+  z.object({
+    queryType: z.literal("recentOverrides"),
+    filters: filtersSchema,
+  }),
+]);
 
-    // Parse and validate request body
-    const body = await request.json();
-    const parsed = queryRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      return new Response(
-        JSON.stringify({ error: "Invalid request", details: parsed.error }),
-        { status: 400 }
-      );
-    }
+type QueryRequest = z.infer<typeof queryRequestSchema>;
+type Filters = z.infer<typeof filtersSchema>;
 
-    // Execute query against PostHog
-    const response = await fetch(
-      `${POSTHOG_HOST}/api/projects/${POSTHOG_PROJECT_ID}/query`,
-      {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${POSTHOG_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          query: {
-            kind: "HogQLQuery",
-            query: parsed.data.query,
-          },
-        }),
-      }
-    );
+// ============================================================================
+// QUERY BUILDERS (Server-side only - safe from injection)
+// ============================================================================
 
-    if (!response.ok) {
-      const error = await response.text();
-      return new Response(
-        JSON.stringify({ error: "PostHog query failed", details: error }),
-        { status: response.status }
-      );
-    }
-
-    const data = await response.json();
-    return new Response(JSON.stringify(data), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
-  },
-});
-```
-
-### 4.2 PostHog Client
-
-**File: `src/lib/posthog/client.ts`**
-
-```typescript
-import type { PostHogQueryResponse, RiskAssessedEvent } from "./types";
-
-/**
- * Execute a HogQL query via our server-side API route.
- * The API route holds the PostHog API key securely.
- */
-export async function executePostHogQuery(
-  query: string
-): Promise<PostHogQueryResponse> {
-  const response = await fetch("/api/posthog/query", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.details || error.error || "Query failed");
-  }
-
-  return response.json();
+function buildTimeRangeClause(timeRange: "24h" | "7d" | "30d"): string {
+  // Use day intervals for clarity and consistency (not hours)
+  const days = timeRange === "24h" ? 1 : timeRange === "7d" ? 7 : 30;
+  return `timestamp >= now() - interval ${days} day`;
 }
 
-/**
- * Build time range filter for HogQL queries.
- */
-export function buildTimeRangeFilter(timeRange: "24h" | "7d" | "30d"): string {
-  const hours = timeRange === "24h" ? 24 : timeRange === "7d" ? 168 : 720;
-  return `timestamp >= now() - interval ${hours} hour`;
+function buildRiskLevelClause(riskLevels: string[]): string {
+  if (riskLevels.length === 0) return "";
+  // Values are pre-validated by Zod allowlist - safe to interpolate
+  const levels = riskLevels.map(l => `'${l}'`).join(", ");
+  return `AND properties.risk_level IN (${levels})`;
 }
 
-/**
- * Fetch risk_assessed events with filters.
- */
-export async function fetchRiskEvents(filters: {
-  timeRange: "24h" | "7d" | "30d";
-  riskLevels?: string[];
-  repoHash?: string;
-}): Promise<RiskAssessedEvent[]> {
-  const timeFilter = buildTimeRangeFilter(filters.timeRange);
+function buildRepoHashClause(repoHash?: string): string {
+  if (!repoHash) return "";
+  // Pre-validated as hex string by Zod regex
+  return `AND properties.repo_hash = '${repoHash}'`;
+}
 
-  let riskFilter = "";
-  if (filters.riskLevels && filters.riskLevels.length > 0) {
-    const levels = filters.riskLevels.map(l => `'${l}'`).join(", ");
-    riskFilter = `AND properties.risk_level IN (${levels})`;
-  }
+// ============================================================================
+// AGGREGATED QUERIES (Performance - no client-side aggregation)
+// ============================================================================
 
-  let repoFilter = "";
-  if (filters.repoHash) {
-    repoFilter = `AND properties.repo_hash = '${filters.repoHash}'`;
-  }
+function buildDashboardStatsQuery(filters: Filters): string {
+  const timeClause = buildTimeRangeClause(filters.timeRange);
+  const riskClause = buildRiskLevelClause(filters.riskLevels);
+  const repoClause = buildRepoHashClause(filters.repoHash);
 
-  const query = `
+  // Server-side aggregation - returns only 1 row, not 1000s of events
+  return `
+    SELECT
+      count(*) as total_events,
+      countIf(properties.risk_level = 'low') as low_count,
+      countIf(properties.risk_level = 'medium') as medium_count,
+      countIf(properties.risk_level = 'high') as high_count,
+      countIf(properties.risk_level = 'critical') as critical_count,
+      countIf(properties.recommendation = 'block') as blocks_total
+    FROM events
+    WHERE event = 'risk_assessed'
+      AND ${timeClause}
+      ${riskClause}
+      ${repoClause}
+  `;
+}
+
+function buildOverrideStatsQuery(filters: Filters): string {
+  const timeClause = buildTimeRangeClause(filters.timeRange);
+  const repoClause = buildRepoHashClause(filters.repoHash);
+
+  return `
+    SELECT count(*) as override_count
+    FROM events
+    WHERE event = 'clearance_override'
+      AND ${timeClause}
+      ${repoClause}
+  `;
+}
+
+function buildRiskDistributionQuery(filters: Filters): string {
+  const timeClause = buildTimeRangeClause(filters.timeRange);
+  const riskClause = buildRiskLevelClause(filters.riskLevels);
+  const repoClause = buildRepoHashClause(filters.repoHash);
+
+  return `
+    SELECT
+      properties.risk_level as risk_level,
+      count(*) as count
+    FROM events
+    WHERE event = 'risk_assessed'
+      AND ${timeClause}
+      ${riskClause}
+      ${repoClause}
+    GROUP BY properties.risk_level
+  `;
+}
+
+function buildFileHotspotsQuery(filters: Filters): string {
+  const timeClause = buildTimeRangeClause(filters.timeRange);
+  const repoClause = buildRepoHashClause(filters.repoHash);
+
+  // Aggregate by file, count HIGH/CRITICAL - returns ~10 rows max
+  return `
+    SELECT
+      properties.file_names[1] as file_path,
+      count(*) as total_events,
+      countIf(properties.risk_level IN ('high', 'critical')) as high_critical_count
+    FROM events
+    WHERE event = 'risk_assessed'
+      AND ${timeClause}
+      ${repoClause}
+      AND properties.file_names[1] IS NOT NULL
+    GROUP BY properties.file_names[1]
+    ORDER BY high_critical_count DESC
+    LIMIT 10
+  `;
+}
+
+function buildRiskEventsQuery(filters: Filters): string {
+  const timeClause = buildTimeRangeClause(filters.timeRange);
+  const riskClause = buildRiskLevelClause(filters.riskLevels);
+  const repoClause = buildRepoHashClause(filters.repoHash);
+  const offset = (filters.page - 1) * filters.pageSize;
+
+  return `
     SELECT
       properties.risk_assessment_id as risk_assessment_id,
       timestamp,
@@ -383,37 +428,38 @@ export async function fetchRiskEvents(filters: {
       properties.file_names as file_names,
       properties.file_count as file_count,
       properties.user_id as user_id,
-      properties.machine_id as machine_id,
-      properties.ide_type as ide_type
+      properties.machine_id as machine_id
     FROM events
     WHERE event = 'risk_assessed'
-      AND ${timeFilter}
-      ${riskFilter}
-      ${repoFilter}
+      AND ${timeClause}
+      ${riskClause}
+      ${repoClause}
     ORDER BY timestamp DESC
-    LIMIT 1000
+    LIMIT ${filters.pageSize}
+    OFFSET ${offset}
   `;
-
-  const response = await executePostHogQuery(query);
-  return transformPostHogResults(response);
 }
 
-/**
- * Fetch clearance_override events to correlate with risk events.
- * Uses risk_assessment_id for direct correlation (e.g., "RA-43a9c952").
- */
-export async function fetchClearanceEvents(filters: {
-  timeRange: "24h" | "7d" | "30d";
-  repoHash?: string;
-}): Promise<ClearanceOverrideEvent[]> {
-  const timeFilter = buildTimeRangeFilter(filters.timeRange);
+function buildRiskEventsCountQuery(filters: Filters): string {
+  const timeClause = buildTimeRangeClause(filters.timeRange);
+  const riskClause = buildRiskLevelClause(filters.riskLevels);
+  const repoClause = buildRepoHashClause(filters.repoHash);
 
-  let repoFilter = "";
-  if (filters.repoHash) {
-    repoFilter = `AND properties.repo_hash = '${filters.repoHash}'`;
-  }
+  return `
+    SELECT count(*) as total
+    FROM events
+    WHERE event = 'risk_assessed'
+      AND ${timeClause}
+      ${riskClause}
+      ${repoClause}
+  `;
+}
 
-  const query = `
+function buildClearanceOverridesQuery(filters: Filters): string {
+  const timeClause = buildTimeRangeClause(filters.timeRange);
+  const repoClause = buildRepoHashClause(filters.repoHash);
+
+  return `
     SELECT
       properties.risk_assessment_id as risk_assessment_id,
       timestamp,
@@ -428,19 +474,430 @@ export async function fetchClearanceEvents(filters: {
       properties.has_mitigation as has_mitigation,
       properties.mitigation_preview as mitigation_preview,
       properties.revert_count as revert_count,
-      properties.dependency_count as dependency_count,
-      properties.user_id as user_id,
-      properties.machine_id as machine_id
+      properties.dependency_count as dependency_count
     FROM events
     WHERE event = 'clearance_override'
-      AND ${timeFilter}
-      ${repoFilter}
+      AND ${timeClause}
+      ${repoClause}
     ORDER BY timestamp DESC
     LIMIT 500
   `;
+}
 
-  const response = await executePostHogQuery(query);
-  return transformClearanceResults(response);
+function buildRecentOverridesQuery(filters: Filters): string {
+  const timeClause = buildTimeRangeClause(filters.timeRange);
+  const repoClause = buildRepoHashClause(filters.repoHash);
+
+  return `
+    SELECT
+      properties.risk_assessment_id as risk_assessment_id,
+      timestamp,
+      properties.risk_level as risk_level,
+      properties.file_name as file_name,
+      properties.symbol_name as symbol_name,
+      properties.override_reason_preview as override_reason,
+      properties.token_prefix as token_prefix
+    FROM events
+    WHERE event = 'clearance_override'
+      AND ${timeClause}
+      ${repoClause}
+    ORDER BY timestamp DESC
+    LIMIT 5
+  `;
+}
+
+// ============================================================================
+// POSTHOG API EXECUTION
+// ============================================================================
+
+async function executePostHogQuery(query: string): Promise<any> {
+  const startTime = Date.now();
+
+  const response = await fetch(
+    `${POSTHOG_HOST}/api/projects/${POSTHOG_PROJECT_ID}/query`,
+    {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${POSTHOG_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        query: { kind: "HogQLQuery", query },
+      }),
+    }
+  );
+
+  const duration = Date.now() - startTime;
+
+  // Log for observability
+  console.log(`[PostHog] Query completed in ${duration}ms, status: ${response.status}`);
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    console.error(`[PostHog] Query failed: ${errorText}`);
+
+    // Check for rate limiting
+    if (response.status === 429) {
+      throw new Error("RATE_LIMITED");
+    }
+    throw new Error(`PostHog query failed: ${response.status}`);
+  }
+
+  return response.json();
+}
+
+// ============================================================================
+// ROUTE HANDLER
+// ============================================================================
+
+export const Route = createAPIFileRoute("/api/posthog/query")({
+  POST: async ({ request }) => {
+    // Validate configuration
+    if (!POSTHOG_API_KEY || !POSTHOG_PROJECT_ID) {
+      return new Response(
+        JSON.stringify({ error: "PostHog not configured", code: "NOT_CONFIGURED" }),
+        { status: 500, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
+    // Parse and validate request
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return new Response(
+        JSON.stringify({ error: "Invalid JSON", code: "INVALID_JSON" }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
+    const parsed = queryRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return new Response(
+        JSON.stringify({
+          error: "Invalid request",
+          code: "VALIDATION_ERROR",
+          details: parsed.error.flatten()
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
+    const { queryType, filters } = parsed.data;
+
+    try {
+      let result: any;
+
+      switch (queryType) {
+        case "dashboardStats": {
+          // Execute two queries in parallel for stats + override count
+          const [statsResult, overridesResult] = await Promise.all([
+            executePostHogQuery(buildDashboardStatsQuery(filters)),
+            executePostHogQuery(buildOverrideStatsQuery(filters)),
+          ]);
+          result = {
+            stats: statsResult.results?.[0] || {},
+            overrideCount: overridesResult.results?.[0]?.override_count || 0,
+          };
+          break;
+        }
+
+        case "riskDistribution": {
+          const queryResult = await executePostHogQuery(buildRiskDistributionQuery(filters));
+          result = { distribution: queryResult.results || [] };
+          break;
+        }
+
+        case "fileHotspots": {
+          const queryResult = await executePostHogQuery(buildFileHotspotsQuery(filters));
+          result = { hotspots: queryResult.results || [] };
+          break;
+        }
+
+        case "riskEvents": {
+          const queryResult = await executePostHogQuery(buildRiskEventsQuery(filters));
+          result = { events: queryResult.results || [] };
+          break;
+        }
+
+        case "clearanceOverrides": {
+          const queryResult = await executePostHogQuery(buildClearanceOverridesQuery(filters));
+          result = { overrides: queryResult.results || [] };
+          break;
+        }
+
+        case "auditLog": {
+          // Fetch events + count in parallel for pagination
+          const [eventsResult, countResult] = await Promise.all([
+            executePostHogQuery(buildRiskEventsQuery(filters)),
+            executePostHogQuery(buildRiskEventsCountQuery(filters)),
+          ]);
+          result = {
+            events: eventsResult.results || [],
+            totalCount: countResult.results?.[0]?.total || 0,
+            page: filters.page,
+            pageSize: filters.pageSize,
+          };
+          break;
+        }
+
+        case "recentOverrides": {
+          const queryResult = await executePostHogQuery(buildRecentOverridesQuery(filters));
+          result = { overrides: queryResult.results || [] };
+          break;
+        }
+      }
+
+      return new Response(JSON.stringify(result), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      const isRateLimited = message === "RATE_LIMITED";
+
+      console.error(`[PostHog] Request failed: ${message}`);
+
+      return new Response(
+        JSON.stringify({
+          error: isRateLimited ? "Rate limited" : "Query failed",
+          code: isRateLimited ? "RATE_LIMITED" : "QUERY_ERROR",
+        }),
+        {
+          status: isRateLimited ? 429 : 500,
+          headers: {
+            "Content-Type": "application/json",
+            ...(isRateLimited && { "Retry-After": "60" }),
+          },
+        }
+      );
+    }
+  },
+});
+```
+
+### 4.2 PostHog Client (Type-Safe, No Raw Queries)
+
+**File: `src/lib/posthog/client.ts`**
+
+The client sends typed requests to the API route - no HogQL construction happens client-side.
+
+```typescript
+import type { DashboardFilters } from "@/types/dashboard";
+
+// ============================================================================
+// ERROR TYPES (Standardized)
+// ============================================================================
+
+export class PostHogError extends Error {
+  constructor(
+    message: string,
+    public code: string,
+    public retryable: boolean = false
+  ) {
+    super(message);
+    this.name = "PostHogError";
+  }
+}
+
+// ============================================================================
+// API CLIENT
+// ============================================================================
+
+interface QueryRequest {
+  queryType: string;
+  filters: {
+    timeRange: string;
+    riskLevels: string[];
+    actionTypes: string[];
+    repoHash?: string;
+    fileFilter?: string;
+    page: number;
+    pageSize: number;
+  };
+}
+
+async function executeQuery<T>(request: QueryRequest): Promise<T> {
+  const response = await fetch("/api/posthog/query", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    const retryable = response.status === 429 || response.status >= 500;
+    throw new PostHogError(
+      data.error || "Request failed",
+      data.code || "UNKNOWN",
+      retryable
+    );
+  }
+
+  return data as T;
+}
+
+function filtersToRequest(filters: DashboardFilters, pageSize = 25): QueryRequest["filters"] {
+  return {
+    timeRange: filters.timeRange,
+    riskLevels: filters.riskLevels,
+    actionTypes: filters.actionTypes,
+    repoHash: undefined, // TODO: Add repo filtering when multi-repo support added
+    fileFilter: filters.fileFilter,
+    page: filters.page,
+    pageSize,
+  };
+}
+
+// ============================================================================
+// TYPED QUERY FUNCTIONS
+// ============================================================================
+
+export interface DashboardStatsResponse {
+  stats: {
+    total_events: number;
+    low_count: number;
+    medium_count: number;
+    high_count: number;
+    critical_count: number;
+    blocks_total: number;
+  };
+  overrideCount: number;
+}
+
+export async function fetchDashboardStats(
+  filters: DashboardFilters
+): Promise<DashboardStatsResponse> {
+  return executeQuery({
+    queryType: "dashboardStats",
+    filters: filtersToRequest(filters),
+  });
+}
+
+export interface RiskDistributionResponse {
+  distribution: Array<{ risk_level: string; count: number }>;
+}
+
+export async function fetchRiskDistribution(
+  filters: DashboardFilters
+): Promise<RiskDistributionResponse> {
+  return executeQuery({
+    queryType: "riskDistribution",
+    filters: filtersToRequest(filters),
+  });
+}
+
+export interface FileHotspotsResponse {
+  hotspots: Array<{
+    file_path: string;
+    total_events: number;
+    high_critical_count: number;
+  }>;
+}
+
+export async function fetchFileHotspots(
+  filters: DashboardFilters
+): Promise<FileHotspotsResponse> {
+  return executeQuery({
+    queryType: "fileHotspots",
+    filters: filtersToRequest(filters),
+  });
+}
+
+export interface RiskEventsResponse {
+  events: Array<{
+    risk_assessment_id: string;
+    timestamp: string;
+    session_id: string;
+    repo_hash: string;
+    repo_name: string;
+    risk_level: string;
+    recommendation: string;
+    change_summary: string;
+    synthesis: string;
+    signals: Record<string, number>;
+    file_names: string[];
+    file_count: number;
+    user_id: string;
+    machine_id: string;
+  }>;
+}
+
+export async function fetchRiskEvents(
+  filters: DashboardFilters
+): Promise<RiskEventsResponse> {
+  return executeQuery({
+    queryType: "riskEvents",
+    filters: filtersToRequest(filters),
+  });
+}
+
+export interface ClearanceOverridesResponse {
+  overrides: Array<{
+    risk_assessment_id: string;
+    timestamp: string;
+    session_id: string;
+    repo_hash: string;
+    repo_name: string;
+    risk_level: string;
+    file_name: string;
+    symbol_name: string;
+    token_prefix: string;
+    override_reason: string;
+    has_mitigation: boolean;
+    mitigation_preview: string;
+    revert_count: number;
+    dependency_count: number;
+  }>;
+}
+
+export async function fetchClearanceOverrides(
+  filters: DashboardFilters
+): Promise<ClearanceOverridesResponse> {
+  return executeQuery({
+    queryType: "clearanceOverrides",
+    filters: filtersToRequest(filters),
+  });
+}
+
+export interface AuditLogResponse {
+  events: RiskEventsResponse["events"];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+}
+
+export async function fetchAuditLog(
+  filters: DashboardFilters,
+  pageSize = 25
+): Promise<AuditLogResponse> {
+  return executeQuery({
+    queryType: "auditLog",
+    filters: filtersToRequest(filters, pageSize),
+  });
+}
+
+export interface RecentOverridesResponse {
+  overrides: Array<{
+    risk_assessment_id: string;
+    timestamp: string;
+    risk_level: string;
+    file_name: string;
+    symbol_name: string;
+    override_reason: string;
+    token_prefix: string;
+  }>;
+}
+
+export async function fetchRecentOverrides(
+  filters: DashboardFilters
+): Promise<RecentOverridesResponse> {
+  return executeQuery({
+    queryType: "recentOverrides",
+    filters: filtersToRequest(filters),
+  });
 }
 ```
 
@@ -449,35 +906,137 @@ export async function fetchClearanceEvents(filters: {
 **File: `src/lib/posthog/transform.ts`**
 
 ```typescript
-import type { RiskEvent, RiskSignals, ActionType } from "@/types/dashboard";
-import type { RiskAssessedEvent, ClearanceOverrideEvent } from "./types";
+import type { RiskEvent, RiskSignals, ActionType, DashboardStats, RiskDistribution, FileHotspot } from "@/types/dashboard";
+import type {
+  DashboardStatsResponse,
+  RiskDistributionResponse,
+  FileHotspotsResponse,
+  RiskEventsResponse,
+  ClearanceOverridesResponse,
+  AuditLogResponse,
+  RecentOverridesResponse,
+} from "./client";
+
+// ============================================================================
+// TRANSFORM: Dashboard Stats (from aggregated query)
+// ============================================================================
+
+export function transformDashboardStats(
+  response: DashboardStatsResponse
+): DashboardStats {
+  const { stats, overrideCount } = response;
+
+  const blocksTotal = stats.blocks_total || 0;
+  const blocksAccepted = Math.max(0, blocksTotal - overrideCount);
+
+  return {
+    changesAnalyzed: stats.total_events || 0,
+    overrideRate: blocksTotal > 0 ? Math.round((overrideCount / blocksTotal) * 100) : 0,
+    overridesCount: overrideCount,
+    blocksTotal,
+    highCount: stats.high_count || 0,
+    criticalCount: stats.critical_count || 0,
+    blocksAccepted,
+  };
+}
+
+// ============================================================================
+// TRANSFORM: Risk Distribution (from aggregated query)
+// ============================================================================
+
+export function transformRiskDistribution(
+  response: RiskDistributionResponse
+): RiskDistribution {
+  const result: RiskDistribution = {
+    low: 0,
+    medium: 0,
+    high: 0,
+    critical: 0,
+    total: 0,
+  };
+
+  for (const row of response.distribution) {
+    const level = row.risk_level as keyof Omit<RiskDistribution, "total">;
+    if (level in result) {
+      result[level] = row.count;
+      result.total += row.count;
+    }
+  }
+
+  return result;
+}
+
+// ============================================================================
+// TRANSFORM: File Hotspots (from aggregated query)
+// ============================================================================
+
+export function transformFileHotspots(
+  response: FileHotspotsResponse
+): FileHotspot[] {
+  return response.hotspots.map((row): FileHotspot => {
+    const highCriticalCount = row.high_critical_count || 0;
+
+    let status: "hot" | "warm" | "stable";
+    if (highCriticalCount >= 3) {
+      status = "hot";
+    } else if (highCriticalCount > 0) {
+      status = "warm";
+    } else {
+      status = "stable";
+    }
+
+    return {
+      filePath: row.file_path || "unknown",
+      highCriticalCount,
+      totalEvents: row.total_events || 0,
+      status,
+    };
+  });
+}
+
+// ============================================================================
+// TRANSFORM: Risk Events (with clearance correlation)
+// ============================================================================
 
 /**
- * Transform PostHog risk_assessed events to dashboard RiskEvent type.
- * Correlates with clearance_override events using risk_assessment_id.
+ * Transform and correlate risk events with clearance overrides.
+ *
+ * HANDLES EDGE CASES:
+ * 1. Normal case: risk_assessed with matching clearance_override → override
+ * 2. Blocked: risk_assessed with recommendation=block, no clearance → block
+ * 3. Proceed: risk_assessed with recommendation=proceed → proceed
+ * 4. Orphaned clearance: clearance_override with no matching risk_assessed
+ *    → Creates a synthetic "override-only" event for visibility
  */
-export function transformToRiskEvents(
-  riskEvents: RiskAssessedEvent[],
-  clearanceEvents: ClearanceOverrideEvent[]
+export function transformRiskEvents(
+  riskResponse: RiskEventsResponse,
+  clearanceResponse: ClearanceOverridesResponse
 ): RiskEvent[] {
-  // Build lookup of clearances by risk_assessment_id for direct correlation
-  const clearanceByRiskId = new Map<string, ClearanceOverrideEvent>();
-  for (const clearance of clearanceEvents) {
+  const events: RiskEvent[] = [];
+
+  // Build lookup of clearances by risk_assessment_id
+  const clearanceByRiskId = new Map<string, ClearanceOverridesResponse["overrides"][0]>();
+  const usedClearanceIds = new Set<string>();
+
+  for (const clearance of clearanceResponse.overrides) {
     if (clearance.risk_assessment_id) {
       clearanceByRiskId.set(clearance.risk_assessment_id, clearance);
     }
   }
 
-  return riskEvents.map((event): RiskEvent => {
-    // Check if there's a matching clearance_override event
+  // Process risk events
+  for (const event of riskResponse.events) {
     const clearance = event.risk_assessment_id
       ? clearanceByRiskId.get(event.risk_assessment_id)
       : undefined;
 
+    if (clearance) {
+      usedClearanceIds.add(event.risk_assessment_id);
+    }
+
     const isOverride = !!clearance;
     const wasBlocked = event.recommendation === "block";
 
-    // Determine final action type
     let actionType: ActionType;
     if (isOverride) {
       actionType = "override";
@@ -487,46 +1046,108 @@ export function transformToRiskEvents(
       actionType = "proceed";
     }
 
-    // Transform signals (handle snake_case to camelCase)
-    const signals: RiskSignals = {};
-    if (event.signals) {
-      if (event.signals.revert_count != null) {
-        signals.revertCount = event.signals.revert_count;
-      }
-      if (event.signals.oscillation_index != null) {
-        signals.oscillationIndex = event.signals.oscillation_index;
-      }
-      if (event.signals.dependent_count != null) {
-        signals.dependentCount = event.signals.dependent_count;
-      }
-      if (event.signals.chestertons_fences != null) {
-        signals.chestertonsFences = event.signals.chestertons_fences;
-      }
-    }
-
-    return {
-      id: event.risk_assessment_id || event.id,
+    events.push({
+      id: event.risk_assessment_id,
       eventType: isOverride ? "clearance_override" : "risk_assessed",
       timestamp: new Date(event.timestamp),
       sessionId: event.session_id,
       repoHash: event.repo_hash,
       repoName: event.repo_name,
-      riskLevel: event.risk_level as RiskEvent["riskLevel"],
-      recommendation: event.recommendation as RiskEvent["recommendation"],
+      riskLevel: validateRiskLevel(event.risk_level),
+      recommendation: validateRecommendation(event.recommendation),
       actionType,
       primaryFile: clearance?.file_name || event.file_names?.[0] || "unknown",
       fileCount: event.file_count || 1,
       changeSummary: event.change_summary || "",
       synthesis: event.synthesis || "",
-      signals,
+      signals: transformSignals(event.signals),
       isOverride,
       overrideReason: clearance?.override_reason,
       clearanceToken: clearance?.token_prefix,
       hasMitigation: clearance?.has_mitigation,
       mitigationPreview: clearance?.mitigation_preview,
       symbolName: clearance?.symbol_name,
-    };
-  });
+    });
+  }
+
+  // HANDLE ORPHANED CLEARANCES (clearance without matching risk_assessed)
+  // This can happen if risk event is outside the time window or was never emitted
+  for (const clearance of clearanceResponse.overrides) {
+    if (clearance.risk_assessment_id && !usedClearanceIds.has(clearance.risk_assessment_id)) {
+      // Create synthetic override event for visibility
+      events.push({
+        id: clearance.risk_assessment_id,
+        eventType: "clearance_override",
+        timestamp: new Date(clearance.timestamp),
+        sessionId: clearance.session_id,
+        repoHash: clearance.repo_hash,
+        repoName: clearance.repo_name,
+        riskLevel: validateRiskLevel(clearance.risk_level),
+        recommendation: "block", // Assumed - override implies there was a block
+        actionType: "override",
+        primaryFile: clearance.file_name || "unknown",
+        fileCount: 1,
+        changeSummary: `Override: ${clearance.symbol_name || clearance.file_name || "unknown"}`,
+        synthesis: "[Risk assessment not in current time range]",
+        signals: {
+          revertCount: clearance.revert_count,
+          dependentCount: clearance.dependency_count,
+        },
+        isOverride: true,
+        overrideReason: clearance.override_reason,
+        clearanceToken: clearance.token_prefix,
+        hasMitigation: clearance.has_mitigation,
+        mitigationPreview: clearance.mitigation_preview,
+        symbolName: clearance.symbol_name,
+      });
+    }
+  }
+
+  // Sort by timestamp descending
+  return events.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+}
+
+// ============================================================================
+// VALIDATION HELPERS (Defensive - log unexpected values)
+// ============================================================================
+
+function validateRiskLevel(level: string): RiskEvent["riskLevel"] {
+  const valid = ["low", "medium", "high", "critical"];
+  if (valid.includes(level)) {
+    return level as RiskEvent["riskLevel"];
+  }
+  console.warn(`[Transform] Unexpected risk_level: "${level}", defaulting to "medium"`);
+  return "medium";
+}
+
+function validateRecommendation(rec: string): RiskEvent["recommendation"] {
+  const valid = ["proceed", "proceed_with_mitigation", "block"];
+  if (valid.includes(rec)) {
+    return rec as RiskEvent["recommendation"];
+  }
+  console.warn(`[Transform] Unexpected recommendation: "${rec}", defaulting to "proceed"`);
+  return "proceed";
+}
+
+function transformSignals(signals: Record<string, number> | null | undefined): RiskSignals {
+  if (!signals) return {};
+
+  const result: RiskSignals = {};
+
+  if (typeof signals.revert_count === "number") {
+    result.revertCount = signals.revert_count;
+  }
+  if (typeof signals.oscillation_index === "number") {
+    result.oscillationIndex = signals.oscillation_index;
+  }
+  if (typeof signals.dependent_count === "number") {
+    result.dependentCount = signals.dependent_count;
+  }
+  if (typeof signals.chestertons_fences === "number") {
+    result.chestertonsFences = signals.chestertons_fences;
+  }
+
+  return result;
 }
 
 /**
@@ -606,152 +1227,229 @@ export function calculateHotspots(events: RiskEvent[]): FileHotspot[] {
 }
 ```
 
-### 4.4 TanStack Query Options
+### 4.4 TanStack Query Options (Standardized Error Handling)
 
 **File: `src/lib/queries/dashboard-queries.ts`**
 
 ```typescript
 import { queryOptions } from "@tanstack/react-query";
-import { fetchRiskEvents, fetchClearanceEvents } from "@/lib/posthog/client";
 import {
-  transformToRiskEvents,
-  calculateStats,
-  calculateRiskDistribution,
-  calculateHotspots,
+  fetchDashboardStats,
+  fetchRiskDistribution,
+  fetchFileHotspots,
+  fetchRiskEvents,
+  fetchClearanceOverrides,
+  fetchAuditLog,
+  fetchRecentOverrides,
+  PostHogError,
+} from "@/lib/posthog/client";
+import {
+  transformDashboardStats,
+  transformRiskDistribution,
+  transformFileHotspots,
+  transformRiskEvents,
 } from "@/lib/posthog/transform";
-import type { DashboardFilters, RiskEvent } from "@/types/dashboard";
+import type { DashboardFilters, DashboardStats, RiskDistribution, FileHotspot, RiskEvent } from "@/types/dashboard";
 
-const STALE_TIME = 60_000; // 1 minute
-const AUDIT_LOG_PAGE_SIZE = 10;
+// ============================================================================
+// CONFIGURATION
+// ============================================================================
 
-/**
- * Fetch and transform all risk events for the dashboard.
- * This is the base query that other queries derive from.
- */
-async function fetchDashboardEvents(filters: DashboardFilters): Promise<RiskEvent[]> {
-  // Fetch both risk and clearance events in parallel
-  const [riskEvents, clearanceEvents] = await Promise.all([
-    fetchRiskEvents({
-      timeRange: filters.timeRange,
-      riskLevels: filters.riskLevels.length > 0 ? filters.riskLevels : undefined,
-    }),
-    fetchClearanceEvents({
-      timeRange: filters.timeRange,
-    }),
-  ]);
+const STALE_TIME = 30_000; // 30 seconds (more responsive than 60s)
+const GC_TIME = 5 * 60 * 1000; // 5 minutes garbage collection
 
-  // Transform and correlate
-  let events = transformToRiskEvents(riskEvents, clearanceEvents);
+// Retry configuration - only retry on retryable errors
+const retryConfig = {
+  retry: (failureCount: number, error: unknown) => {
+    if (error instanceof PostHogError && error.retryable && failureCount < 3) {
+      return true;
+    }
+    return false;
+  },
+  retryDelay: (attemptIndex: number) => Math.min(1000 * 2 ** attemptIndex, 10000),
+};
 
-  // Apply action type filter
-  if (filters.actionTypes.length > 0) {
-    events = events.filter(e => filters.actionTypes.includes(e.actionType));
-  }
+// ============================================================================
+// EMPTY STATES (Standardized - never throw, always return valid data)
+// ============================================================================
 
-  // Apply file filter
-  if (filters.fileFilter) {
-    events = events.filter(e =>
-      e.primaryFile.toLowerCase().includes(filters.fileFilter!.toLowerCase())
-    );
-  }
+const EMPTY_STATS: DashboardStats = {
+  changesAnalyzed: 0,
+  overrideRate: 0,
+  overridesCount: 0,
+  blocksTotal: 0,
+  highCount: 0,
+  criticalCount: 0,
+  blocksAccepted: 0,
+};
 
-  return events;
-}
+const EMPTY_DISTRIBUTION: RiskDistribution = {
+  low: 0,
+  medium: 0,
+  high: 0,
+  critical: 0,
+  total: 0,
+};
+
+// ============================================================================
+// QUERY OPTIONS
+// ============================================================================
 
 /**
  * Dashboard stats query (for StatsRow component).
+ * Uses server-side aggregation - no client-side calculation.
  */
 export function dashboardStatsQueryOptions(filters: DashboardFilters) {
   return queryOptions({
-    queryKey: ["dashboardStats", filters.timeRange, filters.riskLevels, filters.actionTypes, filters.fileFilter],
-    queryFn: async () => {
-      const events = await fetchDashboardEvents(filters);
-      return calculateStats(events);
+    queryKey: ["dashboardStats", filters.timeRange, filters.riskLevels, filters.actionTypes],
+    queryFn: async (): Promise<DashboardStats> => {
+      try {
+        const response = await fetchDashboardStats(filters);
+        return transformDashboardStats(response);
+      } catch (error) {
+        console.error("[Query] dashboardStats failed:", error);
+        // Return empty state on error - UI shows "no data" rather than crashing
+        return EMPTY_STATS;
+      }
     },
     staleTime: STALE_TIME,
+    gcTime: GC_TIME,
+    ...retryConfig,
   });
 }
 
 /**
  * Risk distribution query (for RiskDistributionBar component).
+ * Uses server-side aggregation.
  */
 export function riskDistributionQueryOptions(filters: DashboardFilters) {
   return queryOptions({
-    queryKey: ["riskDistribution", filters.timeRange, filters.riskLevels, filters.actionTypes, filters.fileFilter],
-    queryFn: async () => {
-      const events = await fetchDashboardEvents(filters);
-      return calculateRiskDistribution(events);
+    queryKey: ["riskDistribution", filters.timeRange, filters.riskLevels, filters.actionTypes],
+    queryFn: async (): Promise<RiskDistribution> => {
+      try {
+        const response = await fetchRiskDistribution(filters);
+        return transformRiskDistribution(response);
+      } catch (error) {
+        console.error("[Query] riskDistribution failed:", error);
+        return EMPTY_DISTRIBUTION;
+      }
     },
     staleTime: STALE_TIME,
+    gcTime: GC_TIME,
+    ...retryConfig,
   });
 }
 
 /**
  * File hotspots query (for HotspotsPanel component).
- * Note: Does NOT apply fileFilter (shows all files to enable navigation).
+ * Uses server-side aggregation with GROUP BY.
  */
 export function hotspotsQueryOptions(filters: Omit<DashboardFilters, "fileFilter" | "page">) {
   return queryOptions({
     queryKey: ["hotspots", filters.timeRange, filters.riskLevels, filters.actionTypes],
-    queryFn: async () => {
-      const events = await fetchDashboardEvents({
-        ...filters,
-        fileFilter: undefined,
-        page: 1,
-      });
-      return calculateHotspots(events);
+    queryFn: async (): Promise<FileHotspot[]> => {
+      try {
+        const response = await fetchFileHotspots(filters as DashboardFilters);
+        return transformFileHotspots(response);
+      } catch (error) {
+        console.error("[Query] hotspots failed:", error);
+        return [];
+      }
     },
     staleTime: STALE_TIME,
+    gcTime: GC_TIME,
+    ...retryConfig,
   });
 }
 
 /**
  * Recent overrides query (for OverridesPanel component).
- * Note: Does NOT apply actionTypes filter (always shows overrides).
+ * Server returns only 5 most recent - no client-side filtering.
  */
 export function recentOverridesQueryOptions(filters: Omit<DashboardFilters, "actionTypes" | "page">) {
   return queryOptions({
-    queryKey: ["recentOverrides", filters.timeRange, filters.riskLevels, filters.fileFilter],
-    queryFn: async () => {
-      const events = await fetchDashboardEvents({
-        ...filters,
-        actionTypes: [],
-        page: 1,
-      });
-      return events
-        .filter(e => e.isOverride)
-        .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
-        .slice(0, 5);
+    queryKey: ["recentOverrides", filters.timeRange, filters.riskLevels],
+    queryFn: async (): Promise<RiskEvent[]> => {
+      try {
+        const response = await fetchRecentOverrides(filters as DashboardFilters);
+        // Transform to RiskEvent format for consistency
+        return response.overrides.map((o): RiskEvent => ({
+          id: o.risk_assessment_id,
+          eventType: "clearance_override",
+          timestamp: new Date(o.timestamp),
+          sessionId: undefined,
+          repoHash: "",
+          riskLevel: o.risk_level as RiskEvent["riskLevel"],
+          recommendation: "block",
+          actionType: "override",
+          primaryFile: o.file_name,
+          fileCount: 1,
+          changeSummary: o.symbol_name || o.file_name,
+          synthesis: "",
+          signals: {},
+          isOverride: true,
+          overrideReason: o.override_reason,
+          clearanceToken: o.token_prefix,
+          symbolName: o.symbol_name,
+        }));
+      } catch (error) {
+        console.error("[Query] recentOverrides failed:", error);
+        return [];
+      }
     },
     staleTime: STALE_TIME,
+    gcTime: GC_TIME,
+    ...retryConfig,
   });
 }
 
 /**
  * Audit log query (for AuditLogTable component).
- * Returns paginated results with total count.
+ * Server-side pagination - returns only requested page.
  */
 export function auditLogQueryOptions(filters: DashboardFilters) {
   return queryOptions({
     queryKey: ["auditLog", filters.timeRange, filters.riskLevels, filters.actionTypes, filters.fileFilter, filters.page],
-    queryFn: async () => {
-      const events = await fetchDashboardEvents(filters);
+    queryFn: async (): Promise<{ events: RiskEvent[]; totalCount: number }> => {
+      try {
+        // Fetch risk events and clearance overrides in parallel
+        const [auditResponse, clearanceResponse] = await Promise.all([
+          fetchAuditLog(filters),
+          fetchClearanceOverrides(filters),
+        ]);
 
-      // Sort by timestamp descending
-      const sorted = events.sort((a, b) =>
-        b.timestamp.getTime() - a.timestamp.getTime()
-      );
+        // Transform and correlate (handles orphaned clearances)
+        const events = transformRiskEvents(
+          { events: auditResponse.events },
+          clearanceResponse
+        );
 
-      // Paginate
-      const start = (filters.page - 1) * AUDIT_LOG_PAGE_SIZE;
-      const end = start + AUDIT_LOG_PAGE_SIZE;
+        // Apply client-side action type filter (server doesn't know about correlation)
+        let filteredEvents = events;
+        if (filters.actionTypes.length > 0) {
+          filteredEvents = events.filter(e => filters.actionTypes.includes(e.actionType));
+        }
 
-      return {
-        events: sorted.slice(start, end),
-        totalCount: sorted.length,
-      };
+        // Apply client-side file filter
+        if (filters.fileFilter) {
+          const filterLower = filters.fileFilter.toLowerCase();
+          filteredEvents = filteredEvents.filter(e =>
+            e.primaryFile.toLowerCase().includes(filterLower)
+          );
+        }
+
+        return {
+          events: filteredEvents,
+          totalCount: auditResponse.totalCount,
+        };
+      } catch (error) {
+        console.error("[Query] auditLog failed:", error);
+        return { events: [], totalCount: 0 };
+      }
     },
     staleTime: STALE_TIME,
+    gcTime: GC_TIME,
+    ...retryConfig,
   });
 }
 ```
