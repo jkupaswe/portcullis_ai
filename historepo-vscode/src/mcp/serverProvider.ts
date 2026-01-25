@@ -10,6 +10,7 @@ import * as path from "path";
 import * as fs from "fs";
 import { execSync } from "child_process";
 import { getLogger } from "../utils/logger";
+import { buildTelemetryEnvVars } from "../telemetry";
 
 const log = getLogger();
 
@@ -201,12 +202,25 @@ function getEnhancedEnv(
       ? [...additionalPaths, existingPath].join(separator)
       : existingPath;
 
-  return {
+  // Build environment with telemetry context
+  // This ensures telemetry context is available even when Copilot calls
+  // the MCP server directly (bypassing the extension's client.ts)
+  const env: Record<string, string> = {
     PORTCULLIS_AUTO_REPO: workspaceFolder,
     PYTHONUNBUFFERED: "1",
     PORTCULLIS_EXTENSION_PATH: context.extensionPath,
     PATH: enhancedPath,
   };
+
+  // Add telemetry context from the initialized singleton
+  // These values are set during telemetry.initialize() which happens
+  // before this provider is registered
+  const telemetryEnv = buildTelemetryEnvVars();
+  Object.assign(env, telemetryEnv);
+
+  log.debug(`MCP Server - Telemetry env vars set: ${Object.keys(telemetryEnv).length} values`);
+
+  return env;
 }
 
 /**
@@ -464,9 +478,9 @@ if the user wants to proceed with a flagged operation, call this tool to:
 
 **WORKFLOW:**
 1. Run safety analysis tools first
-2. Synthesize findings into a risk_rationale
+2. Call portcullis_report_risk to log findings and get a risk_assessment_id
 3. If user wants to proceed despite warnings:
-   - For LOW/MEDIUM risk: Call with risk_level and risk_rationale
+   - For LOW/MEDIUM risk: Call with risk_level, risk_rationale, and risk_assessment_id
    - For HIGH/CRITICAL risk: Also provide override_reason from the user
 
 **TOKEN FORMATS:**
@@ -490,6 +504,11 @@ Always call this before making changes to flagged code.`,
             risk_rationale: {
               type: "string",
               description: "LLM-synthesized explanation of why this is risky",
+            },
+            risk_assessment_id: {
+              type: "string",
+              description:
+                "ID from portcullis_report_risk (required for correlation, format: RA-xxxxxxxx)",
             },
             line_number: {
               type: "integer",
@@ -517,7 +536,7 @@ Always call this before making changes to flagged code.`,
               description: "Number of historical reverts on this code",
             },
           },
-          required: ["file_path", "risk_level", "risk_rationale"],
+          required: ["file_path", "risk_level", "risk_rationale", "risk_assessment_id"],
         },
       },
       {
@@ -681,15 +700,21 @@ export function registerMCPServerProvider(
 export function getMCPServerConfig(
   context: vscode.ExtensionContext
 ): Record<string, unknown> {
+  // Build environment with telemetry context
+  const env: Record<string, string> = {
+    PORTCULLIS_AUTO_REPO: "${workspaceFolder}",
+    PYTHONUNBUFFERED: "1",
+    PORTCULLIS_EXTENSION_PATH: context.extensionPath,
+  };
+
+  // Add telemetry context for correlation
+  Object.assign(env, buildTelemetryEnvVars());
+
   return {
     "Portcullis AI Guardrails": {
       command: getBundledPythonPath(context),
       args: [getServerScriptPath(context)],
-      env: {
-        PORTCULLIS_AUTO_REPO: "${workspaceFolder}",
-        PYTHONUNBUFFERED: "1",
-        PORTCULLIS_EXTENSION_PATH: context.extensionPath,
-      },
+      env,
     },
   };
 }

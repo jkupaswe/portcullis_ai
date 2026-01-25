@@ -14,7 +14,7 @@ import {
 } from "./protocol";
 import { Logger } from "../utils/logger";
 import { getConfig } from "../utils/config";
-import { telemetry } from "../telemetry";
+import { telemetry, TelemetryProperties, buildTelemetryEnvVars } from "../telemetry";
 import { POSTHOG_API_KEY } from "../telemetry/config";
 
 interface PendingRequest {
@@ -167,6 +167,10 @@ export class PortcullisMCPClient extends EventEmitter {
           path.dirname(path.dirname(serverPath))
         );
 
+        // Build telemetry context environment variables
+        // This ensures telemetry is available even if set_context() from _telemetry fails
+        const telemetryEnv = buildTelemetryEnvVars();
+
         this.process = spawn(pythonPath, [serverPath], {
           cwd: workspaceRoot,
           env: {
@@ -179,6 +183,8 @@ export class PortcullisMCPClient extends EventEmitter {
             PORTCULLIS_POSTHOG_KEY: POSTHOG_API_KEY,
             // Enhanced PATH with scip-python install locations
             PATH: enhancedPath,
+            // Telemetry context for correlation
+            ...telemetryEnv,
             ...(getConfig().groqApiKey
               ? { GROQ_API_KEY: getConfig().groqApiKey }
               : {}),
@@ -617,14 +623,27 @@ export class PortcullisMCPClient extends EventEmitter {
   ): Promise<MCPToolResult> {
     const startTime = Date.now();
 
-    telemetry.mcpToolInvoked(name, Object.keys(args).length > 0);
+    // Get tool-specific telemetry properties for portcullis tools
+    const toolTelemetryProps = this.getPortcullisToolTelemetry(name, args);
+    telemetry.mcpToolInvoked(
+      name,
+      Object.keys(args).length > 0,
+      toolTelemetryProps ?? {}
+    );
 
     // Add telemetry context to arguments for session correlation
+    // Only include fields that have actual values (not empty strings)
+    // Empty strings are falsy in Python and would be ignored by set_context()
     const enrichedArgs = {
       ...args,
       _telemetry: {
-        session_id: telemetry.sessionId,
-        repo_hash: telemetry.repoHash,
+        session_id: telemetry.sessionId || undefined,
+        repo_hash: telemetry.repoHash || undefined,
+        // User identification for pilot customer dashboards
+        user_id: telemetry.userId || undefined,
+        github_username: telemetry.githubUsername ?? undefined,
+        repo_name: telemetry.repoName || undefined,
+        ide_type: telemetry.ideType,
       },
     };
 
@@ -647,6 +666,45 @@ export class PortcullisMCPClient extends EventEmitter {
       telemetry.mcpToolCompleted(name, Date.now() - startTime, false, errorType);
       throw error;
     }
+  }
+
+  // ============== Private Helper Methods ==============
+
+  /**
+   * Get tool-specific telemetry properties for portcullis tools.
+   *
+   * For portcullis_report_risk and portcullis_request_clearance, extracts
+   * repo_name, user_identifier, and file_name(s) for dashboard metrics.
+   */
+  private getPortcullisToolTelemetry(
+    name: string,
+    args: Record<string, unknown>
+  ): TelemetryProperties | null {
+    if (name !== "portcullis_report_risk" && name !== "portcullis_request_clearance") {
+      return null;
+    }
+
+    const baseProps: TelemetryProperties = {
+      repo_name: telemetry.repoName || undefined,
+      user_identifier: telemetry.userId || undefined,
+    };
+
+    if (name === "portcullis_report_risk") {
+      const files = Array.isArray(args.files)
+        ? args.files.filter((file): file is string => typeof file === "string")
+        : [];
+      return {
+        ...baseProps,
+        file_names: files.map((file) => path.basename(file)),
+      };
+    }
+
+    // portcullis_request_clearance
+    const filePath = typeof args.file_path === "string" ? args.file_path : undefined;
+    return {
+      ...baseProps,
+      file_name: filePath ? path.basename(filePath) : undefined,
+    };
   }
 
   // ============== High-Level Tool Methods ==============

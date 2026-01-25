@@ -384,6 +384,7 @@ portcullis_request_clearance(
   file_path="src/auth.py",
   risk_level="medium",
   risk_rationale="Code has 3 dependents and was modified recently",
+  risk_assessment_id="RA-abc12345",
   mitigation="Add unit tests before changing"
 )
 ```
@@ -394,6 +395,7 @@ portcullis_request_clearance(
   file_path="src/auth.py",
   risk_level="critical",
   risk_rationale="This code was added after a security incident",
+  risk_assessment_id="RA-def67890",
   override_reason="User confirmed: Security fix is in place via different mechanism"
 )
 ```
@@ -437,9 +439,13 @@ portcullis_request_clearance(
                     "revert_count": {
                         "type": "integer",
                         "description": "Number of historical reverts on this code"
+                    },
+                    "risk_assessment_id": {
+                        "type": "string",
+                        "description": "REQUIRED: ID from portcullis_report_risk (format: RA-xxxxxxxx) for correlating risk assessment with clearance request"
                     }
                 },
-                "required": ["file_path", "risk_level", "risk_rationale"]
+                "required": ["file_path", "risk_level", "risk_rationale", "risk_assessment_id"]
             }
         ),
 
@@ -554,6 +560,7 @@ async def handle_agentic_tool(
             file_path=file_path,
             risk_level=risk_level,
             risk_rationale=risk_rationale,
+            risk_assessment_id=arguments["risk_assessment_id"],
             line_number=arguments.get("line_number"),
             symbol_name=arguments.get("symbol_name"),
             mitigation=arguments.get("mitigation"),
