@@ -437,9 +437,13 @@ portcullis_request_clearance(
                     "revert_count": {
                         "type": "integer",
                         "description": "Number of historical reverts on this code"
+                    },
+                    "risk_assessment_id": {
+                        "type": "string",
+                        "description": "REQUIRED: ID from portcullis_report_risk (format: RA-xxxxxxxx) for correlating risk assessment with clearance request"
                     }
                 },
-                "required": ["file_path", "risk_level", "risk_rationale"]
+                "required": ["file_path", "risk_level", "risk_rationale", "risk_assessment_id"]
             }
         ),
 
@@ -554,6 +558,7 @@ async def handle_agentic_tool(
             file_path=file_path,
             risk_level=risk_level,
             risk_rationale=risk_rationale,
+            risk_assessment_id=arguments["risk_assessment_id"],
             line_number=arguments.get("line_number"),
             symbol_name=arguments.get("symbol_name"),
             mitigation=arguments.get("mitigation"),

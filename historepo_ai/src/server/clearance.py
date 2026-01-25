@@ -24,6 +24,7 @@ Phase 2 Hybrid Fallback (Future):
 import hashlib
 import hmac
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
@@ -45,6 +46,9 @@ if not PORTCULLIS_TOKEN_SECRET:
 
 # Valid risk levels from the RiskLevel enum
 VALID_RISK_LEVELS = {r.value for r in RiskLevel}
+
+# Pattern for validating risk_assessment_id format: RA- followed by exactly 8 hex characters
+RISK_ASSESSMENT_ID_PATTERN = re.compile(r"^RA-[0-9a-f]{8}$")
 
 
 def _generate_token_signature(payload: str) -> str:
@@ -129,6 +133,7 @@ def request_clearance(
     file_path: str,
     risk_level: str,
     risk_rationale: str,
+    risk_assessment_id: str,
     line_number: Optional[int] = None,
     symbol_name: Optional[str] = None,
     mitigation: Optional[str] = None,
@@ -146,6 +151,7 @@ def request_clearance(
         file_path: Path to the file being modified
         risk_level: Risk level (critical, high, medium, low, none)
         risk_rationale: LLM-synthesized explanation of why this is risky
+        risk_assessment_id: ID from portcullis_report_risk (required for correlation)
         line_number: Specific line number (for line-level clearance)
         symbol_name: Name of the symbol being modified
         mitigation: Suggested mitigation if proceeding
@@ -160,6 +166,13 @@ def request_clearance(
             - message: Human-readable status message
             - error: Error message (if validation failed)
     """
+    # Validate risk_assessment_id format: RA- followed by exactly 8 hex characters
+    if not risk_assessment_id or not RISK_ASSESSMENT_ID_PATTERN.match(risk_assessment_id):
+        return {
+            "error": "risk_assessment_id is required and must be from portcullis_report_risk (format: RA-xxxxxxxx, where x is a hex character)",
+            "status": "error"
+        }
+
     # Validate risk_level
     risk_level_lower = risk_level.lower()
     if risk_level_lower not in VALID_RISK_LEVELS:
@@ -183,6 +196,7 @@ def request_clearance(
         # Emit telemetry for denied clearance
         # Note: Using file_name (basename only, not full path) per privacy policy
         telemetry.capture("clearance_denied", {
+            "risk_assessment_id": risk_assessment_id,
             "file_name": os.path.basename(file_path),
             "repo_name": repo_name,
             "user_identifier": telemetry.user_identifier,
@@ -215,6 +229,7 @@ def request_clearance(
     # Note: Using file_name (basename only, not full path) per privacy policy
     telemetry_event = "clearance_override" if is_override else "clearance_granted"
     telemetry_props = {
+        "risk_assessment_id": risk_assessment_id,
         "file_name": os.path.basename(file_path),
         "repo_name": repo_name,
         "user_identifier": telemetry.user_identifier,

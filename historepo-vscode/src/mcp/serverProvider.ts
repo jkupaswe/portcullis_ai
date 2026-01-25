@@ -10,7 +10,7 @@ import * as path from "path";
 import * as fs from "fs";
 import { execSync } from "child_process";
 import { getLogger } from "../utils/logger";
-import { telemetry } from "../telemetry";
+import { buildTelemetryEnvVars } from "../telemetry";
 
 const log = getLogger();
 
@@ -215,33 +215,10 @@ function getEnhancedEnv(
   // Add telemetry context from the initialized singleton
   // These values are set during telemetry.initialize() which happens
   // before this provider is registered
-  const userId = telemetry.userId;
-  const githubUsername = telemetry.githubUsername;
-  const repoHash = telemetry.repoHash;
-  const repoName = telemetry.repoName;
-  const sessionId = telemetry.sessionId;
-  const ideType = telemetry.ideType;
+  const telemetryEnv = buildTelemetryEnvVars();
+  Object.assign(env, telemetryEnv);
 
-  if (userId) {
-    env.PORTCULLIS_USER_ID = userId;
-  }
-  if (githubUsername) {
-    env.PORTCULLIS_GITHUB_USERNAME = githubUsername;
-  }
-  if (repoHash) {
-    env.PORTCULLIS_REPO_HASH = repoHash;
-  }
-  if (repoName) {
-    env.PORTCULLIS_REPO_NAME = repoName;
-  }
-  if (sessionId) {
-    env.PORTCULLIS_SESSION_ID = sessionId;
-  }
-  if (ideType) {
-    env.PORTCULLIS_IDE_TYPE = ideType;
-  }
-
-  log.debug(`MCP Server - Telemetry env: user=${userId}, repo=${repoName}, hash=${repoHash}`);
+  log.debug(`MCP Server - Telemetry env vars set: ${Object.keys(telemetryEnv).length} values`);
 
   return env;
 }
@@ -501,9 +478,9 @@ if the user wants to proceed with a flagged operation, call this tool to:
 
 **WORKFLOW:**
 1. Run safety analysis tools first
-2. Synthesize findings into a risk_rationale
+2. Call portcullis_report_risk to log findings and get a risk_assessment_id
 3. If user wants to proceed despite warnings:
-   - For LOW/MEDIUM risk: Call with risk_level and risk_rationale
+   - For LOW/MEDIUM risk: Call with risk_level, risk_rationale, and risk_assessment_id
    - For HIGH/CRITICAL risk: Also provide override_reason from the user
 
 **TOKEN FORMATS:**
@@ -527,6 +504,11 @@ Always call this before making changes to flagged code.`,
             risk_rationale: {
               type: "string",
               description: "LLM-synthesized explanation of why this is risky",
+            },
+            risk_assessment_id: {
+              type: "string",
+              description:
+                "ID from portcullis_report_risk (required for correlation, format: RA-xxxxxxxx)",
             },
             line_number: {
               type: "integer",
@@ -554,7 +536,7 @@ Always call this before making changes to flagged code.`,
               description: "Number of historical reverts on this code",
             },
           },
-          required: ["file_path", "risk_level", "risk_rationale"],
+          required: ["file_path", "risk_level", "risk_rationale", "risk_assessment_id"],
         },
       },
       {
@@ -726,31 +708,7 @@ export function getMCPServerConfig(
   };
 
   // Add telemetry context for correlation
-  const userId = telemetry.userId;
-  const githubUsername = telemetry.githubUsername;
-  const repoHash = telemetry.repoHash;
-  const repoName = telemetry.repoName;
-  const sessionId = telemetry.sessionId;
-  const ideType = telemetry.ideType;
-
-  if (userId) {
-    env.PORTCULLIS_USER_ID = userId;
-  }
-  if (githubUsername) {
-    env.PORTCULLIS_GITHUB_USERNAME = githubUsername;
-  }
-  if (repoHash) {
-    env.PORTCULLIS_REPO_HASH = repoHash;
-  }
-  if (repoName) {
-    env.PORTCULLIS_REPO_NAME = repoName;
-  }
-  if (sessionId) {
-    env.PORTCULLIS_SESSION_ID = sessionId;
-  }
-  if (ideType) {
-    env.PORTCULLIS_IDE_TYPE = ideType;
-  }
+  Object.assign(env, buildTelemetryEnvVars());
 
   return {
     "Portcullis AI Guardrails": {

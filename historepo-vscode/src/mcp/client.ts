@@ -14,7 +14,7 @@ import {
 } from "./protocol";
 import { Logger } from "../utils/logger";
 import { getConfig } from "../utils/config";
-import { telemetry, TelemetryProperties } from "../telemetry";
+import { telemetry, TelemetryProperties, buildTelemetryEnvVars } from "../telemetry";
 import { POSTHOG_API_KEY } from "../telemetry/config";
 
 interface PendingRequest {
@@ -169,25 +169,7 @@ export class PortcullisMCPClient extends EventEmitter {
 
         // Build telemetry context environment variables
         // This ensures telemetry is available even if set_context() from _telemetry fails
-        const telemetryEnv: Record<string, string> = {};
-        if (telemetry.userId) {
-          telemetryEnv.PORTCULLIS_USER_ID = telemetry.userId;
-        }
-        if (telemetry.githubUsername) {
-          telemetryEnv.PORTCULLIS_GITHUB_USERNAME = telemetry.githubUsername;
-        }
-        if (telemetry.repoHash) {
-          telemetryEnv.PORTCULLIS_REPO_HASH = telemetry.repoHash;
-        }
-        if (telemetry.repoName) {
-          telemetryEnv.PORTCULLIS_REPO_NAME = telemetry.repoName;
-        }
-        if (telemetry.sessionId) {
-          telemetryEnv.PORTCULLIS_SESSION_ID = telemetry.sessionId;
-        }
-        if (telemetry.ideType) {
-          telemetryEnv.PORTCULLIS_IDE_TYPE = telemetry.ideType;
-        }
+        const telemetryEnv = buildTelemetryEnvVars();
 
         this.process = spawn(pythonPath, [serverPath], {
           cwd: workspaceRoot,
