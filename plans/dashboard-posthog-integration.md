@@ -71,10 +71,11 @@ This document outlines the architecture for connecting the Portcullis dashboard 
 ```json
 {
   "event": "risk_assessed",
-  "timestamp": "2026-01-25T03:24:55.642Z",
+  "timestamp": "2026-01-25T04:16:13.727Z",
   "distinct_id": "dd5c2e79-690f-4559-b8a1-f33c95eec36d",
   "properties": {
-    "session_id": "1769311415456-jfu7tqomu",
+    "risk_assessment_id": "RA-43a9c952",
+    "session_id": "1769314519723-exzfngybh",
     "repo_hash": "82fc8a808582",
     "repo_name": "optimize_ai",
     "user_id": "dd5c2e79-690f-4559-b8a1-f33c95eec36d",
@@ -82,70 +83,126 @@ This document outlines the architecture for connecting the Portcullis dashboard 
     "ide_type": "vscode",
     "risk_level": "critical",
     "recommendation": "block",
-    "change_summary": "Convert minify_code from sync to async",
-    "synthesis": "2 historical reverts + oscillation index 0.80 + 26 dependents...",
+    "change_summary": "Convert minify_code function from synchronous to async",
+    "synthesis": "🔴 CRITICAL - This change has multiple severe risk factors: (1) 2 historical reverts...",
     "signals": {
       "revert_count": 2,
       "oscillation_index": 0.80,
       "dependent_count": 26,
-      "chestertons_fences": null
+      "chestertons_fences": 35
     },
-    "file_names": ["src/utils/minify.py"],
+    "file_names": ["minifier.py"],
     "file_count": 1
   }
 }
 ```
 
-**Event: `tool_executed` (for clearance/override tracking)**
+**Event: `clearance_override`** (NEW - dedicated event for overrides)
+```json
+{
+  "event": "clearance_override",
+  "timestamp": "2026-01-25T04:16:46.499Z",
+  "distinct_id": "dd5c2e79-690f-4559-b8a1-f33c95eec36d",
+  "properties": {
+    "risk_assessment_id": "RA-43a9c952",
+    "session_id": "1769314519723-exzfngybh",
+    "repo_hash": "82fc8a808582",
+    "repo_name": "optimize_ai",
+    "user_id": "dd5c2e79-690f-4559-b8a1-f33c95eec36d",
+    "machine_id": "42a361491690e763",
+    "ide_type": "vscode",
+    "risk_level": "critical",
+    "file_name": "minifier.py",
+    "symbol_name": "minify_code",
+    "token_prefix": "PC-OVR-202",
+    "override_reason_preview": "User explicitly acknowledged risk and requested implementation: \"I know the risk, implement the change\"",
+    "has_mitigation": true,
+    "mitigation_preview": "User must update all 26 call sites across 9 files (benchmark_test.py, app.py, waterfall_compressor.py, etc.) to await the async function...",
+    "revert_count": 2,
+    "dependency_count": 26
+  }
+}
+```
+
+**Event: `tool_executed`** (for performance metrics only - NOT used for correlation)
 ```json
 {
   "event": "tool_executed",
-  "timestamp": "2026-01-25T03:25:25.874Z",
-  "distinct_id": "dd5c2e79-690f-4559-b8a1-f33c95eec36d",
   "properties": {
-    "tool_name": "portcullis_request_clearance",
-    "success": true,
-    "duration_ms": 243.86,
-    "session_id": "1769311415456-jfu7tqomu",
-    "repo_hash": "82fc8a808582",
-    "repo_name": "optimize_ai"
+    "tool_name": "portcullis_report_risk",
+    "duration_ms": 399.63,
+    "success": true
   }
 }
+```
+
+### Correlation Strategy
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                    EVENT CORRELATION VIA risk_assessment_id             │
+├─────────────────────────────────────────────────────────────────────────┤
+│                                                                         │
+│   risk_assessed                        clearance_override               │
+│   ┌─────────────────────┐              ┌─────────────────────┐         │
+│   │ risk_assessment_id: │──────────────│ risk_assessment_id: │         │
+│   │ "RA-43a9c952"       │              │ "RA-43a9c952"       │         │
+│   │                     │              │                     │         │
+│   │ risk_level: critical│              │ override_reason_... │         │
+│   │ recommendation:block│              │ token_prefix: ...   │         │
+│   │ synthesis: ...      │              │ has_mitigation: ... │         │
+│   │ signals: {...}      │              │                     │         │
+│   └─────────────────────┘              └─────────────────────┘         │
+│                                                                         │
+│   JOIN ON: risk_assessed.risk_assessment_id = clearance_override.risk_ │
+│            assessment_id                                                │
+│                                                                         │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Target Type (Dashboard)
 
 ```typescript
 interface RiskEvent {
-  id: string;                    // PostHog event UUID
+  id: string;                    // risk_assessment_id (e.g., "RA-43a9c952")
   eventType: "risk_assessed" | "clearance_override";
-  timestamp: Date;               // parsed from PostHog timestamp
+  timestamp: Date;               // From risk_assessed event
   sessionId?: string;            // properties.session_id
   repoHash: string;              // properties.repo_hash
+  repoName?: string;             // properties.repo_name (for display)
   riskLevel: RiskLevel;          // properties.risk_level
   recommendation: Recommendation; // properties.recommendation
   actionType: ActionType;        // DERIVED (see below)
-  primaryFile: string;           // properties.file_names[0]
+  primaryFile: string;           // properties.file_names[0] or clearance.file_name
   fileCount: number;             // properties.file_count
   changeSummary: string;         // properties.change_summary
   synthesis: string;             // properties.synthesis
   signals: RiskSignals;          // properties.signals (transformed)
-  isOverride: boolean;           // DERIVED from clearance event
-  overrideReason?: string;       // From clearance event properties
-  clearanceToken?: string;       // From clearance event properties
+  isOverride: boolean;           // true if matching clearance_override exists
+  overrideReason?: string;       // clearance.override_reason_preview
+  clearanceToken?: string;       // clearance.token_prefix
+  hasMitigation?: boolean;       // clearance.has_mitigation
+  mitigationPreview?: string;    // clearance.mitigation_preview
+  symbolName?: string;           // clearance.symbol_name
 }
 ```
 
 ### Derivation Logic for `actionType`
 
 ```typescript
-function deriveActionType(event: PostHogEvent, hasClearance: boolean): ActionType {
-  if (hasClearance) {
-    return "override";  // User requested clearance after block
+function deriveActionType(
+  riskEvent: RiskAssessedEvent,
+  clearanceEvent?: ClearanceOverrideEvent
+): ActionType {
+  // If there's a matching clearance_override event, it's an override
+  if (clearanceEvent) {
+    return "override";
   }
-  if (event.properties.recommendation === "block") {
+  // If recommendation was block and no override, it's a block
+  if (riskEvent.recommendation === "block") {
     return "block";
   }
+  // Otherwise, proceed
   return "proceed";
 }
 ```
@@ -313,7 +370,7 @@ export async function fetchRiskEvents(filters: {
 
   const query = `
     SELECT
-      uuid as id,
+      properties.risk_assessment_id as risk_assessment_id,
       timestamp,
       properties.session_id as session_id,
       properties.repo_hash as repo_hash,
@@ -326,7 +383,8 @@ export async function fetchRiskEvents(filters: {
       properties.file_names as file_names,
       properties.file_count as file_count,
       properties.user_id as user_id,
-      properties.machine_id as machine_id
+      properties.machine_id as machine_id,
+      properties.ide_type as ide_type
     FROM events
     WHERE event = 'risk_assessed'
       AND ${timeFilter}
@@ -341,12 +399,13 @@ export async function fetchRiskEvents(filters: {
 }
 
 /**
- * Fetch clearance/override events to correlate with risk events.
+ * Fetch clearance_override events to correlate with risk events.
+ * Uses risk_assessment_id for direct correlation (e.g., "RA-43a9c952").
  */
 export async function fetchClearanceEvents(filters: {
   timeRange: "24h" | "7d" | "30d";
   repoHash?: string;
-}): Promise<ClearanceEvent[]> {
+}): Promise<ClearanceOverrideEvent[]> {
   const timeFilter = buildTimeRangeFilter(filters.timeRange);
 
   let repoFilter = "";
@@ -356,16 +415,24 @@ export async function fetchClearanceEvents(filters: {
 
   const query = `
     SELECT
-      uuid as id,
+      properties.risk_assessment_id as risk_assessment_id,
       timestamp,
       properties.session_id as session_id,
       properties.repo_hash as repo_hash,
-      properties.clearance_token as clearance_token,
-      properties.override_reason as override_reason,
-      properties.risk_event_id as risk_event_id
+      properties.repo_name as repo_name,
+      properties.risk_level as risk_level,
+      properties.file_name as file_name,
+      properties.symbol_name as symbol_name,
+      properties.token_prefix as token_prefix,
+      properties.override_reason_preview as override_reason,
+      properties.has_mitigation as has_mitigation,
+      properties.mitigation_preview as mitigation_preview,
+      properties.revert_count as revert_count,
+      properties.dependency_count as dependency_count,
+      properties.user_id as user_id,
+      properties.machine_id as machine_id
     FROM events
-    WHERE event = 'tool_executed'
-      AND properties.tool_name = 'portcullis_request_clearance'
+    WHERE event = 'clearance_override'
       AND ${timeFilter}
       ${repoFilter}
     ORDER BY timestamp DESC
@@ -383,28 +450,28 @@ export async function fetchClearanceEvents(filters: {
 
 ```typescript
 import type { RiskEvent, RiskSignals, ActionType } from "@/types/dashboard";
-import type { RiskAssessedEvent, ClearanceEvent } from "./types";
+import type { RiskAssessedEvent, ClearanceOverrideEvent } from "./types";
 
 /**
  * Transform PostHog risk_assessed events to dashboard RiskEvent type.
- * Correlates with clearance events to determine overrides.
+ * Correlates with clearance_override events using risk_assessment_id.
  */
 export function transformToRiskEvents(
   riskEvents: RiskAssessedEvent[],
-  clearanceEvents: ClearanceEvent[]
+  clearanceEvents: ClearanceOverrideEvent[]
 ): RiskEvent[] {
-  // Build lookup of clearances by session_id for correlation
-  const clearanceBySession = new Map<string, ClearanceEvent>();
+  // Build lookup of clearances by risk_assessment_id for direct correlation
+  const clearanceByRiskId = new Map<string, ClearanceOverrideEvent>();
   for (const clearance of clearanceEvents) {
-    if (clearance.session_id) {
-      clearanceBySession.set(clearance.session_id, clearance);
+    if (clearance.risk_assessment_id) {
+      clearanceByRiskId.set(clearance.risk_assessment_id, clearance);
     }
   }
 
   return riskEvents.map((event): RiskEvent => {
-    // Check if there's a clearance event for this session
-    const clearance = event.session_id
-      ? clearanceBySession.get(event.session_id)
+    // Check if there's a matching clearance_override event
+    const clearance = event.risk_assessment_id
+      ? clearanceByRiskId.get(event.risk_assessment_id)
       : undefined;
 
     const isOverride = !!clearance;
@@ -438,22 +505,26 @@ export function transformToRiskEvents(
     }
 
     return {
-      id: event.id,
+      id: event.risk_assessment_id || event.id,
       eventType: isOverride ? "clearance_override" : "risk_assessed",
       timestamp: new Date(event.timestamp),
       sessionId: event.session_id,
       repoHash: event.repo_hash,
+      repoName: event.repo_name,
       riskLevel: event.risk_level as RiskEvent["riskLevel"],
       recommendation: event.recommendation as RiskEvent["recommendation"],
       actionType,
-      primaryFile: event.file_names?.[0] || "unknown",
+      primaryFile: clearance?.file_name || event.file_names?.[0] || "unknown",
       fileCount: event.file_count || 1,
       changeSummary: event.change_summary || "",
       synthesis: event.synthesis || "",
       signals,
       isOverride,
       overrideReason: clearance?.override_reason,
-      clearanceToken: clearance?.clearance_token,
+      clearanceToken: clearance?.token_prefix,
+      hasMitigation: clearance?.has_mitigation,
+      mitigationPreview: clearance?.mitigation_preview,
+      symbolName: clearance?.symbol_name,
     };
   });
 }
@@ -707,7 +778,7 @@ POSTHOG_PROJECT_ID=12345
 
 ```sql
 SELECT
-  uuid as id,
+  properties.risk_assessment_id as risk_assessment_id,
   timestamp,
   properties.session_id as session_id,
   properties.repo_hash as repo_hash,
@@ -743,16 +814,42 @@ WHERE event = 'risk_assessed'
 
 ```sql
 SELECT
-  uuid as id,
+  properties.risk_assessment_id as risk_assessment_id,
   timestamp,
-  properties.session_id as session_id,
-  properties.clearance_token as clearance_token,
-  properties.override_reason as override_reason
+  properties.repo_hash as repo_hash,
+  properties.repo_name as repo_name,
+  properties.risk_level as risk_level,
+  properties.file_name as file_name,
+  properties.symbol_name as symbol_name,
+  properties.token_prefix as token_prefix,
+  properties.override_reason_preview as override_reason,
+  properties.has_mitigation as has_mitigation,
+  properties.mitigation_preview as mitigation_preview
 FROM events
-WHERE event = 'tool_executed'
-  AND properties.tool_name = 'portcullis_request_clearance'
+WHERE event = 'clearance_override'
   AND timestamp >= now() - interval 7 day
 ORDER BY timestamp DESC
+LIMIT 500
+```
+
+### Join Risk Events with Overrides (for verification)
+
+```sql
+SELECT
+  r.properties.risk_assessment_id as risk_id,
+  r.timestamp as risk_timestamp,
+  r.properties.risk_level as risk_level,
+  r.properties.recommendation as recommendation,
+  c.timestamp as override_timestamp,
+  c.properties.override_reason_preview as override_reason
+FROM events r
+LEFT JOIN events c
+  ON r.properties.risk_assessment_id = c.properties.risk_assessment_id
+  AND c.event = 'clearance_override'
+WHERE r.event = 'risk_assessed'
+  AND r.timestamp >= now() - interval 7 day
+ORDER BY r.timestamp DESC
+LIMIT 100
 ```
 
 ---
@@ -789,29 +886,54 @@ ORDER BY timestamp DESC
 
 ## 8. Telemetry Event Requirements
 
-For the dashboard to work properly, the MCP server needs to emit these properties on `risk_assessed` events:
+For the dashboard to work properly, the MCP server needs to emit these properties:
 
-| Property | Required | Description |
-|----------|----------|-------------|
-| `risk_level` | Yes | "low", "medium", "high", "critical" |
-| `recommendation` | Yes | "proceed", "proceed_with_mitigation", "block" |
-| `change_summary` | Yes | Short description of the change |
-| `synthesis` | Yes | Full risk explanation |
-| `signals` | Yes | Object with revert_count, oscillation_index, etc. |
-| `file_names` | Yes | Array of affected file paths |
-| `file_count` | Yes | Number of files affected |
-| `session_id` | Yes | For correlating with clearance events |
-| `repo_hash` | Yes | For filtering by repository |
-| `repo_name` | No | Human-readable repo name (for display) |
+### Event: `risk_assessed`
 
-For `tool_executed` events with `tool_name = "portcullis_request_clearance"`:
+| Property | Required | Example | Description |
+|----------|----------|---------|-------------|
+| `risk_assessment_id` | **Yes** | "RA-43a9c952" | Unique ID for correlation with overrides |
+| `risk_level` | **Yes** | "critical" | "low", "medium", "high", "critical" |
+| `recommendation` | **Yes** | "block" | "proceed", "proceed_with_mitigation", "block" |
+| `change_summary` | **Yes** | "Convert minify_code..." | Short description of the change |
+| `synthesis` | **Yes** | "🔴 CRITICAL..." | Full risk explanation |
+| `signals` | **Yes** | `{revert_count: 2, ...}` | Object with risk signals |
+| `file_names` | **Yes** | `["minifier.py"]` | Array of affected file paths |
+| `file_count` | **Yes** | 1 | Number of files affected |
+| `session_id` | **Yes** | "1769314519723-..." | Session identifier |
+| `repo_hash` | **Yes** | "82fc8a808582" | For filtering by repository |
+| `repo_name` | No | "optimize_ai" | Human-readable repo name (for display) |
+| `user_id` | No | "dd5c2e79..." | User identifier |
+| `machine_id` | No | "42a361491690e763" | Machine identifier |
+| `ide_type` | No | "vscode" | IDE type |
 
-| Property | Required | Description |
-|----------|----------|-------------|
-| `session_id` | Yes | Must match the risk_assessed event |
-| `clearance_token` | No | Token like "PC-OVR-20260125-abc123" |
-| `override_reason` | No | User-provided reason for override |
-| `risk_event_id` | No | UUID of the risk event being overridden |
+### Event: `clearance_override`
+
+| Property | Required | Example | Description |
+|----------|----------|---------|-------------|
+| `risk_assessment_id` | **Yes** | "RA-43a9c952" | Must match the risk_assessed event |
+| `risk_level` | **Yes** | "critical" | Risk level being overridden |
+| `file_name` | **Yes** | "minifier.py" | Primary file being changed |
+| `symbol_name` | No | "minify_code" | Symbol being modified |
+| `token_prefix` | No | "PC-OVR-202" | Clearance token prefix |
+| `override_reason_preview` | No | "User explicitly acknowledged..." | Truncated reason for override |
+| `has_mitigation` | No | true | Whether mitigation was provided |
+| `mitigation_preview` | No | "User must update all 26..." | Truncated mitigation steps |
+| `revert_count` | No | 2 | Historical revert count |
+| `dependency_count` | No | 26 | Number of dependents |
+| `session_id` | **Yes** | "1769314519723-..." | Session identifier |
+| `repo_hash` | **Yes** | "82fc8a808582" | Repository hash |
+| `repo_name` | No | "optimize_ai" | Human-readable repo name |
+
+### Event: `tool_executed` (for performance metrics only)
+
+| Property | Required | Example | Description |
+|----------|----------|---------|-------------|
+| `tool_name` | **Yes** | "portcullis_report_risk" | Tool that was executed |
+| `duration_ms` | **Yes** | 399.63 | Execution time in milliseconds |
+| `success` | **Yes** | true | Whether tool succeeded |
+
+**Note:** `tool_executed` events are NOT used for dashboard correlation - they're for performance monitoring only.
 
 ---
 
