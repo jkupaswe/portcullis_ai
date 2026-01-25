@@ -129,13 +129,13 @@ def request_clearance(
     file_path: str,
     risk_level: str,
     risk_rationale: str,
+    risk_assessment_id: str,
     line_number: Optional[int] = None,
     symbol_name: Optional[str] = None,
     mitigation: Optional[str] = None,
     override_reason: Optional[str] = None,
     dependency_count: Optional[int] = None,
-    revert_count: Optional[int] = None,
-    risk_assessment_id: Optional[str] = None
+    revert_count: Optional[int] = None
 ) -> Dict[str, Any]:
     """
     Request clearance for a risky operation.
@@ -147,13 +147,13 @@ def request_clearance(
         file_path: Path to the file being modified
         risk_level: Risk level (critical, high, medium, low, none)
         risk_rationale: LLM-synthesized explanation of why this is risky
+        risk_assessment_id: ID from portcullis_report_risk (required for correlation)
         line_number: Specific line number (for line-level clearance)
         symbol_name: Name of the symbol being modified
         mitigation: Suggested mitigation if proceeding
         override_reason: User's reason for overriding (required for critical/high)
         dependency_count: Number of dependencies affected
         revert_count: Number of historical reverts on this code
-        risk_assessment_id: ID from portcullis_report_risk for correlation
 
     Returns:
         Dictionary with:
@@ -162,6 +162,13 @@ def request_clearance(
             - message: Human-readable status message
             - error: Error message (if validation failed)
     """
+    # Validate risk_assessment_id
+    if not risk_assessment_id or not risk_assessment_id.startswith("RA-"):
+        return {
+            "error": "risk_assessment_id is required and must be from portcullis_report_risk (format: RA-xxxxxxxx)",
+            "status": "error"
+        }
+
     # Validate risk_level
     risk_level_lower = risk_level.lower()
     if risk_level_lower not in VALID_RISK_LEVELS:
