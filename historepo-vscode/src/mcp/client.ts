@@ -625,6 +625,11 @@ export class PortcullisMCPClient extends EventEmitter {
       _telemetry: {
         session_id: telemetry.sessionId,
         repo_hash: telemetry.repoHash,
+        // User identification for pilot customer dashboards
+        user_id: telemetry.userId,
+        github_username: telemetry.githubUsername,
+        repo_name: telemetry.repoName,
+        ide_type: telemetry.ideType,
       },
     };
 

@@ -41,7 +41,11 @@ class TelemetryCollector:
 
         self._session_id = uuid.uuid4().hex[:8]
         self._repo_hash = "unknown"
+        self._repo_name: Optional[str] = None
         self._machine_id = self._get_machine_id()
+        self._user_id: Optional[str] = None  # From extension: github_username or machine_id
+        self._github_username: Optional[str] = None
+        self._ide_type: Optional[str] = None  # 'vscode' or 'cursor'
         self._enabled = TELEMETRY_ENABLED and bool(POSTHOG_API_KEY) and POSTHOG_API_KEY != "phc_your_project_key_here"
 
         if self._enabled:
@@ -78,15 +82,23 @@ class TelemetryCollector:
         self,
         repo_path: Optional[str] = None,
         session_id: Optional[str] = None,
-        repo_hash: Optional[str] = None
+        repo_hash: Optional[str] = None,
+        user_id: Optional[str] = None,
+        github_username: Optional[str] = None,
+        repo_name: Optional[str] = None,
+        ide_type: Optional[str] = None
     ) -> None:
         """
-        Set context from extension (repo hash, session ID).
+        Set context from extension for telemetry correlation.
 
         Args:
             repo_path: Repository path (will be hashed)
             session_id: Session ID from extension
             repo_hash: Pre-computed repo hash from extension
+            user_id: User identifier (github_username if authenticated, else machine_id)
+            github_username: GitHub username if user is authenticated
+            repo_name: Repository name (basename only, not full path)
+            ide_type: IDE type ('vscode' or 'cursor')
         """
         if repo_path:
             self._repo_hash = hashlib.sha256(repo_path.encode()).hexdigest()[:12]
@@ -94,6 +106,14 @@ class TelemetryCollector:
             self._repo_hash = repo_hash
         if session_id:
             self._session_id = session_id
+        if user_id:
+            self._user_id = user_id
+        if github_username:
+            self._github_username = github_username
+        if repo_name:
+            self._repo_name = repo_name
+        if ide_type:
+            self._ide_type = ide_type
 
     @property
     def session_id(self) -> str:
@@ -117,18 +137,31 @@ class TelemetryCollector:
             return
 
         try:
+            # Use user_id from extension if available, otherwise fall back to machine_id
+            # This ensures backend events correlate with the extension's identify() call
+            distinct_id = self._user_id or self._machine_id
+
             props = {
                 **(properties or {}),
+                # Session tracking
                 "session_id": self._session_id,
-                "repo_hash": self._repo_hash,
                 "$session_id": self._session_id,
+                # User identification (for pilot customer dashboards)
+                "user_id": self._user_id,
+                "github_username": self._github_username,
+                "machine_id": self._machine_id,
+                # Repository context
+                "repo_name": self._repo_name,
+                "repo_hash": self._repo_hash,
+                # Environment
+                "ide_type": self._ide_type,
                 "source": "mcp_server",
             }
             # Remove None values
             props = {k: v for k, v in props.items() if v is not None}
 
             posthog.capture(
-                distinct_id=self._machine_id,
+                distinct_id=distinct_id,
                 event=event,
                 properties=props
             )
