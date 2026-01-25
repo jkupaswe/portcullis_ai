@@ -181,9 +181,8 @@ def request_clearance(
     # For critical/high risk without override_reason, we deny
     if is_high_risk and not override_reason:
         # Emit telemetry for denied clearance
-        # Note: Using actual file_path/file_name (not hashed) for Portcullis dashboard metrics
+        # Note: Using file_name (basename only, not full path) per privacy policy
         telemetry.capture("clearance_denied", {
-            "file_path": file_path,
             "file_name": os.path.basename(file_path),
             "repo_name": repo_name,
             "user_identifier": telemetry.user_identifier,
@@ -213,10 +212,9 @@ def request_clearance(
     )
 
     # Build telemetry event
-    # Note: Using actual file_path/file_name (not hashed) for Portcullis dashboard metrics
+    # Note: Using file_name (basename only, not full path) per privacy policy
     telemetry_event = "clearance_override" if is_override else "clearance_granted"
     telemetry_props = {
-        "file_path": file_path,
         "file_name": os.path.basename(file_path),
         "repo_name": repo_name,
         "user_identifier": telemetry.user_identifier,

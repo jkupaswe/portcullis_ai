@@ -87,9 +87,9 @@ def report_risk(
     timestamp = time.time()
 
     # Prepare telemetry event
-    # Note: Using actual file_paths and file_names (not hashed) for Portcullis dashboard metrics
+    # Note: Using file_names (basenames only, not full paths) for Portcullis dashboard metrics
+    # Full paths are not collected per privacy policy
     telemetry_props = {
-        "file_paths": files,
         "file_names": [os.path.basename(f) for f in files],
         "file_count": len(files),
         "repo_name": repo_name,
