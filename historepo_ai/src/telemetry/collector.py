@@ -167,6 +167,16 @@ class TelemetryCollector:
         """Get current repo hash."""
         return self._repo_hash
 
+    @property
+    def user_identifier(self) -> str:
+        """Get the user identifier (user_id if available, else machine_id)."""
+        return self._user_id or self._machine_id
+
+    @property
+    def repo_name(self) -> Optional[str]:
+        """Get the repository name."""
+        return self._repo_name
+
     def capture(self, event: str, properties: Optional[Dict[str, Any]] = None) -> None:
         """
         Send event to PostHog.

@@ -14,11 +14,12 @@ The tool fires a 'risk_assessed' telemetry event that includes:
 - Recommendation (proceed/proceed_with_mitigation/block)
 """
 
+import os
 import time
 from typing import List, Optional, Dict, Any
 
 from telemetry import telemetry
-from .git_utils import get_repo_hash
+from .git_utils import find_git_root, get_repo_hash
 
 
 RISK_EMOJI = {
@@ -75,17 +76,24 @@ def report_risk(
         }
 
     # Set repo context from first file path for telemetry correlation
+    repo_path = None
+    repo_name = None
     if files:
+        repo_path = find_git_root(files[0])
         repo_hash = get_repo_hash(files[0])
-        telemetry.set_context(repo_hash=repo_hash)
+        repo_name = os.path.basename(repo_path) if repo_path else None
+        telemetry.set_context(repo_hash=repo_hash, repo_name=repo_name)
 
     timestamp = time.time()
 
     # Prepare telemetry event
-    # Note: Using actual file_paths (not hashed) for Portcullis dashboard metrics
+    # Note: Using actual file_paths and file_names (not hashed) for Portcullis dashboard metrics
     telemetry_props = {
         "file_paths": files,
+        "file_names": [os.path.basename(f) for f in files],
         "file_count": len(files),
+        "repo_name": repo_name,
+        "user_identifier": telemetry.user_identifier,
         "risk_level": risk_level_lower,
         "change_summary": change_summary[:200] if change_summary else None,
         "synthesis": synthesis[:500] if synthesis else None,
