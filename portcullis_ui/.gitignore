@@ -12,3 +12,7 @@ count.txt
 .vinxi
 todos.json
 .content-collections
+test-results
+
+# Unignore lib folder (ignored by parent Python gitignore)
+!src/lib/

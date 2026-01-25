@@ -2,6 +2,10 @@
   "name": "portcullis",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite dev --port 3000",
     "build": "vite build",
