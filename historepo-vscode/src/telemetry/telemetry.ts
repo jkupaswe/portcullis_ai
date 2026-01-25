@@ -136,6 +136,9 @@ class TelemetryService {
             // Try to get GitHub authentication for user identification
             // This provides identifiable user info for pilot customers
             // Done after setting defaults so MCP calls during this await have valid context
+            // Note: Any events captured during this brief async window will use machineId,
+            // then switch to GitHub username. The identify() call below helps PostHog
+            // associate these profiles via the machine_id property.
             const githubAuth = await this.tryGetGitHubAuth();
             if (githubAuth) {
                 this._githubUsername = githubAuth.username;
@@ -147,6 +150,8 @@ class TelemetryService {
             }
 
             // Identify this user/installation with enriched properties
+            // This call includes machine_id which helps PostHog correlate profiles
+            // if any early events used machineId before GitHub auth completed
             this.client.identify({
                 distinctId: this.distinctId,
                 properties: {
@@ -254,6 +259,10 @@ class TelemetryService {
             });
 
             if (session) {
+                // Note: account.label is typically the GitHub username for GitHub auth,
+                // but could be a display name or email in some cases. We use it as the
+                // primary identifier for telemetry dashboards since it's human-readable.
+                // account.id is also stored as a stable fallback identifier.
                 const label = session.account.label?.trim();
                 if (!label) {
                     console.log('[Portcullis] GitHub auth session found but account label is empty');

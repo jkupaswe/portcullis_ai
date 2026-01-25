@@ -632,8 +632,8 @@ export class PortcullisMCPClient extends EventEmitter {
     );
 
     // Add telemetry context to arguments for session correlation
-    // Only include fields that have actual values (not empty strings)
-    // Empty strings are falsy in Python and would be ignored by set_context()
+    // Only include fields that have non-empty values in the JSON-RPC payload
+    // so empty strings do not overwrite existing non-empty values in the Python set_context()
     const enrichedArgs = {
       ...args,
       _telemetry: {

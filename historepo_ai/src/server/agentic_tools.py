@@ -366,9 +366,9 @@ if the user wants to proceed with a flagged operation, call this tool to:
 
 **WORKFLOW:**
 1. Run safety analysis tools first
-2. Synthesize findings into a risk_rationale
+2. Call portcullis_report_risk to log findings and get a risk_assessment_id
 3. If user wants to proceed despite warnings:
-   - For LOW/MEDIUM risk: Call with risk_level and risk_rationale
+   - For LOW/MEDIUM risk: Call with risk_level, risk_rationale, and risk_assessment_id
    - For HIGH/CRITICAL risk: Also provide override_reason from the user
 
 **TOKEN FORMATS:**
@@ -384,6 +384,7 @@ portcullis_request_clearance(
   file_path="src/auth.py",
   risk_level="medium",
   risk_rationale="Code has 3 dependents and was modified recently",
+  risk_assessment_id="RA-abc12345",  # From portcullis_report_risk
   mitigation="Add unit tests before changing"
 )
 ```
@@ -394,6 +395,7 @@ portcullis_request_clearance(
   file_path="src/auth.py",
   risk_level="critical",
   risk_rationale="This code was added after a security incident",
+  risk_assessment_id="RA-def67890",  # From portcullis_report_risk
   override_reason="User confirmed: Security fix is in place via different mechanism"
 )
 ```
