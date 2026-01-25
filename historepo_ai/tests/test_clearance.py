@@ -112,6 +112,7 @@ def request_clearance(
     override_reason=None,
     dependency_count=None,
     revert_count=None,
+    risk_assessment_id=None,
     telemetry_mock=None
 ):
     """Request clearance for a risky operation."""
@@ -131,6 +132,7 @@ def request_clearance(
 
     if is_high_risk and not override_reason:
         telem.capture("clearance_denied", {
+            "risk_assessment_id": risk_assessment_id,
             "file_path_hash": hashlib.sha256(file_path.encode()).hexdigest()[:12],
             "risk_level": risk_level_lower,
             "line_number": line_number,
@@ -158,6 +160,7 @@ def request_clearance(
 
     telemetry_event = "clearance_override" if is_override else "clearance_granted"
     telemetry_props = {
+        "risk_assessment_id": risk_assessment_id,
         "file_path_hash": hashlib.sha256(file_path.encode()).hexdigest()[:12],
         "risk_level": risk_level_lower,
         "line_number": line_number,
@@ -1262,6 +1265,161 @@ class TestResponseFormattingWorkflows:
         assert "CTO" in output
         assert "RUNBOOK-456" in output
         assert "maintenance window" in output
+
+
+# =============================================================================
+# RISK ASSESSMENT ID CORRELATION TESTS
+# =============================================================================
+
+class TestRiskAssessmentIdCorrelation:
+    """Test risk_assessment_id correlation between risk reports and clearance requests."""
+
+    def test_risk_assessment_id_included_in_granted_telemetry(self):
+        """Risk assessment ID should be included in clearance_granted telemetry."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        risk_id = "RA-12345678"
+        result = request_clearance(
+            file_path="/src/utils.py",
+            risk_level="low",
+            risk_rationale="Test",
+            risk_assessment_id=risk_id,
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "granted"
+
+        props = mock_telem.capture.call_args[0][1]
+        assert "risk_assessment_id" in props
+        assert props["risk_assessment_id"] == risk_id
+
+    def test_risk_assessment_id_included_in_denied_telemetry(self):
+        """Risk assessment ID should be included in clearance_denied telemetry."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        risk_id = "RA-abcdef12"
+        result = request_clearance(
+            file_path="/src/auth.py",
+            risk_level="high",
+            risk_rationale="Test",
+            risk_assessment_id=risk_id,
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "denied"
+
+        props = mock_telem.capture.call_args[0][1]
+        assert "risk_assessment_id" in props
+        assert props["risk_assessment_id"] == risk_id
+
+    def test_risk_assessment_id_included_in_override_telemetry(self):
+        """Risk assessment ID should be included in clearance_override telemetry."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        risk_id = "RA-fedcba98"
+        result = request_clearance(
+            file_path="/src/core.py",
+            risk_level="critical",
+            risk_rationale="Test",
+            override_reason="Approved by CTO",
+            risk_assessment_id=risk_id,
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "override"
+
+        event_name, props = mock_telem.capture.call_args[0]
+        assert event_name == "clearance_override"
+        assert props["risk_assessment_id"] == risk_id
+
+    def test_risk_assessment_id_none_when_not_provided(self):
+        """Risk assessment ID should be None in telemetry when not provided."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        result = request_clearance(
+            file_path="/src/utils.py",
+            risk_level="low",
+            risk_rationale="Test",
+            # No risk_assessment_id provided
+            telemetry_mock=mock_telem
+        )
+
+        props = mock_telem.capture.call_args[0][1]
+        assert "risk_assessment_id" in props
+        assert props["risk_assessment_id"] is None
+
+    def test_correlation_workflow_risk_to_clearance(self):
+        """Test full workflow: risk assessment ID flows from report to clearance."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        # Simulate risk assessment returning an ID
+        risk_id = "RA-workflow1"
+
+        # Now use that ID in clearance request
+        result = request_clearance(
+            file_path="/src/service.py",
+            risk_level="medium",
+            risk_rationale="Code has 5 dependents",
+            risk_assessment_id=risk_id,
+            dependency_count=5,
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "granted"
+
+        # Verify the ID is captured for correlation
+        props = mock_telem.capture.call_args[0][1]
+        assert props["risk_assessment_id"] == risk_id
+        assert props["dependency_count"] == 5
+
+    def test_correlation_workflow_denied_then_override_same_id(self):
+        """Test that same risk_assessment_id can be used in retry."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        risk_id = "RA-retry123"
+
+        # First attempt: denied
+        result1 = request_clearance(
+            file_path="/src/auth.py",
+            risk_level="high",
+            risk_rationale="Security sensitive",
+            risk_assessment_id=risk_id,
+            telemetry_mock=mock_telem
+        )
+        assert result1["status"] == "denied"
+
+        # Second attempt with override: approved
+        result2 = request_clearance(
+            file_path="/src/auth.py",
+            risk_level="high",
+            risk_rationale="Security sensitive",
+            risk_assessment_id=risk_id,
+            override_reason="Approved by security team",
+            telemetry_mock=mock_telem
+        )
+        assert result2["status"] == "override"
+
+        # Both telemetry events should have same risk_assessment_id
+        calls = mock_telem.capture.call_args_list
+        assert len(calls) == 2
+
+        denied_props = calls[0][0][1]
+        override_props = calls[1][0][1]
+
+        assert denied_props["risk_assessment_id"] == risk_id
+        assert override_props["risk_assessment_id"] == risk_id
 
 
 if __name__ == "__main__":

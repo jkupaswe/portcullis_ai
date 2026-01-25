@@ -15,6 +15,7 @@ import hashlib
 import time
 import os
 import sys
+import uuid
 from unittest.mock import Mock, MagicMock
 
 import pytest
@@ -85,8 +86,12 @@ def report_risk(
 
     timestamp = time.time()
 
+    # Generate unique risk assessment ID for correlation with clearance requests
+    risk_assessment_id = f"RA-{uuid.uuid4().hex[:8]}"
+
     # Prepare telemetry event
     telemetry_props = {
+        "risk_assessment_id": risk_assessment_id,
         "file_path_hashes": _hash_file_paths(files),
         "file_count": len(files),
         "risk_level": risk_level_lower,
@@ -117,7 +122,8 @@ def report_risk(
         "status": "reported",
         "risk_level": risk_level_lower,
         "recommendation": recommendation_lower,
-        "message": f"✓ Risk reported: {emoji} {risk_level_lower.upper()} — {recommendation_lower}"
+        "risk_assessment_id": risk_assessment_id,
+        "message": f"✓ Risk reported: {emoji} {risk_level_lower.upper()} — {recommendation_lower} (ID: {risk_assessment_id})"
     }
 
 
@@ -128,7 +134,14 @@ def format_risk_report_response(result):
     """
     if result.get("error"):
         return f"❌ Error: {result['error']}"
-    return result.get("message", "✓ Risk reported")
+
+    message = result.get("message", "✓ Risk reported")
+    risk_assessment_id = result.get("risk_assessment_id")
+
+    if risk_assessment_id:
+        message += f"\n\n**Note:** Use `risk_assessment_id: \"{risk_assessment_id}\"` when calling `portcullis_request_clearance` to correlate this assessment with any clearance request."
+
+    return message
 
 
 # ============== Basic Functionality Tests ==============
@@ -795,6 +808,120 @@ class TestIntegration:
         assert result["status"] == "reported"
         assert result["risk_level"] == "medium"
         assert result["recommendation"] == "proceed_with_mitigation"
+
+
+# ============== Risk Assessment ID Tests ==============
+
+class TestRiskAssessmentId:
+    """Tests for risk_assessment_id generation and correlation."""
+
+    def setup_method(self):
+        """Reset mock before each test."""
+        mock_telemetry.reset_mock()
+
+    def test_risk_assessment_id_generated(self):
+        """Test that risk_assessment_id is generated and returned."""
+        result = report_risk(
+            files=["src/test.py"],
+            risk_level="medium",
+            change_summary="Test change",
+            synthesis="Test synthesis",
+            recommendation="proceed"
+        )
+
+        assert "risk_assessment_id" in result
+        assert result["risk_assessment_id"] is not None
+
+    def test_risk_assessment_id_format(self):
+        """Test that risk_assessment_id follows RA-xxxxxxxx format."""
+        result = report_risk(
+            files=["src/test.py"],
+            risk_level="low",
+            change_summary="Test",
+            synthesis="Test",
+            recommendation="proceed"
+        )
+
+        risk_id = result["risk_assessment_id"]
+        assert risk_id.startswith("RA-")
+        assert len(risk_id) == 11  # RA- + 8 hex chars
+        # Check the hex part is valid
+        hex_part = risk_id[3:]
+        assert all(c in "0123456789abcdef" for c in hex_part)
+
+    def test_risk_assessment_id_unique(self):
+        """Test that each call generates a unique risk_assessment_id."""
+        ids = set()
+        for _ in range(10):
+            result = report_risk(
+                files=["src/test.py"],
+                risk_level="low",
+                change_summary="Test",
+                synthesis="Test",
+                recommendation="proceed"
+            )
+            ids.add(result["risk_assessment_id"])
+
+        # All IDs should be unique
+        assert len(ids) == 10
+
+    def test_risk_assessment_id_in_message(self):
+        """Test that risk_assessment_id is included in the message."""
+        result = report_risk(
+            files=["src/test.py"],
+            risk_level="medium",
+            change_summary="Test",
+            synthesis="Test",
+            recommendation="proceed"
+        )
+
+        assert result["risk_assessment_id"] in result["message"]
+        assert "ID:" in result["message"]
+
+    def test_risk_assessment_id_in_telemetry(self):
+        """Test that risk_assessment_id is included in telemetry."""
+        result = report_risk(
+            files=["src/test.py"],
+            risk_level="high",
+            change_summary="Test",
+            synthesis="Test",
+            recommendation="block"
+        )
+
+        call_args = mock_telemetry.capture.call_args
+        props = call_args[0][1]
+
+        assert "risk_assessment_id" in props
+        assert props["risk_assessment_id"] == result["risk_assessment_id"]
+
+    def test_risk_assessment_id_not_generated_on_error(self):
+        """Test that risk_assessment_id is not generated when validation fails."""
+        result = report_risk(
+            files=["src/test.py"],
+            risk_level="invalid",
+            change_summary="Test",
+            synthesis="Test",
+            recommendation="proceed"
+        )
+
+        assert result["status"] == "error"
+        assert "risk_assessment_id" not in result
+
+    def test_format_response_includes_correlation_hint(self):
+        """Test that formatted response includes hint about using ID for correlation."""
+        result = report_risk(
+            files=["src/test.py"],
+            risk_level="high",
+            change_summary="Test",
+            synthesis="Test",
+            recommendation="block"
+        )
+
+        output = format_risk_report_response(result)
+
+        assert "risk_assessment_id" in output
+        assert "portcullis_request_clearance" in output
+        assert result["risk_assessment_id"] in output
 
 
 if __name__ == "__main__":
