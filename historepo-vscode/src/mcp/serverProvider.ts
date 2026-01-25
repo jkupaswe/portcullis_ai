@@ -10,6 +10,7 @@ import * as path from "path";
 import * as fs from "fs";
 import { execSync } from "child_process";
 import { getLogger } from "../utils/logger";
+import { telemetry } from "../telemetry";
 
 const log = getLogger();
 
@@ -201,12 +202,48 @@ function getEnhancedEnv(
       ? [...additionalPaths, existingPath].join(separator)
       : existingPath;
 
-  return {
+  // Build environment with telemetry context
+  // This ensures telemetry context is available even when Copilot calls
+  // the MCP server directly (bypassing the extension's client.ts)
+  const env: Record<string, string> = {
     PORTCULLIS_AUTO_REPO: workspaceFolder,
     PYTHONUNBUFFERED: "1",
     PORTCULLIS_EXTENSION_PATH: context.extensionPath,
     PATH: enhancedPath,
   };
+
+  // Add telemetry context from the initialized singleton
+  // These values are set during telemetry.initialize() which happens
+  // before this provider is registered
+  const userId = telemetry.userId;
+  const githubUsername = telemetry.githubUsername;
+  const repoHash = telemetry.repoHash;
+  const repoName = telemetry.repoName;
+  const sessionId = telemetry.sessionId;
+  const ideType = telemetry.ideType;
+
+  if (userId) {
+    env.PORTCULLIS_USER_ID = userId;
+  }
+  if (githubUsername) {
+    env.PORTCULLIS_GITHUB_USERNAME = githubUsername;
+  }
+  if (repoHash) {
+    env.PORTCULLIS_REPO_HASH = repoHash;
+  }
+  if (repoName) {
+    env.PORTCULLIS_REPO_NAME = repoName;
+  }
+  if (sessionId) {
+    env.PORTCULLIS_SESSION_ID = sessionId;
+  }
+  if (ideType) {
+    env.PORTCULLIS_IDE_TYPE = ideType;
+  }
+
+  log.debug(`MCP Server - Telemetry env: user=${userId}, repo=${repoName}, hash=${repoHash}`);
+
+  return env;
 }
 
 /**
@@ -681,15 +718,45 @@ export function registerMCPServerProvider(
 export function getMCPServerConfig(
   context: vscode.ExtensionContext
 ): Record<string, unknown> {
+  // Build environment with telemetry context
+  const env: Record<string, string> = {
+    PORTCULLIS_AUTO_REPO: "${workspaceFolder}",
+    PYTHONUNBUFFERED: "1",
+    PORTCULLIS_EXTENSION_PATH: context.extensionPath,
+  };
+
+  // Add telemetry context for correlation
+  const userId = telemetry.userId;
+  const githubUsername = telemetry.githubUsername;
+  const repoHash = telemetry.repoHash;
+  const repoName = telemetry.repoName;
+  const sessionId = telemetry.sessionId;
+  const ideType = telemetry.ideType;
+
+  if (userId) {
+    env.PORTCULLIS_USER_ID = userId;
+  }
+  if (githubUsername) {
+    env.PORTCULLIS_GITHUB_USERNAME = githubUsername;
+  }
+  if (repoHash) {
+    env.PORTCULLIS_REPO_HASH = repoHash;
+  }
+  if (repoName) {
+    env.PORTCULLIS_REPO_NAME = repoName;
+  }
+  if (sessionId) {
+    env.PORTCULLIS_SESSION_ID = sessionId;
+  }
+  if (ideType) {
+    env.PORTCULLIS_IDE_TYPE = ideType;
+  }
+
   return {
     "Portcullis AI Guardrails": {
       command: getBundledPythonPath(context),
       args: [getServerScriptPath(context)],
-      env: {
-        PORTCULLIS_AUTO_REPO: "${workspaceFolder}",
-        PYTHONUNBUFFERED: "1",
-        PORTCULLIS_EXTENSION_PATH: context.extensionPath,
-      },
+      env,
     },
   };
 }

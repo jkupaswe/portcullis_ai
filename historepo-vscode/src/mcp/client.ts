@@ -167,6 +167,28 @@ export class PortcullisMCPClient extends EventEmitter {
           path.dirname(path.dirname(serverPath))
         );
 
+        // Build telemetry context environment variables
+        // This ensures telemetry is available even if set_context() from _telemetry fails
+        const telemetryEnv: Record<string, string> = {};
+        if (telemetry.userId) {
+          telemetryEnv.PORTCULLIS_USER_ID = telemetry.userId;
+        }
+        if (telemetry.githubUsername) {
+          telemetryEnv.PORTCULLIS_GITHUB_USERNAME = telemetry.githubUsername;
+        }
+        if (telemetry.repoHash) {
+          telemetryEnv.PORTCULLIS_REPO_HASH = telemetry.repoHash;
+        }
+        if (telemetry.repoName) {
+          telemetryEnv.PORTCULLIS_REPO_NAME = telemetry.repoName;
+        }
+        if (telemetry.sessionId) {
+          telemetryEnv.PORTCULLIS_SESSION_ID = telemetry.sessionId;
+        }
+        if (telemetry.ideType) {
+          telemetryEnv.PORTCULLIS_IDE_TYPE = telemetry.ideType;
+        }
+
         this.process = spawn(pythonPath, [serverPath], {
           cwd: workspaceRoot,
           env: {
@@ -179,6 +201,8 @@ export class PortcullisMCPClient extends EventEmitter {
             PORTCULLIS_POSTHOG_KEY: POSTHOG_API_KEY,
             // Enhanced PATH with scip-python install locations
             PATH: enhancedPath,
+            // Telemetry context for correlation
+            ...telemetryEnv,
             ...(getConfig().groqApiKey
               ? { GROQ_API_KEY: getConfig().groqApiKey }
               : {}),
