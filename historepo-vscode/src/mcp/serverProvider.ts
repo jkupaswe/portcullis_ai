@@ -478,9 +478,9 @@ if the user wants to proceed with a flagged operation, call this tool to:
 
 **WORKFLOW:**
 1. Run safety analysis tools first
-2. Synthesize findings into a risk_rationale
+2. Call portcullis_report_risk to log findings and get a risk_assessment_id
 3. If user wants to proceed despite warnings:
-   - For LOW/MEDIUM risk: Call with risk_level and risk_rationale
+   - For LOW/MEDIUM risk: Call with risk_level, risk_rationale, and risk_assessment_id
    - For HIGH/CRITICAL risk: Also provide override_reason from the user
 
 **TOKEN FORMATS:**
@@ -504,6 +504,11 @@ Always call this before making changes to flagged code.`,
             risk_rationale: {
               type: "string",
               description: "LLM-synthesized explanation of why this is risky",
+            },
+            risk_assessment_id: {
+              type: "string",
+              description:
+                "ID from portcullis_report_risk (required for correlation, format: RA-xxxxxxxx)",
             },
             line_number: {
               type: "integer",
@@ -531,7 +536,7 @@ Always call this before making changes to flagged code.`,
               description: "Number of historical reverts on this code",
             },
           },
-          required: ["file_path", "risk_level", "risk_rationale"],
+          required: ["file_path", "risk_level", "risk_rationale", "risk_assessment_id"],
         },
       },
       {
