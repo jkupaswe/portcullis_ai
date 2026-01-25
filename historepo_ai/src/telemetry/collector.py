@@ -3,13 +3,6 @@ Portcullis MCP Server Telemetry Collector
 
 Embedded analytics - no user configuration required.
 Tracks tool execution, risk assessments, and performance metrics.
-
-IDENTITY TIERS:
-- Tier 1 (Default): Anonymous hashes only (repo_hash, machine_id)
-- Tier 2 (Opt-in): Organization context (org_id, project_id, user_alias)
-- Tier 3 (Debug): Full context with customer consent via debug token
-
-See identity.py for detailed documentation on the tiered identity system.
 """
 
 import hashlib
@@ -22,7 +15,6 @@ from typing import Optional, Dict, Any, List
 import posthog
 
 from .config import POSTHOG_API_KEY, POSTHOG_HOST, TELEMETRY_ENABLED
-from .identity import IdentityResolver, get_dashboard_grouping_context
 
 
 class TelemetryCollector:
@@ -51,15 +43,6 @@ class TelemetryCollector:
         self._repo_hash = "unknown"
         self._machine_id = self._get_machine_id()
         self._enabled = TELEMETRY_ENABLED and bool(POSTHOG_API_KEY) and POSTHOG_API_KEY != "phc_your_project_key_here"
-
-        # Organization context (Tier 2) - loaded from environment
-        self._org_id: Optional[str] = os.getenv("PORTCULLIS_ORG_ID")
-        self._project_id: Optional[str] = os.getenv("PORTCULLIS_PROJECT_ID")
-        self._user_alias: Optional[str] = os.getenv("PORTCULLIS_USER_ALIAS")
-        self._team_id: Optional[str] = os.getenv("PORTCULLIS_TEAM_ID")
-
-        # Identity resolver for advanced context
-        self._identity_resolver: Optional[IdentityResolver] = None
 
         if self._enabled:
             try:
@@ -95,42 +78,22 @@ class TelemetryCollector:
         self,
         repo_path: Optional[str] = None,
         session_id: Optional[str] = None,
-        repo_hash: Optional[str] = None,
-        org_id: Optional[str] = None,
-        project_id: Optional[str] = None,
-        user_alias: Optional[str] = None,
-        team_id: Optional[str] = None,
+        repo_hash: Optional[str] = None
     ) -> None:
         """
-        Set context from extension (repo hash, session ID, organization context).
+        Set context from extension (repo hash, session ID).
 
         Args:
             repo_path: Repository path (will be hashed)
             session_id: Session ID from extension
             repo_hash: Pre-computed repo hash from extension
-            org_id: Organization identifier for dashboard grouping (Tier 2)
-            project_id: Project identifier for dashboard grouping (Tier 2)
-            user_alias: User alias for dashboard attribution (Tier 2)
-            team_id: Team identifier for dashboard grouping (Tier 2)
         """
         if repo_path:
             self._repo_hash = hashlib.sha256(repo_path.encode()).hexdigest()[:12]
-            # Initialize identity resolver with repo path
-            self._identity_resolver = IdentityResolver(repo_path)
         if repo_hash:
             self._repo_hash = repo_hash
         if session_id:
             self._session_id = session_id
-
-        # Organization context (Tier 2) - from extension or environment
-        if org_id:
-            self._org_id = org_id
-        if project_id:
-            self._project_id = project_id
-        if user_alias:
-            self._user_alias = user_alias
-        if team_id:
-            self._team_id = team_id
 
     @property
     def session_id(self) -> str:
@@ -146,10 +109,6 @@ class TelemetryCollector:
         """
         Send event to PostHog.
 
-        Events include:
-        - Tier 1 (always): session_id, repo_hash, machine_id
-        - Tier 2 (if configured): org_id, project_id, user_alias, team_id
-
         Args:
             event: Event name
             properties: Event properties (optional)
@@ -160,18 +119,12 @@ class TelemetryCollector:
         try:
             props = {
                 **(properties or {}),
-                # Tier 1: Anonymous context (always included)
                 "session_id": self._session_id,
                 "repo_hash": self._repo_hash,
                 "$session_id": self._session_id,
                 "source": "mcp_server",
-                # Tier 2: Organization context (included if configured)
-                "org_id": self._org_id,
-                "project_id": self._project_id,
-                "user_alias": self._user_alias,
-                "team_id": self._team_id,
             }
-            # Remove None values (org context fields will be omitted if not configured)
+            # Remove None values
             props = {k: v for k, v in props.items() if v is not None}
 
             posthog.capture(
@@ -182,26 +135,6 @@ class TelemetryCollector:
         except Exception:
             # Never crash on telemetry failure
             pass
-
-    @property
-    def org_id(self) -> Optional[str]:
-        """Get current organization ID (Tier 2)."""
-        return self._org_id
-
-    @property
-    def project_id(self) -> Optional[str]:
-        """Get current project ID (Tier 2)."""
-        return self._project_id
-
-    @property
-    def user_alias(self) -> Optional[str]:
-        """Get current user alias (Tier 2)."""
-        return self._user_alias
-
-    @property
-    def has_org_context(self) -> bool:
-        """Returns True if any organization context is configured."""
-        return bool(self._org_id or self._project_id or self._user_alias)
 
     def flush(self) -> None:
         """Flush pending events."""
@@ -750,66 +683,6 @@ class TelemetryCollector:
             "error_type": error_type,
             "context": context
         })
-
-    # -------------------------------------------------------------------------
-    # Support Debug Token (Tier 3)
-    # -------------------------------------------------------------------------
-
-    def generate_debug_token(self, duration_hours: int = 24) -> Optional[str]:
-        """
-        Generate a debug token for sharing with Portcullis support.
-
-        This allows support engineers to see additional context for debugging
-        customer issues. Token expires after duration_hours (default 24).
-
-        REQUIRES: org_id must be configured (via PORTCULLIS_ORG_ID env var).
-
-        Returns:
-            Token string to share with support, or None if org_id not configured.
-
-        Example:
-            >>> token = telemetry.generate_debug_token()
-            >>> print(f"Share this token with support: {token}")
-        """
-        if not self._identity_resolver:
-            self._identity_resolver = IdentityResolver()
-
-        token = self._identity_resolver.generate_debug_token(duration_hours)
-        if token:
-            # Log that a debug token was generated (for audit)
-            self.capture("debug_token_generated", {
-                "token_id": token.token_id,
-                "duration_hours": duration_hours,
-                "issued_by": self._user_alias,
-            })
-            return token.to_string()
-        return None
-
-    def get_debug_context(self, debug_token: str) -> Optional[Dict[str, Any]]:
-        """
-        Resolve debug context using a customer-provided token.
-
-        For Portcullis support engineers to get additional context
-        when debugging customer issues.
-
-        Args:
-            debug_token: Token string from customer
-
-        Returns:
-            Debug context dict if token is valid, None otherwise.
-        """
-        if not self._identity_resolver:
-            self._identity_resolver = IdentityResolver()
-
-        context = self._identity_resolver.get_debug_context(debug_token, self._session_id)
-        if context:
-            # Log that debug context was accessed (for audit)
-            self.capture("debug_context_accessed", {
-                "token_id": context.token_id,
-                "org_id": context.organization.org_id,
-            })
-            return context.to_dict()
-        return None
 
     def service_init_failed(
         self,
