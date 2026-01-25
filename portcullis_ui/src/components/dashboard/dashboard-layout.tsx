@@ -50,12 +50,16 @@ export function DashboardLayout() {
 
 	/**
 	 * Handles clicking on a file in hotspots panel.
-	 * Sets the file filter to show only events for that file.
+	 * Toggles the file filter - clicking the same file again clears the filter.
 	 *
 	 * @param filePath - The file path to filter by
 	 */
 	const handleFileClick = (filePath: string) => {
-		updateFilters({ fileFilter: filePath });
+		if (filePath === filters.fileFilter) {
+			updateFilters({ fileFilter: undefined });
+		} else {
+			updateFilters({ fileFilter: filePath });
+		}
 	};
 
 	/**

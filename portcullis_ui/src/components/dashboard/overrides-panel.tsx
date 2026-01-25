@@ -25,12 +25,12 @@ export function OverridesPanel({ filters }: OverridesPanelProps) {
 	);
 
 	return (
-		<Card data-testid="overrides-panel">
-			<CardHeader className="pb-3">
+		<Card data-testid="overrides-panel" className="h-[375px] flex flex-col">
+			<CardHeader className="pb-3 flex-shrink-0">
 				<CardTitle className="text-lg">Recent Overrides</CardTitle>
 			</CardHeader>
-			<CardContent>
-				{isLoading ? (
+			{isLoading ? (
+				<CardContent className="overflow-y-auto flex-1 min-h-0">
 					<div className="space-y-3">
 						{Array.from({ length: 3 }).map((_, i) => (
 							<Skeleton
@@ -40,21 +40,25 @@ export function OverridesPanel({ filters }: OverridesPanelProps) {
 							/>
 						))}
 					</div>
-				) : data && data.length > 0 ? (
+				</CardContent>
+			) : data && data.length > 0 ? (
+				<CardContent className="overflow-y-auto flex-1 min-h-0">
 					<div className="space-y-3">
 						{data.map((event) => (
 							<OverrideRow key={event.id} event={event} />
 						))}
 					</div>
-				) : (
+				</CardContent>
+			) : (
+				<div className="flex-1 flex items-center justify-center">
 					<p
 						className="text-muted-foreground text-sm"
 						data-testid="overrides-empty"
 					>
 						No overrides in this time range
 					</p>
-				)}
-			</CardContent>
+				</div>
+			)}
 		</Card>
 	);
 }

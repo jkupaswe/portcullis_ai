@@ -25,34 +25,33 @@ export function StatCard({
 	testId,
 }: StatCardProps) {
 	return (
-		<Card data-testid={testId}>
-			<CardHeader className="pb-2">
+		<Card data-testid={testId} className="h-[160px] flex flex-col gap-0 justify-between">
+			<CardHeader className="pb-0 text-center flex-shrink-0 pt-4">
 				<CardTitle className="text-sm font-medium text-muted-foreground">
 					{title}
 				</CardTitle>
 			</CardHeader>
-			<CardContent>
+			<CardContent className="flex items-center justify-center text-center">
 				{isLoading ? (
-					<div className="space-y-2">
-						<Skeleton className="h-8 w-20" data-testid={`${testId}-skeleton`} />
-						{subtext && <Skeleton className="h-4 w-16" />}
-					</div>
+					<Skeleton className="h-8 w-20" data-testid={`${testId}-skeleton`} />
 				) : (
-					<>
-						<div className="text-2xl font-bold" data-testid={`${testId}-value`}>
-							{value}
-						</div>
-						{subtext && (
-							<p
-								className="text-xs text-muted-foreground mt-1"
-								data-testid={`${testId}-subtext`}
-							>
-								{subtext}
-							</p>
-						)}
-					</>
+					<div className="text-2xl font-bold" data-testid={`${testId}-value`}>
+						{value}
+					</div>
 				)}
 			</CardContent>
+			<div className="px-6 pb-4 text-center flex-shrink-0">
+				{isLoading && subtext ? (
+					<Skeleton className="h-4 w-16 mx-auto" />
+				) : subtext ? (
+					<p
+						className="text-xs text-muted-foreground"
+						data-testid={`${testId}-subtext`}
+					>
+						{subtext}
+					</p>
+				) : null}
+			</div>
 		</Card>
 	);
 }

@@ -1,7 +1,13 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart, Bar, XAxis, ResponsiveContainer } from "recharts";
+import { Bar, BarChart, XAxis, YAxis } from "recharts";
 
 import { Card, CardContent } from "@/components/ui/card";
+import {
+	ChartContainer,
+	ChartTooltip,
+	type ChartConfig,
+} from "@/components/ui/chart";
 import { Skeleton } from "@/components/ui/skeleton";
 import { riskDistributionQueryOptions } from "@/lib/queries/dashboard-queries";
 import { RISK_LEVEL_COLORS } from "@/lib/constants/dashboard";
@@ -15,11 +21,33 @@ interface RiskDistributionBarProps {
 /** Order of risk levels from left to right in the chart */
 const RISK_LEVEL_ORDER: RiskLevel[] = ["low", "medium", "high", "critical"];
 
+/** Chart configuration for shadcn chart */
+const chartConfig = {
+	low: {
+		label: "Low",
+		color: RISK_LEVEL_COLORS.low.fill,
+	},
+	medium: {
+		label: "Medium",
+		color: RISK_LEVEL_COLORS.medium.fill,
+	},
+	high: {
+		label: "High",
+		color: RISK_LEVEL_COLORS.high.fill,
+	},
+	critical: {
+		label: "Critical",
+		color: RISK_LEVEL_COLORS.critical.fill,
+	},
+} satisfies ChartConfig;
+
 /**
  * Horizontal stacked bar chart showing the distribution of risk levels.
  * Non-interactive, provides at-a-glance view of risk distribution.
  */
 export function RiskDistributionBar({ filters }: RiskDistributionBarProps) {
+	const [activeBar, setActiveBar] = useState<RiskLevel | null>(null);
+
 	const { data, isLoading } = useQuery(
 		riskDistributionQueryOptions({
 			timeRange: filters.timeRange,
@@ -60,7 +88,7 @@ export function RiskDistributionBar({ filters }: RiskDistributionBarProps) {
 	return (
 		<Card data-testid="risk-distribution-chart">
 			<CardContent className="py-4">
-				<div className="flex items-center gap-4 flex-wrap">
+				<div className="flex items-center justify-center gap-4 flex-wrap">
 					{chartData.map((item) => (
 						<div
 							key={item.name}
@@ -78,9 +106,10 @@ export function RiskDistributionBar({ filters }: RiskDistributionBarProps) {
 					))}
 				</div>
 
-				<div className="mt-4 h-8" data-testid="risk-distribution-bar">
-					<ResponsiveContainer width="100%" height="100%">
+				<div className="mt-4" data-testid="risk-distribution-bar">
+					<ChartContainer config={chartConfig} className="h-8 w-full">
 						<BarChart
+							accessibilityLayer
 							data={[
 								{
 									name: "distribution",
@@ -91,18 +120,58 @@ export function RiskDistributionBar({ filters }: RiskDistributionBarProps) {
 							]}
 							layout="vertical"
 							margin={{ top: 0, right: 0, bottom: 0, left: 0 }}
+							barCategoryGap={0}
 						>
-							<XAxis type="number" hide />
-							{RISK_LEVEL_ORDER.map((level) => (
+							<XAxis type="number" hide domain={[0, "dataMax"]} />
+							<YAxis type="category" dataKey="name" hide />
+							<ChartTooltip
+								cursor={{ fill: "transparent" }}
+								content={({ active, payload }) => {
+									if (!active || !payload?.length || !activeBar) {
+										return null;
+									}
+									const item = payload.find((p) => p.dataKey === activeBar);
+									if (!item) return null;
+									const config = chartConfig[activeBar];
+									return (
+										<div className="rounded-lg border bg-background px-3 py-2 shadow-md">
+											<div className="flex items-center gap-2 text-sm">
+												<span
+													className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
+													style={{
+														backgroundColor: `var(--color-${activeBar})`,
+													}}
+												/>
+												<span className="text-muted-foreground">
+													{config?.label}:
+												</span>
+												<span className="font-mono font-medium">
+													{item.value}
+												</span>
+											</div>
+										</div>
+									);
+								}}
+							/>
+							{RISK_LEVEL_ORDER.map((level, index) => (
 								<Bar
 									key={level}
 									dataKey={level}
 									stackId="a"
-									fill={RISK_LEVEL_COLORS[level].fill}
+									fill={`var(--color-${level})`}
+									radius={
+										index === 0
+											? [4, 0, 0, 4]
+											: index === RISK_LEVEL_ORDER.length - 1
+												? [0, 4, 4, 0]
+												: 0
+									}
+									onMouseEnter={() => setActiveBar(level)}
+									onMouseLeave={() => setActiveBar(null)}
 								/>
 							))}
 						</BarChart>
-					</ResponsiveContainer>
+					</ChartContainer>
 				</div>
 			</CardContent>
 		</Card>

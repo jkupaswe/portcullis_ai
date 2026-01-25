@@ -2,16 +2,23 @@ import { useQuery } from "@tanstack/react-query";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { hotspotsQueryOptions } from "@/lib/queries/dashboard-queries";
 import { HOTSPOT_STATUS } from "@/lib/constants/dashboard";
-import type { DashboardFilters, FileHotspot } from "@/types/dashboard";
+import { hotspotsQueryOptions } from "@/lib/queries/dashboard-queries";
 import { cn } from "@/lib/utils";
+import type { DashboardFilters, FileHotspot } from "@/types/dashboard";
 
 interface HotspotsPanelProps {
 	/** Current filter state for the dashboard */
 	filters: DashboardFilters;
 	/** Callback when a file is clicked */
 	onFileClick: (filePath: string) => void;
+}
+
+interface HotspotRowProps {
+	hotspot: FileHotspot;
+	onClick: () => void;
+	/** Whether this row is currently selected/filtered */
+	isSelected: boolean;
 }
 
 /**
@@ -28,11 +35,11 @@ export function HotspotsPanel({ filters, onFileClick }: HotspotsPanelProps) {
 	);
 
 	return (
-		<Card data-testid="hotspots-panel">
-			<CardHeader className="pb-3">
+		<Card data-testid="hotspots-panel" className="h-[375px] flex flex-col">
+			<CardHeader className="pb-3 flex-shrink-0">
 				<CardTitle className="text-lg">Hotspots</CardTitle>
 			</CardHeader>
-			<CardContent>
+			<CardContent className="overflow-y-auto flex-1 min-h-0 pt-0">
 				{isLoading ? (
 					<div className="space-y-3">
 						{Array.from({ length: 5 }).map((_, i) => (
@@ -50,6 +57,7 @@ export function HotspotsPanel({ filters, onFileClick }: HotspotsPanelProps) {
 								key={hotspot.filePath}
 								hotspot={hotspot}
 								onClick={() => onFileClick(hotspot.filePath)}
+								isSelected={filters.fileFilter === hotspot.filePath}
 							/>
 						))}
 					</div>
@@ -66,15 +74,10 @@ export function HotspotsPanel({ filters, onFileClick }: HotspotsPanelProps) {
 	);
 }
 
-interface HotspotRowProps {
-	hotspot: FileHotspot;
-	onClick: () => void;
-}
-
 /**
  * A single row in the hotspots panel.
  */
-function HotspotRow({ hotspot, onClick }: HotspotRowProps) {
+function HotspotRow({ hotspot, onClick, isSelected }: HotspotRowProps) {
 	const statusConfig = HOTSPOT_STATUS[hotspot.status];
 
 	/** Extract just the filename for display */
@@ -87,7 +90,8 @@ function HotspotRow({ hotspot, onClick }: HotspotRowProps) {
 			className={cn(
 				"w-full flex items-center justify-between p-2 rounded-md",
 				"hover:bg-accent transition-colors text-left",
-				"focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
+				"focus:outline-none",
+				isSelected && "bg-accent",
 			)}
 			data-testid={`hotspot-row-${fileName}`}
 		>
