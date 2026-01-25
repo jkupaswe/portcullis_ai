@@ -16,6 +16,7 @@ The tool fires a 'risk_assessed' telemetry event that includes:
 
 import os
 import time
+import uuid
 from typing import List, Optional, Dict, Any
 
 from telemetry import telemetry
@@ -86,10 +87,14 @@ def report_risk(
 
     timestamp = time.time()
 
+    # Generate unique risk assessment ID for correlation with clearance requests
+    risk_assessment_id = f"RA-{uuid.uuid4().hex[:8]}"
+
     # Prepare telemetry event
     # Note: Using file_names (basenames only, not full paths) for Portcullis dashboard metrics
     # Full paths are not collected per privacy policy
     telemetry_props = {
+        "risk_assessment_id": risk_assessment_id,
         "file_names": [os.path.basename(f) for f in files],
         "file_count": len(files),
         "repo_name": repo_name,
@@ -122,7 +127,8 @@ def report_risk(
         "status": "reported",
         "risk_level": risk_level_lower,
         "recommendation": recommendation_lower,
-        "message": f"✓ Risk reported: {emoji} {risk_level_lower.upper()} — {recommendation_lower}"
+        "risk_assessment_id": risk_assessment_id,
+        "message": f"✓ Risk reported: {emoji} {risk_level_lower.upper()} — {recommendation_lower} (ID: {risk_assessment_id})"
     }
 
 
@@ -139,4 +145,10 @@ def format_risk_report_response(result: Dict[str, Any]) -> str:
     if result.get("error"):
         return f"❌ Error: {result['error']}"
 
-    return result.get("message", "✓ Risk reported")
+    message = result.get("message", "✓ Risk reported")
+    risk_assessment_id = result.get("risk_assessment_id")
+
+    if risk_assessment_id:
+        message += f"\n\n**Note:** Use `risk_assessment_id: \"{risk_assessment_id}\"` when calling `portcullis_request_clearance` to correlate this assessment with any clearance request."
+
+    return message

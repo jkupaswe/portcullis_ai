@@ -134,7 +134,8 @@ def request_clearance(
     mitigation: Optional[str] = None,
     override_reason: Optional[str] = None,
     dependency_count: Optional[int] = None,
-    revert_count: Optional[int] = None
+    revert_count: Optional[int] = None,
+    risk_assessment_id: Optional[str] = None
 ) -> Dict[str, Any]:
     """
     Request clearance for a risky operation.
@@ -152,6 +153,7 @@ def request_clearance(
         override_reason: User's reason for overriding (required for critical/high)
         dependency_count: Number of dependencies affected
         revert_count: Number of historical reverts on this code
+        risk_assessment_id: ID from portcullis_report_risk for correlation
 
     Returns:
         Dictionary with:
@@ -183,6 +185,7 @@ def request_clearance(
         # Emit telemetry for denied clearance
         # Note: Using file_name (basename only, not full path) per privacy policy
         telemetry.capture("clearance_denied", {
+            "risk_assessment_id": risk_assessment_id,
             "file_name": os.path.basename(file_path),
             "repo_name": repo_name,
             "user_identifier": telemetry.user_identifier,
@@ -215,6 +218,7 @@ def request_clearance(
     # Note: Using file_name (basename only, not full path) per privacy policy
     telemetry_event = "clearance_override" if is_override else "clearance_granted"
     telemetry_props = {
+        "risk_assessment_id": risk_assessment_id,
         "file_name": os.path.basename(file_path),
         "repo_name": repo_name,
         "user_identifier": telemetry.user_identifier,

@@ -437,6 +437,10 @@ portcullis_request_clearance(
                     "revert_count": {
                         "type": "integer",
                         "description": "Number of historical reverts on this code"
+                    },
+                    "risk_assessment_id": {
+                        "type": "string",
+                        "description": "ID from portcullis_report_risk for correlating risk assessment with clearance request"
                     }
                 },
                 "required": ["file_path", "risk_level", "risk_rationale"]
@@ -559,7 +563,8 @@ async def handle_agentic_tool(
             mitigation=arguments.get("mitigation"),
             override_reason=arguments.get("override_reason"),
             dependency_count=arguments.get("dependency_count"),
-            revert_count=arguments.get("revert_count")
+            revert_count=arguments.get("revert_count"),
+            risk_assessment_id=arguments.get("risk_assessment_id")
         )
 
         output = format_clearance_response(result, risk_rationale)
