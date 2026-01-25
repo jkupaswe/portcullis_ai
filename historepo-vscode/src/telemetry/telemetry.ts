@@ -130,22 +130,12 @@ class TelemetryService {
             // Store machine ID for fallback identification
             this._machineId = vscode.env.machineId;
 
-            // Try to get GitHub authentication for user identification
-            // This provides identifiable user info for pilot customers
-            const githubAuth = await this.tryGetGitHubAuth();
-            if (githubAuth) {
-                this._githubUsername = githubAuth.username;
-                this._userId = githubAuth.username;
-                this.distinctId = githubAuth.username; // Use GitHub username as primary identifier
-                console.log(`[Portcullis] User identified via GitHub: ${this._githubUsername}`);
-            } else {
-                // Fall back to machine ID for anonymous identification
-                this._userId = this._machineId;
-                this.distinctId = this._machineId;
-                console.log('[Portcullis] User identified via machine ID');
-            }
+            // Set default userId to machineId immediately (before async operations)
+            // This ensures MCP calls made during initialization have valid context
+            this._userId = this._machineId;
+            this.distinctId = this._machineId;
 
-            // Generate session ID
+            // Generate session ID immediately
             this._sessionId = this.generateSessionId();
 
             // Store extension version
@@ -154,12 +144,25 @@ class TelemetryService {
             // Track activation time
             this.activationTime = Date.now();
 
-            // Generate repo hash and extract repo name if workspace is available
+            // Generate repo hash and extract repo name immediately if workspace is available
             if (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0) {
                 const workspacePath = vscode.workspace.workspaceFolders[0].uri.fsPath;
                 this._repoHash = this.hashString(workspacePath).substring(0, 12);
                 this._repoName = path.basename(workspacePath);
                 console.log(`[Portcullis] Repository: ${this._repoName}`);
+            }
+
+            // Try to get GitHub authentication for user identification
+            // This provides identifiable user info for pilot customers
+            // Done after setting defaults so MCP calls during this await have valid context
+            const githubAuth = await this.tryGetGitHubAuth();
+            if (githubAuth) {
+                this._githubUsername = githubAuth.username;
+                this._userId = githubAuth.username;
+                this.distinctId = githubAuth.username; // Use GitHub username as primary identifier
+                console.log(`[Portcullis] User identified via GitHub: ${this._githubUsername}`);
+            } else {
+                console.log('[Portcullis] User identified via machine ID');
             }
 
             // Identify this user/installation with enriched properties

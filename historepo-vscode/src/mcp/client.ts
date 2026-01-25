@@ -620,15 +620,17 @@ export class PortcullisMCPClient extends EventEmitter {
     telemetry.mcpToolInvoked(name, Object.keys(args).length > 0);
 
     // Add telemetry context to arguments for session correlation
+    // Only include fields that have actual values (not empty strings)
+    // Empty strings are falsy in Python and would be ignored by set_context()
     const enrichedArgs = {
       ...args,
       _telemetry: {
-        session_id: telemetry.sessionId,
-        repo_hash: telemetry.repoHash,
+        session_id: telemetry.sessionId || undefined,
+        repo_hash: telemetry.repoHash || undefined,
         // User identification for pilot customer dashboards
-        user_id: telemetry.userId,
-        github_username: telemetry.githubUsername,
-        repo_name: telemetry.repoName,
+        user_id: telemetry.userId || undefined,
+        github_username: telemetry.githubUsername ?? undefined,
+        repo_name: telemetry.repoName || undefined,
         ide_type: telemetry.ideType,
       },
     };
