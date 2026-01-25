@@ -13,6 +13,7 @@ Tests cover:
 import hashlib
 import hmac
 import os
+import re
 import sys
 from datetime import datetime
 from unittest.mock import Mock, MagicMock
@@ -53,8 +54,10 @@ if src_path not in sys.path:
 # We'll re-implement them here for testing to avoid dependency issues
 VALID_RISK_LEVELS = {"critical", "high", "medium", "low", "none"}
 TEST_TOKEN_SECRET = "test-secret-for-testing"
-# Default risk assessment ID for tests
-TEST_RISK_ASSESSMENT_ID = "RA-test1234"
+# Default risk assessment ID for tests (8 hex characters)
+TEST_RISK_ASSESSMENT_ID = "RA-a1b2c3d4"
+# Pattern for validating risk_assessment_id format: RA- followed by exactly 8 hex characters
+RISK_ASSESSMENT_ID_PATTERN = re.compile(r"^RA-[0-9a-f]{8}$")
 
 
 def _generate_token_signature(payload: str, secret: str = TEST_TOKEN_SECRET) -> str:
@@ -121,10 +124,10 @@ def request_clearance(
     # Use provided mock or default
     telem = telemetry_mock or mock_telemetry
 
-    # Validate risk_assessment_id
-    if not risk_assessment_id or not risk_assessment_id.startswith("RA-"):
+    # Validate risk_assessment_id format: RA- followed by exactly 8 hex characters
+    if not risk_assessment_id or not RISK_ASSESSMENT_ID_PATTERN.match(risk_assessment_id):
         return {
-            "error": "risk_assessment_id is required and must be from portcullis_report_risk (format: RA-xxxxxxxx)",
+            "error": "risk_assessment_id is required and must be from portcullis_report_risk (format: RA-xxxxxxxx, where x is a hex character)",
             "status": "error"
         }
 
@@ -1404,6 +1407,78 @@ class TestRiskAssessmentIdCorrelation:
         # Telemetry should not be called for validation errors
         mock_telem.capture.assert_not_called()
 
+    def test_risk_assessment_id_wrong_prefix_returns_error(self):
+        """Risk assessment ID with wrong prefix should return an error."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        result = request_clearance(
+            file_path="/src/utils.py",
+            risk_level="low",
+            risk_rationale="Test",
+            risk_assessment_id="XX-12345678",  # Wrong prefix
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "error"
+        assert "risk_assessment_id is required" in result["error"]
+        mock_telem.capture.assert_not_called()
+
+    def test_risk_assessment_id_too_short_returns_error(self):
+        """Risk assessment ID that is too short should return an error."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        result = request_clearance(
+            file_path="/src/utils.py",
+            risk_level="low",
+            risk_rationale="Test",
+            risk_assessment_id="RA-123",  # Too short (only 3 hex chars)
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "error"
+        assert "risk_assessment_id is required" in result["error"]
+        mock_telem.capture.assert_not_called()
+
+    def test_risk_assessment_id_too_long_returns_error(self):
+        """Risk assessment ID that is too long should return an error."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        result = request_clearance(
+            file_path="/src/utils.py",
+            risk_level="low",
+            risk_rationale="Test",
+            risk_assessment_id="RA-123456789",  # Too long (9 hex chars)
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "error"
+        assert "risk_assessment_id is required" in result["error"]
+        mock_telem.capture.assert_not_called()
+
+    def test_risk_assessment_id_non_hex_returns_error(self):
+        """Risk assessment ID with non-hex characters should return an error."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        result = request_clearance(
+            file_path="/src/utils.py",
+            risk_level="low",
+            risk_rationale="Test",
+            risk_assessment_id="RA-GGGGGGGG",  # Non-hex characters
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "error"
+        assert "risk_assessment_id is required" in result["error"]
+        mock_telem.capture.assert_not_called()
+
     def test_correlation_workflow_risk_to_clearance(self):
         """Test full workflow: risk assessment ID flows from report to clearance."""
         mock_telem = MagicMock()
@@ -1411,7 +1486,7 @@ class TestRiskAssessmentIdCorrelation:
         mock_telem.flush = Mock()
 
         # Simulate risk assessment returning an ID
-        risk_id = "RA-workflow1"
+        risk_id = "RA-f1001234"
 
         # Now use that ID in clearance request
         result = request_clearance(
@@ -1436,7 +1511,7 @@ class TestRiskAssessmentIdCorrelation:
         mock_telem.capture = Mock()
         mock_telem.flush = Mock()
 
-        risk_id = "RA-retry123"
+        risk_id = "RA-e1e2e3e4"
 
         # First attempt: denied
         result1 = request_clearance(
