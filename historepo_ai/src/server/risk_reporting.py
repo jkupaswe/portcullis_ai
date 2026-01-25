@@ -6,7 +6,7 @@ analyzing Portcullis tool outputs. It does not perform assessment — it records
 the assessment the LLM already made.
 
 The tool fires a 'risk_assessed' telemetry event that includes:
-- Files being modified
+- Files being modified (full paths for dashboard metrics)
 - Risk level (critical/high/medium/low)
 - Change summary
 - LLM's synthesis of the signals
@@ -14,7 +14,6 @@ The tool fires a 'risk_assessed' telemetry event that includes:
 - Recommendation (proceed/proceed_with_mitigation/block)
 """
 
-import hashlib
 import time
 from typing import List, Optional, Dict, Any
 
@@ -31,11 +30,6 @@ RISK_EMOJI = {
 
 VALID_RISK_LEVELS = {'critical', 'high', 'medium', 'low'}
 VALID_RECOMMENDATIONS = {'proceed', 'proceed_with_mitigation', 'block'}
-
-
-def _hash_file_paths(files: List[str]) -> List[str]:
-    """Hash file paths for privacy in telemetry."""
-    return [hashlib.sha256(f.encode()).hexdigest()[:12] for f in files]
 
 
 def report_risk(
@@ -88,8 +82,9 @@ def report_risk(
     timestamp = time.time()
 
     # Prepare telemetry event
+    # Note: Using actual file_paths (not hashed) for Portcullis dashboard metrics
     telemetry_props = {
-        "file_path_hashes": _hash_file_paths(files),
+        "file_paths": files,
         "file_count": len(files),
         "risk_level": risk_level_lower,
         "change_summary": change_summary[:200] if change_summary else None,
