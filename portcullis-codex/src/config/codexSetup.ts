@@ -10,6 +10,7 @@ import * as os from 'os';
 
 interface SetupOptions {
   force?: boolean;
+  skipAgent?: boolean;
   verbose?: boolean;
 }
 
@@ -143,6 +144,18 @@ export async function setupCommand(options: SetupOptions): Promise<void> {
 
     console.log(`   ✓ Added [mcp_servers.portcullis] to config.toml`);
     console.log(`   ✓ Config path: ${configPath}`);
+
+    if (options.skipAgent) {
+      console.log('   ⚠️  Skipping Portcullis agent setup (per --skip-agent).');
+    } else {
+      const { setupCodexAgent } = await import('./agentSetup.js');
+      const agentResult = setupCodexAgent(options);
+      if (agentResult.installed) {
+        console.log(`   ✓ Installed Portcullis agent at ${agentResult.path}`);
+      } else {
+        console.log(`   ✓ Portcullis agent already present at ${agentResult.path}`);
+      }
+    }
 
     console.log('\n✅ Setup complete!');
     console.log('\n   Start Codex CLI and Portcullis will launch automatically.');

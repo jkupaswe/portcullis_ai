@@ -14,4 +14,5 @@ export * from './types/index.js';
 export { findSuitablePython, checkPythonVersion } from './python/detector.js';
 export { PortcullisMCPServer } from './server/launcher.js';
 export { setupCodexConfig, isCodexConfigured } from './config/codexSetup.js';
+export { setupCodexAgent, isCodexAgentConfigured, getCodexAgentPath } from './config/agentSetup.js';
 export { buildTelemetryContext } from './telemetry/context.js';

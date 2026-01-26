@@ -12,6 +12,7 @@ import {
   getHistorepoPath,
 } from '../python/installer.js';
 import { isCodexConfigured, getCodexConfigPath } from '../config/codexSetup.js';
+import { isCodexAgentConfigured, getCodexAgentPath } from '../config/agentSetup.js';
 import { DiagnosticResult, MCPTool } from '../types/index.js';
 
 interface DoctorOptions {
@@ -198,6 +199,7 @@ async function runDiagnostics(
     dependencies: { installed: false },
     server: { running: false },
     codexConfig: { configured: false },
+    agentConfig: { configured: false },
   };
 
   // 1. Check Python
@@ -269,6 +271,24 @@ async function runDiagnostics(
     };
   }
 
+  // 5. Check Codex agent configuration
+  try {
+    const configured = isCodexAgentConfigured();
+    result.agentConfig = {
+      configured,
+      path: getCodexAgentPath(),
+    };
+
+    if (!configured) {
+      result.agentConfig.error = 'Run "portcullis setup" to install the agent';
+    }
+  } catch (error) {
+    result.agentConfig = {
+      configured: false,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    };
+  }
+
   return result;
 }
 
@@ -322,7 +342,18 @@ export async function doctorCommand(options: DoctorOptions): Promise<void> {
     }
   }
 
-  // 5. MCP Tools (only show if server works)
+  // 5. Codex agent configuration
+  console.log('\nCodex Agent Configuration:');
+  if (result.agentConfig?.configured) {
+    console.log(`  ✓ Portcullis agent installed at ${result.agentConfig.path}`);
+  } else {
+    console.log(`  ✗ ${result.agentConfig?.error ?? 'Agent not configured'}`);
+    if (result.agentConfig?.path) {
+      console.log(`    Path: ${result.agentConfig.path}`);
+    }
+  }
+
+  // 6. MCP Tools (only show if server works)
   console.log('\nMCP Tools:');
   if (result.server.running && result.server.tools) {
     const groups = groupToolsByCategory(result.server.tools);
@@ -351,7 +382,8 @@ export async function doctorCommand(options: DoctorOptions): Promise<void> {
     result.python.found &&
     result.dependencies.installed &&
     result.server.running &&
-    result.codexConfig.configured;
+    result.codexConfig.configured &&
+    result.agentConfig?.configured;
 
   if (allGood) {
     console.log('✅ All checks passed! Portcullis is ready to use.');
@@ -361,6 +393,8 @@ export async function doctorCommand(options: DoctorOptions): Promise<void> {
     if (!result.dependencies.installed) {
       console.log('\n  Next step: Run "portcullis install"');
     } else if (!result.codexConfig.configured) {
+      console.log('\n  Next step: Run "portcullis setup"');
+    } else if (!result.agentConfig?.configured) {
       console.log('\n  Next step: Run "portcullis setup"');
     }
   }
