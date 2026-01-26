@@ -30,10 +30,10 @@ Add Portcullis as an MCP server in your Codex configuration:
 portcullis setup
 ```
 
-This adds the following to `~/.codex/config.toml` and installs the Portcullis agent definition at `~/.codex/agents/portcullis-agent.md`:
+This adds the following to `~/.codex/config.toml` and installs the Portcullis agent definition at `~/.codex/agents/portcullis-ai-guardrails.md`:
 
 ```toml
-[mcp_servers.portcullis]
+[mcp_servers.portcullis-ai-guardrails]
 command = "npx"
 args = ["-y", "@portcullis/codex-cli", "serve"]
 startup_timeout_sec = 30

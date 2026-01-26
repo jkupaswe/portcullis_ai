@@ -9,7 +9,7 @@ import * as path from 'path';
 import * as os from 'os';
 
 const CODEX_AGENTS_DIR = 'agents';
-const PORTCULLIS_AGENT_FILE = 'portcullis-agent.md';
+const PORTCULLIS_AGENT_FILE = 'portcullis-ai-guardrails.md';
 
 const PORTCULLIS_AGENT_TEMPLATE = `---
 name: Portcullis Agent

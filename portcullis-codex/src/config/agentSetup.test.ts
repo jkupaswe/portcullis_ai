@@ -48,7 +48,7 @@ test('setupCodexAgent writes embedded template when no repo file is found', () =
 test('setupCodexAgent prefers repo agent file when present', () => {
   const agentsDir = path.join(tempRepo, '.github', 'agents');
   fs.mkdirSync(agentsDir, { recursive: true });
-  const repoAgentPath = path.join(agentsDir, 'portcullis-agent.md');
+  const repoAgentPath = path.join(agentsDir, 'portcullis-ai-guardrails.md');
   fs.writeFileSync(repoAgentPath, '# Custom Agent\n', 'utf-8');
 
   const nestedDir = path.join(tempRepo, 'nested', 'project');
