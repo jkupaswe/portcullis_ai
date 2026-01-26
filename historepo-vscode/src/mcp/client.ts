@@ -625,11 +625,15 @@ export class PortcullisMCPClient extends EventEmitter {
 
     // Get tool-specific telemetry properties for portcullis tools
     const toolTelemetryProps = this.getPortcullisToolTelemetry(name, args);
-    telemetry.mcpToolInvoked(
-      name,
-      Object.keys(args).length > 0,
-      toolTelemetryProps ?? {}
-    );
+    // Skip telemetry for check_job_status - it's called frequently during polling
+    // and creates excessive noise without providing valuable insight
+    if (name !== "historepo_check_job_status") {
+      telemetry.mcpToolInvoked(
+        name,
+        Object.keys(args).length > 0,
+        toolTelemetryProps ?? {}
+      );
+    }
 
     // Add telemetry context to arguments for session correlation
     // Only include fields that have actual values (not empty strings)
@@ -657,13 +661,17 @@ export class PortcullisMCPClient extends EventEmitter {
         timeout
       )) as MCPToolResult;
 
-      telemetry.mcpToolCompleted(name, Date.now() - startTime, true);
+      if (name !== "historepo_check_job_status") {
+        telemetry.mcpToolCompleted(name, Date.now() - startTime, true);
+      }
       return result;
     } catch (error) {
       const errorType = error instanceof Error
         ? (error.message.includes("timeout") ? "timeout" : "execution")
         : "unknown";
-      telemetry.mcpToolCompleted(name, Date.now() - startTime, false, errorType);
+      if (name !== "historepo_check_job_status") {
+        telemetry.mcpToolCompleted(name, Date.now() - startTime, false, errorType);
+      }
       throw error;
     }
   }
