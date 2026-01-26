@@ -10,10 +10,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { fileURLToPath } from 'url';
 import { findSuitablePython } from '../python/detector.js';
-import {
-  areDependenciesInstalled,
-  installDependencies,
-} from '../python/installer.js';
+import { areDependenciesInstalled } from '../python/installer.js';
 import { buildTelemetryContext } from '../telemetry/context.js';
 import { ServerOptions } from '../types/index.js';
 
@@ -84,21 +81,12 @@ export class PortcullisMCPServer {
       );
     }
 
-    // Auto-install dependencies if missing (first-run experience)
+    // Fail fast if dependencies are missing — require explicit install step
     const depsInstalled = await areDependenciesInstalled(python.path);
     if (!depsInstalled) {
-      console.error('[portcullis] Dependencies not installed. Auto-installing...');
-      try {
-        await installDependencies(python.path);
-        console.error('[portcullis] Dependencies installed successfully.');
-      } catch (error) {
-        console.error(
-          `[portcullis] Auto-install failed: ${
-            error instanceof Error ? error.message : 'Unknown error'
-          }`
-        );
-        console.error('[portcullis] Run "portcullis install" manually.');
-      }
+      throw new Error(
+        'Python dependencies not installed. Run "portcullis install" first.'
+      );
     }
 
     const serverPath = getServerPath();

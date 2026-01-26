@@ -36,7 +36,7 @@ This adds the following to `~/.codex/config.toml` and installs the Portcullis ag
 [mcp_servers.portcullis-ai-guardrails]
 command = "npx"
 args = ["-y", "@portcullis/codex-cli", "serve"]
-startup_timeout_sec = 30
+startup_timeout_sec = 60
 tool_timeout_sec = 120
 ```
 
