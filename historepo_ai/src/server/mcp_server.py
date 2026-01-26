@@ -905,6 +905,10 @@ async def call_tool(name: str, arguments: dict):
     #     )]
 
 
+# Tracks the auto-index job ID so shutdown can cancel it cooperatively
+_auto_index_job_id: str | None = None
+
+
 async def _auto_start_indexing():
     """
     Auto-start incremental indexing in the background.
@@ -914,7 +918,9 @@ async def _auto_start_indexing():
     - Only runs when a git repo is detected
     - Backs off on repeated failures (waits 5 minutes after last failure)
     - Non-blocking: failures are logged but never surface to the user
+    - Cancellable via historepo_cancel_job MCP tool
     """
+    global _auto_index_job_id
     import json
     import tempfile
     from pathlib import Path
@@ -965,23 +971,30 @@ async def _auto_start_indexing():
             print("[portcullis] Auto-index skipped: temporal service not available", file=sys.stderr)
             return
 
-        # Use the agentic router's job system for tracking
+        # Use the agentic router's job system for tracking and cancellation
         router = get_agentic_router()
         job_id = router.create_job("auto_index")
+        _auto_index_job_id = job_id
 
         def progress_callback(progress: float, message: str = ""):
             router.update_job_progress(job_id, progress, message)
             if message:
                 print(f"[portcullis] Indexing: {progress*100:.0f}% — {message}", file=sys.stderr)
 
+        def cancel_check() -> bool:
+            """Check whether the auto-index job has been cancelled."""
+            return router.is_job_cancelled(job_id)
+
         async def do_analysis():
             return await temporal.analyze_repository(
                 max_commits=100,
                 incremental=True,  # Always incremental for auto-start
-                progress_callback=progress_callback
+                progress_callback=progress_callback,
+                cancel_check=cancel_check
             )
 
-        # Run the async analysis directly (we're already in an async context)
+        # Run the async analysis in a background thread (the executor
+        # needs its own event loop since the main loop is busy with MCP)
         def sync_wrapper():
             loop = asyncio.new_event_loop()
             try:
@@ -1034,12 +1047,43 @@ async def main():
             )
         finally:
             sys.stdout = _original_stdout
-            if not auto_index_task.done():
-                auto_index_task.cancel()
-            try:
-                await auto_index_task
-            except asyncio.CancelledError:
-                pass  # Task cancellation is expected during shutdown
+            await _shutdown_cleanup(auto_index_task)
+
+
+async def _shutdown_cleanup(auto_index_task: asyncio.Task) -> None:
+    """Graceful shutdown: cancel running jobs and clean up worktrees."""
+    # 1. Signal cooperative cancellation via the router so the analysis
+    #    loop checks cancel_check() and exits cleanly (with worktree
+    #    cleanup in its own finally blocks).
+    if _auto_index_job_id:
+        try:
+            router = get_agentic_router()
+            router.cancel_job(_auto_index_job_id)
+            print("[portcullis] Shutdown: cancelled auto-index job", file=sys.stderr)
+        except Exception:
+            pass  # Router may not be initialised if startup failed early
+
+    # 2. Cancel the asyncio task (belt-and-suspenders alongside the
+    #    cooperative cancel above).
+    if not auto_index_task.done():
+        auto_index_task.cancel()
+    try:
+        await auto_index_task
+    except (asyncio.CancelledError, Exception):
+        pass  # Expected during shutdown
+
+    # 3. Run worktree garbage collection so we don't leave orphans in /tmp.
+    try:
+        from services.temporal.worktree_gc import WorktreeGarbageCollector
+        gc = WorktreeGarbageCollector()
+        stats = await gc.collect_garbage(max_age_hours=0)  # age=0 → clean ALL
+        if stats and stats.get('total_removed', 0) > 0:
+            print(
+                f"[portcullis] Shutdown: cleaned {stats['total_removed']} worktrees",
+                file=sys.stderr
+            )
+    except Exception:
+        pass  # Best-effort; don't block shutdown
 
 
 if __name__ == "__main__":
