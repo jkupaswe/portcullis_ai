@@ -17,6 +17,7 @@ from enum import Enum
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 import threading
+from services.temporal.cancellation import AnalysisCancelled
 
 # Job states for async pattern
 class JobState(Enum):
@@ -25,6 +26,7 @@ class JobState(Enum):
     COMPLETED = "completed"
     FAILED = "failed"
     TIMEOUT = "timeout"
+    CANCELLED = "cancelled"
 
 
 @dataclass
@@ -33,6 +35,7 @@ class AnalysisJob:
     job_id: str
     state: JobState
     created_at: datetime
+    cancel_event: threading.Event = field(default_factory=threading.Event)
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     result: Optional[Dict[str, Any]] = None
@@ -72,6 +75,7 @@ class AgenticRouter:
         self._jobs: Dict[str, AnalysisJob] = {}
         self._job_lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=4)
+        self._job_futures: Dict[str, Any] = {}
         
         # Sub-agent configurations
         self._sub_agents: Dict[str, SubAgentConfig] = {
@@ -246,23 +250,36 @@ class AgenticRouter:
             with self._job_lock:
                 if job_id not in self._jobs:
                     return
+                if self._jobs[job_id].state == JobState.CANCELLED:
+                    return
                 self._jobs[job_id].state = JobState.RUNNING
                 self._jobs[job_id].started_at = datetime.now(timezone.utc)
             
             try:
                 result = work_fn()
                 with self._job_lock:
+                    if self._jobs[job_id].state == JobState.CANCELLED:
+                        self._jobs[job_id].completed_at = datetime.now(timezone.utc)
+                        return
                     self._jobs[job_id].state = JobState.COMPLETED
                     self._jobs[job_id].completed_at = datetime.now(timezone.utc)
                     self._jobs[job_id].result = result
                     self._jobs[job_id].progress = 1.0
+            except AnalysisCancelled:
+                with self._job_lock:
+                    self._jobs[job_id].state = JobState.CANCELLED
+                    self._jobs[job_id].completed_at = datetime.now(timezone.utc)
+                    self._jobs[job_id].message = "Job cancelled"
             except Exception as e:
                 with self._job_lock:
-                    self._jobs[job_id].state = JobState.FAILED
-                    self._jobs[job_id].completed_at = datetime.now(timezone.utc)
-                    self._jobs[job_id].error = str(e)
+                    if self._jobs[job_id].state != JobState.CANCELLED:
+                        self._jobs[job_id].state = JobState.FAILED
+                        self._jobs[job_id].completed_at = datetime.now(timezone.utc)
+                        self._jobs[job_id].error = str(e)
         
-        self._executor.submit(run_job)
+        future = self._executor.submit(run_job)
+        with self._job_lock:
+            self._job_futures[job_id] = future
     
     def get_job_status(self, job_id: str) -> Optional[Dict[str, Any]]:
         """Get the current status of a job."""
@@ -287,9 +304,31 @@ class AgenticRouter:
         """Update job progress for long-running tasks."""
         with self._job_lock:
             if job_id in self._jobs:
+                if self._jobs[job_id].state == JobState.CANCELLED:
+                    return
                 self._jobs[job_id].progress = progress
                 if message:
                     self._jobs[job_id].message = message
+
+    def cancel_job(self, job_id: str) -> bool:
+        """Request cancellation for a job."""
+        with self._job_lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                return False
+            if job.state in (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED):
+                return False
+            job.state = JobState.CANCELLED
+            job.completed_at = datetime.now(timezone.utc)
+            job.message = "Job cancelled"
+            job.cancel_event.set()
+            return True
+
+    def is_job_cancelled(self, job_id: str) -> bool:
+        """Check if cancellation has been requested for a job."""
+        with self._job_lock:
+            job = self._jobs.get(job_id)
+            return bool(job and job.state == JobState.CANCELLED)
     
     def cleanup_old_jobs(self, max_age_seconds: int = 3600):
         """Remove completed/failed jobs older than max_age."""
@@ -297,7 +336,7 @@ class AgenticRouter:
         with self._job_lock:
             to_remove = []
             for job_id, job in self._jobs.items():
-                if job.state in (JobState.COMPLETED, JobState.FAILED):
+                if job.state in (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED):
                     age = (now - job.created_at).total_seconds()
                     if age > max_age_seconds:
                         to_remove.append(job_id)
