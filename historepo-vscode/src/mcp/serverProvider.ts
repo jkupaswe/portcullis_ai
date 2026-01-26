@@ -357,6 +357,23 @@ Returns:
           required: ["job_id"],
         },
       },
+      {
+        name: "historepo_cancel_job",
+        description: `Cancel a running background analysis job.
+
+Marks the job as cancelled and requests cooperative cancellation
+for in-flight analysis work.`,
+        inputSchema: {
+          type: "object",
+          properties: {
+            job_id: {
+              type: "string",
+              description: "Job ID returned by historepo_start_full_analysis",
+            },
+          },
+          required: ["job_id"],
+        },
+      },
 
       // ============== Query Tools ==============
       {
