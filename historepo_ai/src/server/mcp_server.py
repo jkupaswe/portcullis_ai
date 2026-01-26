@@ -950,7 +950,13 @@ async def _auto_start_indexing():
     print(f"[portcullis] Auto-starting incremental indexing for {git_root}...", file=sys.stderr)
 
     try:
-        services = get_services(git_root)
+        # Run get_services in a thread executor to avoid blocking the
+        # asyncio event loop.  get_services() is a heavy synchronous call
+        # (initializes GitService, LLMService, SCIPService, etc.) and would
+        # prevent the MCP server from responding to the initialize handshake
+        # if executed directly on the event loop.
+        loop = asyncio.get_running_loop()
+        services = await loop.run_in_executor(None, get_services, git_root)
         temporal = services.get("temporal")
         if not temporal:
             print("[portcullis] Auto-index skipped: temporal service not available", file=sys.stderr)
@@ -1007,6 +1013,14 @@ async def main():
     await _run_startup_cleanup()
 
     async with stdio_server() as (read_stream, write_stream):
+        # Redirect sys.stdout → sys.stderr so that any stray print()
+        # calls in service code write to stderr instead of corrupting
+        # the MCP JSON-RPC protocol on stdout.  The stdio_server()
+        # context manager has already captured sys.stdout.buffer for
+        # protocol I/O, so this redirect is safe.
+        _original_stdout = sys.stdout
+        sys.stdout = sys.stderr
+
         # Start auto-indexing in the background (non-blocking)
         auto_index_task = asyncio.create_task(_auto_start_indexing())
         try:
@@ -1016,6 +1030,7 @@ async def main():
                 server.create_initialization_options()
             )
         finally:
+            sys.stdout = _original_stdout
             if not auto_index_task.done():
                 auto_index_task.cancel()
             try:
