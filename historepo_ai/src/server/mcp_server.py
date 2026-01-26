@@ -945,7 +945,7 @@ async def _auto_start_indexing():
                 )
                 return
     except Exception:
-        pass  # Corrupt file — ignore and proceed
+        pass  # Corrupt or unreadable backoff file — ignore and proceed
 
     print(f"[portcullis] Auto-starting incremental indexing for {git_root}...", file=sys.stderr)
 
@@ -988,7 +988,7 @@ async def _auto_start_indexing():
             if backoff_file.exists():
                 backoff_file.unlink()
         except Exception:
-            pass
+            pass  # Best-effort cleanup; backoff file is non-critical
 
     except Exception as e:
         print(f"[portcullis] Auto-index failed: {e}", file=sys.stderr)
@@ -999,7 +999,7 @@ async def _auto_start_indexing():
                 'error': str(e)
             }))
         except Exception:
-            pass
+            pass  # Cannot persist backoff state; next startup will retry
 
 
 async def main():
@@ -1016,11 +1016,12 @@ async def main():
                 server.create_initialization_options()
             )
         finally:
-            auto_index_task.cancel()
+            if not auto_index_task.done():
+                auto_index_task.cancel()
             try:
                 await auto_index_task
             except asyncio.CancelledError:
-                pass
+                pass  # Task cancellation is expected during shutdown
 
 
 if __name__ == "__main__":

@@ -9,8 +9,9 @@
  *   3. Download Python runtime from python-build-standalone (on-demand)
  */
 
-import { execSync } from 'child_process';
+import { execSync, execFileSync } from 'child_process';
 import * as fs from 'fs';
+import * as crypto from 'crypto';
 import * as path from 'path';
 import * as os from 'os';
 import * as https from 'https';
@@ -20,6 +21,7 @@ import {
   MIN_PYTHON_VERSION,
   PYTHON_CANDIDATES,
   PLATFORM_URLS,
+  PLATFORM_SHA256,
   BUNDLED_PYTHON_VERSION,
 } from '../types/index.js';
 
@@ -118,7 +120,7 @@ export function isBundledPythonAvailable(): boolean {
     }
 
     // Verify it runs
-    const result = execSync(`"${pythonPath}" --version`, {
+    const result = execFileSync(pythonPath, ['--version'], {
       timeout: 5000,
       stdio: 'pipe',
       encoding: 'utf-8',
@@ -180,9 +182,22 @@ export async function downloadBundledPython(): Promise<PythonInfo | undefined> {
     // Download
     await downloadFile(url, tempFile);
 
+    // Verify checksum if available
+    const expectedHash = PLATFORM_SHA256[platform];
+    if (expectedHash) {
+      const fileBuffer = fs.readFileSync(tempFile);
+      const actualHash = crypto.createHash('sha256').update(fileBuffer).digest('hex');
+      if (actualHash !== expectedHash) {
+        throw new Error(
+          `Checksum mismatch for Python tarball: expected ${expectedHash}, got ${actualHash}`
+        );
+      }
+      console.error('[portcullis] Checksum verified.');
+    }
+
     // Extract
     console.error('[portcullis] Extracting Python runtime...');
-    execSync(`tar xzf "${tempFile}" -C "${pythonBaseDir}"`, {
+    execFileSync('tar', ['xzf', tempFile, '-C', pythonBaseDir], {
       stdio: 'pipe',
       timeout: 120000,
     });
@@ -231,18 +246,39 @@ export async function downloadBundledPython(): Promise<PythonInfo | undefined> {
 }
 
 /**
+ * Safely remove a file, ignoring errors (for cleanup paths).
+ */
+function safeUnlink(filePath: string): void {
+  try {
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  } catch {
+    // Best-effort cleanup; ignore errors
+  }
+}
+
+/**
  * Download a file with redirect support.
+ * Limits redirect depth to prevent infinite loops.
  */
 function downloadFile(url: string, destPath: string): Promise<void> {
+  const MAX_REDIRECTS = 10;
+
   return new Promise((resolve, reject) => {
-    const request = (downloadUrl: string) => {
+    const request = (downloadUrl: string, redirectCount: number) => {
+      if (redirectCount > MAX_REDIRECTS) {
+        reject(new Error(`Too many redirects (>${MAX_REDIRECTS})`));
+        return;
+      }
+
       https
         .get(downloadUrl, (response) => {
           // Handle redirects
           if (response.statusCode === 302 || response.statusCode === 301) {
             const redirectUrl = response.headers.location;
             if (redirectUrl) {
-              request(redirectUrl);
+              request(redirectUrl, redirectCount + 1);
               return;
             }
           }
@@ -276,19 +312,17 @@ function downloadFile(url: string, destPath: string): Promise<void> {
             resolve();
           });
           file.on('error', (err) => {
-            fs.unlinkSync(destPath);
+            safeUnlink(destPath);
             reject(err);
           });
         })
         .on('error', (err) => {
-          if (fs.existsSync(destPath)) {
-            fs.unlinkSync(destPath);
-          }
+          safeUnlink(destPath);
           reject(err);
         });
     };
 
-    request(url);
+    request(url, 0);
   });
 }
 
@@ -343,19 +377,26 @@ export function findSystemPython(): PythonInfo | undefined {
  */
 export function checkPythonVersion(pythonCmd: string): PythonInfo | undefined {
   try {
-    // Handle 'py -3' on Windows which has a space
-    const cmd = pythonCmd.includes(' ')
-      ? pythonCmd
-      : `"${pythonCmd}"`;
+    // Use execFileSync with args array to avoid shell escaping issues.
+    // Handle 'py -3' on Windows which contains a space (requires shell).
+    const pythonScript =
+      "import sys; print(sys.executable); print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')";
 
-    const result = execSync(
-      `${cmd} -c "import sys; print(sys.executable); print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')"`,
-      {
+    let result: string;
+    if (pythonCmd.includes(' ')) {
+      // 'py -3' style: must use shell
+      result = execSync(`${pythonCmd} -c "${pythonScript}"`, {
         timeout: 10000,
         stdio: 'pipe',
         encoding: 'utf-8',
-      }
-    );
+      });
+    } else {
+      result = execFileSync(pythonCmd, ['-c', pythonScript], {
+        timeout: 10000,
+        stdio: 'pipe',
+        encoding: 'utf-8',
+      });
+    }
 
     const lines = result.trim().split('\n');
     if (lines.length >= 2) {

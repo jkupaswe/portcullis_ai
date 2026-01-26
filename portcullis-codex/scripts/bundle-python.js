@@ -8,7 +8,7 @@
  *   node scripts/bundle-python.js --server-only   # Bundle server code only
  *   node scripts/bundle-python.js                 # Bundle server code + Python runtime
  */
-import { execSync } from 'child_process';
+import { execSync, execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as https from 'https';
@@ -82,23 +82,43 @@ function copyDirFiltered(src, dest, isTopLevel = true) {
 }
 
 /**
+ * Safely remove a file, ignoring errors (for cleanup paths).
+ */
+function safeUnlink(filePath) {
+  try {
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  } catch {
+    // Best-effort cleanup; ignore errors
+  }
+}
+
+/**
  * Download a file with redirect support.
+ * Limits redirect depth to prevent infinite loops.
  */
 function downloadFile(url, destPath) {
+  const MAX_REDIRECTS = 10;
+
   return new Promise((resolve, reject) => {
     console.log(`  Downloading: ${url}`);
 
     const file = fs.createWriteStream(destPath);
 
-    const request = (downloadUrl) => {
-      const protocol = downloadUrl.startsWith('https') ? https : https;
-      protocol
+    const request = (downloadUrl, redirectCount) => {
+      if (redirectCount > MAX_REDIRECTS) {
+        reject(new Error(`Too many redirects (>${MAX_REDIRECTS})`));
+        return;
+      }
+
+      https
         .get(downloadUrl, (response) => {
           // Handle redirects
           if (response.statusCode === 302 || response.statusCode === 301) {
             const redirectUrl = response.headers.location;
             if (redirectUrl) {
-              request(redirectUrl);
+              request(redirectUrl, redirectCount + 1);
               return;
             }
           }
@@ -125,14 +145,18 @@ function downloadFile(url, destPath) {
             console.log('');
             resolve();
           });
+          file.on('error', (err) => {
+            safeUnlink(destPath);
+            reject(err);
+          });
         })
         .on('error', (err) => {
-          fs.unlinkSync(destPath);
+          safeUnlink(destPath);
           reject(err);
         });
     };
 
-    request(url);
+    request(url, 0);
   });
 }
 
@@ -222,7 +246,7 @@ async function bundlePython() {
 
   // Extract (use tar CLI since we avoid adding npm deps for the build script)
   console.log('  Extracting Python runtime...');
-  execSync(`tar xzf "${tempFile}" -C "${pythonDir}"`, { stdio: 'pipe' });
+  execFileSync('tar', ['xzf', tempFile, '-C', pythonDir], { stdio: 'pipe' });
 
   // python-build-standalone extracts to 'python/' — rename to 'runtime/'
   const extractedPython = path.join(pythonDir, 'python');
@@ -249,7 +273,7 @@ async function bundlePython() {
 
   if (fs.existsSync(bundledPythonPath)) {
     try {
-      const version = execSync(`"${bundledPythonPath}" --version`, {
+      const version = execFileSync(bundledPythonPath, ['--version'], {
         encoding: 'utf-8',
         timeout: 5000,
       }).trim();
@@ -265,8 +289,9 @@ async function bundlePython() {
   console.log('  Installing pip dependencies into bundled runtime...');
   const requirementsPath = path.join(serverDest, 'requirements.txt');
   try {
-    execSync(
-      `"${bundledPythonPath}" -m pip install --no-cache-dir -r "${requirementsPath}"`,
+    execFileSync(
+      bundledPythonPath,
+      ['-m', 'pip', 'install', '--no-cache-dir', '-r', requirementsPath],
       {
         stdio: 'pipe',
         timeout: 300000, // 5 minutes

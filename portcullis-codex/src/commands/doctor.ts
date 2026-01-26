@@ -30,30 +30,32 @@ async function listMCPTools(pythonPath: string): Promise<MCPTool[]> {
     const historepoPath = getHistorepoPath();
     const timeout = 30000; // 30 second timeout
 
-    // Python script to list tools from ALL tool definition modules
+    // Python script to list tools from ALL tool definition modules.
+    // Each import is wrapped in try/except for better diagnostics.
     const pythonScript = `
 import sys
 import json
 sys.path.insert(0, '${historepoPath}/src')
 
-# Import ALL tool definition modules (including original core tools)
-from server.original_tools import get_original_tools
-from server.agentic_tools import get_agentic_tools
-from server.temporal_tools import get_temporal_tools
-from server.sentinel_tools import get_sentinel_tools
-from server.semantic_tools import get_semantic_tools
-from server.scip_tools import get_scip_tools
-from server.installer_tools import get_installer_tools
-
-# Collect all tools (mirrors mcp_server.py list_tools() order)
 all_tools = []
-all_tools.extend(get_original_tools())
-all_tools.extend(get_scip_tools())
-all_tools.extend(get_installer_tools())
-all_tools.extend(get_temporal_tools())
-all_tools.extend(get_semantic_tools())
-all_tools.extend(get_sentinel_tools())
-all_tools.extend(get_agentic_tools())
+
+modules = [
+    ('server.original_tools', 'get_original_tools'),
+    ('server.scip_tools', 'get_scip_tools'),
+    ('server.installer_tools', 'get_installer_tools'),
+    ('server.temporal_tools', 'get_temporal_tools'),
+    ('server.semantic_tools', 'get_semantic_tools'),
+    ('server.sentinel_tools', 'get_sentinel_tools'),
+    ('server.agentic_tools', 'get_agentic_tools'),
+]
+
+for module_name, func_name in modules:
+    try:
+        mod = __import__(module_name, fromlist=[func_name])
+        getter = getattr(mod, func_name)
+        all_tools.extend(getter())
+    except Exception as e:
+        print(f'Warning: Failed to import {module_name}: {e}', file=sys.stderr)
 
 # Convert to JSON-serializable format
 tools = []
@@ -79,6 +81,7 @@ print(json.dumps(tools))
     let stdout = '';
     let stderr = '';
     let resolved = false;
+    const MAX_BUFFER = 1024 * 1024; // 1 MB limit per stream
 
     const timer = setTimeout(() => {
       if (!resolved) {
@@ -89,11 +92,15 @@ print(json.dumps(tools))
     }, timeout);
 
     proc.stdout!.on('data', (data: Buffer) => {
-      stdout += data.toString();
+      if (stdout.length < MAX_BUFFER) {
+        stdout += data.toString();
+      }
     });
 
     proc.stderr!.on('data', (data: Buffer) => {
-      stderr += data.toString();
+      if (stderr.length < MAX_BUFFER) {
+        stderr += data.toString();
+      }
     });
 
     proc.on('error', (error) => {

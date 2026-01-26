@@ -2,7 +2,7 @@
  * Python dependencies installer
  */
 
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
@@ -66,7 +66,7 @@ export async function areDependenciesInstalled(
       (m) => `import ${m}`
     ).join('; ');
 
-    execSync(`"${pythonPath}" -c "${checkCmd}"`, {
+    execFileSync(pythonPath, ['-c', checkCmd], {
       timeout: 10000,
       stdio: 'pipe',
     });
@@ -96,14 +96,12 @@ export async function installDependencies(
   const pipArgs = isBundled ? '--no-cache-dir' : '--user --no-cache-dir';
 
   try {
-    execSync(
-      `"${pythonPath}" -m pip install ${pipArgs} -r "${requirementsPath}"`,
-      {
-        cwd: historepoPath,
-        stdio: options.verbose ? 'inherit' : 'pipe',
-        timeout: 300000, // 5 minute timeout
-      }
-    );
+    const pipCmdArgs = ['-m', 'pip', 'install', ...pipArgs.split(' '), '-r', requirementsPath];
+    execFileSync(pythonPath, pipCmdArgs, {
+      cwd: historepoPath,
+      stdio: options.verbose ? 'inherit' : 'pipe',
+      timeout: 300000, // 5 minute timeout
+    });
   } catch (error) {
     throw new Error(
       `Failed to install dependencies: ${

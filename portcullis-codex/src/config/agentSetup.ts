@@ -79,9 +79,10 @@ Before finalizing, ask:
 `;
 
 function findRepoAgentTemplate(startDir: string = process.cwd()): string | null {
+  const MAX_DEPTH = 20;
   let currentDir = startDir;
 
-  while (true) {
+  for (let depth = 0; depth < MAX_DEPTH; depth++) {
     const candidate = path.join(
       currentDir,
       '.github',
@@ -108,8 +109,12 @@ function loadAgentTemplate(): { content: string; source: string } {
     try {
       const content = fs.readFileSync(templatePath, 'utf-8');
       return { content, source: templatePath };
-    } catch {
-      // Fall back to embedded template
+    } catch (err) {
+      console.warn(
+        `[portcullis] Warning: Could not read agent template at ${templatePath}: ${
+          err instanceof Error ? err.message : 'Unknown error'
+        }. Falling back to embedded template.`
+      );
     }
   }
 

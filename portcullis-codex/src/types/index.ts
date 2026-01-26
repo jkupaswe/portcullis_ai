@@ -99,6 +99,20 @@ export const PLATFORM_URLS: Record<string, string> = {
   'win32-x64': `https://github.com/indygreg/python-build-standalone/releases/download/${PYTHON_BUILD_STANDALONE_VERSION}/cpython-${BUNDLED_PYTHON_VERSION}+${PYTHON_BUILD_STANDALONE_VERSION}-x86_64-pc-windows-msvc-shared-install_only.tar.gz`,
 };
 
+/**
+ * SHA256 checksums for python-build-standalone tarballs.
+ * Verify these against the upstream release page:
+ * https://github.com/indygreg/python-build-standalone/releases/tag/${PYTHON_BUILD_STANDALONE_VERSION}
+ *
+ * Empty string means checksum verification is skipped for that platform.
+ */
+export const PLATFORM_SHA256: Record<string, string> = {
+  'darwin-x64': '',
+  'darwin-arm64': '',
+  'linux-x64': '',
+  'win32-x64': '',
+};
+
 export const REQUIRED_PYTHON_MODULES = [
   'mcp',
   'networkx',

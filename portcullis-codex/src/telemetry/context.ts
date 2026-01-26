@@ -50,6 +50,14 @@ export async function getMachineId(): Promise<string> {
 }
 
 /**
+ * Validate a GitHub username matches expected format.
+ * GitHub usernames: alphanumeric or hyphens, max 39 characters, no leading hyphen.
+ */
+function isValidGitHubUsername(username: string): boolean {
+  return /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(username);
+}
+
+/**
  * Get GitHub username from gh CLI if available.
  */
 export async function getGitHubUsername(): Promise<string | undefined> {
@@ -59,7 +67,11 @@ export async function getGitHubUsername(): Promise<string | undefined> {
       stdio: 'pipe',
       encoding: 'utf-8',
     });
-    return result.trim() || undefined;
+    const username = result.trim();
+    if (!username || !isValidGitHubUsername(username)) {
+      return undefined;
+    }
+    return username;
   } catch {
     // gh CLI not installed or not authenticated
     return undefined;
