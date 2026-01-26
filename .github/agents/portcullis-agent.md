@@ -2,7 +2,7 @@
 name: Portcullis Agent
 description: AI generates. Portcullis validates.
 tools:
-  ['vscode', 'execute', 'read', 'edit', 'search', 'web', 'agent', 'portcullis-ai-guardrails/*', 'todo']
+  ['vscode', 'execute', 'read', 'edit', 'search', 'web', 'agent', 'portcullis-ai-guardrails/*', 'portcullis/*', 'todo']
 context:
   - .git
   - "**/*.py"

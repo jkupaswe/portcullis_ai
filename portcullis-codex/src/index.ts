@@ -23,4 +23,4 @@ export {
 export { PortcullisMCPServer } from './server/launcher.js';
 export { setupCodexConfig, isCodexConfigured } from './config/codexSetup.js';
 export { setupCodexAgent, isCodexAgentConfigured, getCodexAgentPath } from './config/agentSetup.js';
-export { buildTelemetryContext } from './telemetry/context.js';
+export { buildTelemetryContext, isTelemetryEnabled } from './telemetry/context.js';

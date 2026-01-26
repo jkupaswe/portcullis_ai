@@ -33,7 +33,10 @@ export async function isCodexConfigured(): Promise<boolean> {
 
   try {
     const content = fs.readFileSync(configPath, 'utf-8');
-    return content.includes('[mcp_servers.portcullis]');
+    return (
+      content.includes('[mcp_servers.portcullis-ai-guardrails]') ||
+      content.includes('[mcp_servers.portcullis]')
+    );
   } catch {
     return false;
   }
@@ -46,13 +49,13 @@ function generatePortcullisConfig(): string {
   return `
 # Portcullis AI Code Guardian
 # Added by @portcullis/codex-cli
-[mcp_servers.portcullis]
+[mcp_servers.portcullis-ai-guardrails]
 command = "npx"
 args = ["-y", "@portcullis/codex-cli", "serve"]
 startup_timeout_sec = 30
 tool_timeout_sec = 120
 
-[mcp_servers.portcullis.env]
+[mcp_servers.portcullis-ai-guardrails.env]
 PORTCULLIS_IDE_TYPE = "codex-cli"
 `;
 }
@@ -90,12 +93,24 @@ export async function setupCodexConfig(
 
     // If force mode, remove existing Portcullis config
     if (options.force && alreadyConfigured) {
-      // Remove the Portcullis section using regex
+      // Remove portcullis-ai-guardrails sections
+      existingContent = existingContent.replace(
+        /\n*# Portcullis AI Code Guardian[\s\S]*?\[mcp_servers\.portcullis-ai-guardrails\][\s\S]*?(?=\n\[|$)/g,
+        ''
+      );
+      existingContent = existingContent.replace(
+        /\n*\[mcp_servers\.portcullis-ai-guardrails\][\s\S]*?(?=\n\[|$)/g,
+        ''
+      );
+      existingContent = existingContent.replace(
+        /\n*\[mcp_servers\.portcullis-ai-guardrails\.env\][\s\S]*?(?=\n\[|$)/g,
+        ''
+      );
+      // Also remove legacy [mcp_servers.portcullis] entries (migration from <v0.2)
       existingContent = existingContent.replace(
         /\n*# Portcullis AI Code Guardian[\s\S]*?\[mcp_servers\.portcullis\][\s\S]*?(?=\n\[|$)/g,
         ''
       );
-      // Also remove just the tables without the comment
       existingContent = existingContent.replace(
         /\n*\[mcp_servers\.portcullis\][\s\S]*?(?=\n\[|$)/g,
         ''
@@ -142,7 +157,7 @@ export async function setupCommand(options: SetupOptions): Promise<void> {
   try {
     await setupCodexConfig(options);
 
-    console.log(`   ✓ Added [mcp_servers.portcullis] to config.toml`);
+    console.log(`   ✓ Added [mcp_servers.portcullis-ai-guardrails] to config.toml`);
     console.log(`   ✓ Config path: ${configPath}`);
 
     if (options.skipAgent) {

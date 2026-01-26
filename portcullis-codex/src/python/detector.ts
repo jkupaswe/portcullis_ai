@@ -12,6 +12,7 @@
 import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 import * as https from 'https';
 import { fileURLToPath } from 'url';
 import {
@@ -34,10 +35,58 @@ function getPackageRoot(): string {
 }
 
 /**
+ * Get the package-bundled runtime directory (<packageRoot>/python/runtime/).
+ */
+function getPackageRuntimeDir(): string {
+  return path.join(getPackageRoot(), 'python', 'runtime');
+}
+
+/**
+ * Get the user-writable runtime directory (~/.portcullis/runtime/).
+ * Used as fallback when the package root is not writable (e.g. global npm install).
+ */
+function getUserRuntimeDir(): string {
+  return path.join(os.homedir(), '.portcullis', 'runtime');
+}
+
+/**
  * Get the path where the bundled Python runtime lives.
+ * Checks package-bundled location first, then user-writable fallback.
  */
 export function getBundledRuntimeDir(): string {
-  return path.join(getPackageRoot(), 'python', 'runtime');
+  const packageDir = getPackageRuntimeDir();
+  if (fs.existsSync(path.join(packageDir, '.python-installed'))) {
+    return packageDir;
+  }
+
+  const userDir = getUserRuntimeDir();
+  if (fs.existsSync(path.join(userDir, '.python-installed'))) {
+    return userDir;
+  }
+
+  // Default to package dir (will be overridden by getWritableRuntimeDir for downloads)
+  return packageDir;
+}
+
+/**
+ * Get a writable directory for downloading the Python runtime.
+ * Tries package root first, falls back to ~/.portcullis/runtime/.
+ */
+function getWritableRuntimeDir(): string {
+  const packageDir = getPackageRuntimeDir();
+  const parentDir = path.dirname(packageDir);
+
+  try {
+    // Test if package python/ dir is writable
+    fs.mkdirSync(parentDir, { recursive: true });
+    fs.accessSync(parentDir, fs.constants.W_OK);
+    return packageDir;
+  } catch {
+    // Fall back to user-writable location
+    const userDir = getUserRuntimeDir();
+    fs.mkdirSync(path.dirname(userDir), { recursive: true });
+    return userDir;
+  }
 }
 
 /**
@@ -113,7 +162,7 @@ export async function downloadBundledPython(): Promise<PythonInfo | undefined> {
     return undefined;
   }
 
-  const runtimeDir = getBundledRuntimeDir();
+  const runtimeDir = getWritableRuntimeDir();
   const pythonBaseDir = path.dirname(runtimeDir);
   const tempFile = path.join(pythonBaseDir, 'python.tar.gz');
 

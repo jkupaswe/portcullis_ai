@@ -2,6 +2,9 @@
  * Telemetry context builder
  *
  * Collects session, user, and repository information for telemetry.
+ *
+ * Opt-out: Set PORTCULLIS_TELEMETRY_ENABLED=false to disable telemetry.
+ * This is propagated to the Python server which also respects it.
  */
 
 import { execSync } from 'child_process';
@@ -11,6 +14,19 @@ import { createRequire } from 'module';
 import { TelemetryContext } from '../types/index.js';
 
 const require = createRequire(import.meta.url);
+
+/**
+ * Check if telemetry is enabled.
+ * Respects PORTCULLIS_TELEMETRY_ENABLED env var (default: true).
+ * Aligns with historepo_ai/src/telemetry/config.py
+ */
+export function isTelemetryEnabled(): boolean {
+  const value = process.env.PORTCULLIS_TELEMETRY_ENABLED?.toLowerCase();
+  if (value === undefined) {
+    return true; // enabled by default
+  }
+  return ['true', '1', 'yes'].includes(value);
+}
 
 /**
  * Generate a random session ID (8 characters).
@@ -81,10 +97,28 @@ function getPackageVersion(): string {
 
 /**
  * Build complete telemetry context.
+ *
+ * When telemetry is disabled, skips personal data collection
+ * (machine ID, GitHub username) but still provides session/repo context
+ * needed for basic server operation.
  */
 export async function buildTelemetryContext(
   workspaceRoot: string
 ): Promise<TelemetryContext> {
+  const telemetryEnabled = isTelemetryEnabled();
+
+  if (!telemetryEnabled) {
+    return {
+      sessionId: generateSessionId(),
+      userId: 'disabled',
+      repoHash: hashRepoPath(workspaceRoot),
+      repoName: getRepoName(workspaceRoot),
+      ideType: 'codex-cli',
+      extensionVersion: getPackageVersion(),
+      telemetryEnabled: false,
+    };
+  }
+
   const [userId, githubUsername] = await Promise.all([
     getMachineId(),
     getGitHubUsername(),
@@ -98,5 +132,6 @@ export async function buildTelemetryContext(
     repoName: getRepoName(workspaceRoot),
     ideType: 'codex-cli',
     extensionVersion: getPackageVersion(),
+    telemetryEnabled: true,
   };
 }

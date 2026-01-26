@@ -21,6 +21,7 @@ export interface TelemetryContext {
   repoName: string;
   ideType: string;
   extensionVersion: string;
+  telemetryEnabled: boolean;
 }
 
 export interface MCPTool {
@@ -64,7 +65,7 @@ export interface DiagnosticResult {
 
 export interface CodexConfig {
   mcp_servers?: {
-    portcullis?: {
+    'portcullis-ai-guardrails'?: {
       command: string;
       args: string[];
       startup_timeout_sec?: number;
