@@ -842,6 +842,16 @@ export class PortcullisMCPClient extends EventEmitter {
     };
   }
 
+  async cancelJob(jobId: string): Promise<void> {
+    await this.callTool(
+      "historepo_cancel_job",
+      {
+        job_id: jobId,
+      },
+      10000
+    );
+  }
+
   async quickSafetyCheck(
     filePath: string,
     symbolName?: string
