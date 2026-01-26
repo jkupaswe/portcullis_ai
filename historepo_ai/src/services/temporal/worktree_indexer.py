@@ -1107,9 +1107,9 @@ class WorktreeIndexer:
             "errors": []
         }
         
-        if self.worktree_manager:
+        if self._worktree_manager:
             try:
-                wt_stats = await self.worktree_manager.force_cleanup_all()
+                wt_stats = await self._worktree_manager.force_cleanup_all()
                 stats["worktree_stats"] = wt_stats
                 stats["total_removed"] = wt_stats.get("removed", 0)
                 stats["total_failed"] = wt_stats.get("failed", 0)
