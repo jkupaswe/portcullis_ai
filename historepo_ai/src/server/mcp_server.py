@@ -533,7 +533,10 @@ async def call_tool(name: str, arguments: dict):
     if name in agentic_tool_names:
         services = get_services(repo_path)
         result = await handle_agentic_tool(name, arguments, services)
-        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
+        # Skip telemetry for check_job_status - it's called frequently during polling
+        # and creates excessive noise without providing valuable insight
+        if name != "historepo_check_job_status":
+            telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return result
     
     # Handle original tools
