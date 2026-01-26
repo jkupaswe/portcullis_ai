@@ -21,7 +21,10 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "clean": "rm -rf dist",
-    "prepublishOnly": "npm run clean && npm run build",
+    "bundle": "node scripts/bundle-python.js",
+    "bundle:server": "node scripts/bundle-python.js --server-only",
+    "bundle:full": "node scripts/bundle-python.js",
+    "prepublishOnly": "npm run clean && npm run build && npm run bundle:server",
     "test": "node --test dist/**/*.test.js",
     "lint": "eslint src/**/*.ts",
     "postinstall": "node scripts/postinstall.js"

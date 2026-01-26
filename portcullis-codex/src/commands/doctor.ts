@@ -6,6 +6,8 @@ import { spawn } from 'child_process';
 import {
   findSuitablePython,
   formatVersion,
+  isBundledPythonAvailable,
+  getBundledPythonPath,
 } from '../python/detector.js';
 import {
   areDependenciesInstalled,
@@ -303,11 +305,19 @@ export async function doctorCommand(options: DoctorOptions): Promise<void> {
   // 1. Python
   console.log('Python Environment:');
   if (result.python.found && result.python.info) {
+    const source = result.python.info.isSystem ? 'system' : 'bundled';
     console.log(
-      `  ✓ Python ${formatVersion(result.python.info.version)} at ${
+      `  ✓ Python ${formatVersion(result.python.info.version)} (${source}) at ${
         result.python.info.path
       }`
     );
+
+    // Show additional info about bundled Python availability
+    if (result.python.info.isSystem && isBundledPythonAvailable()) {
+      console.log(`    Bundled Python also available at ${getBundledPythonPath()}`);
+    } else if (result.python.info.isSystem) {
+      console.log('    Bundled Python: not installed (using system Python)');
+    }
   } else {
     console.log(`  ✗ ${result.python.error}`);
   }

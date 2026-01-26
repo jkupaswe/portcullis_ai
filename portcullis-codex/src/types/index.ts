@@ -77,10 +77,24 @@ export interface CodexConfig {
 
 export const MIN_PYTHON_VERSION: [number, number] = [3, 10];
 
+export const BUNDLED_PYTHON_VERSION = '3.10.13';
+export const PYTHON_BUILD_STANDALONE_VERSION = '20231002';
+
 export const PYTHON_CANDIDATES =
   process.platform === 'win32'
     ? ['python', 'python3', 'py -3']
     : ['python3', 'python', '/usr/bin/python3', '/usr/local/bin/python3'];
+
+/**
+ * Platform-specific download URLs for python-build-standalone.
+ * Matches historepo-vscode/src/python/runtimeInstaller.ts
+ */
+export const PLATFORM_URLS: Record<string, string> = {
+  'darwin-x64': `https://github.com/indygreg/python-build-standalone/releases/download/${PYTHON_BUILD_STANDALONE_VERSION}/cpython-${BUNDLED_PYTHON_VERSION}+${PYTHON_BUILD_STANDALONE_VERSION}-x86_64-apple-darwin-install_only.tar.gz`,
+  'darwin-arm64': `https://github.com/indygreg/python-build-standalone/releases/download/${PYTHON_BUILD_STANDALONE_VERSION}/cpython-${BUNDLED_PYTHON_VERSION}+${PYTHON_BUILD_STANDALONE_VERSION}-aarch64-apple-darwin-install_only.tar.gz`,
+  'linux-x64': `https://github.com/indygreg/python-build-standalone/releases/download/${PYTHON_BUILD_STANDALONE_VERSION}/cpython-${BUNDLED_PYTHON_VERSION}+${PYTHON_BUILD_STANDALONE_VERSION}-x86_64-unknown-linux-gnu-install_only.tar.gz`,
+  'win32-x64': `https://github.com/indygreg/python-build-standalone/releases/download/${PYTHON_BUILD_STANDALONE_VERSION}/cpython-${BUNDLED_PYTHON_VERSION}+${PYTHON_BUILD_STANDALONE_VERSION}-x86_64-pc-windows-msvc-shared-install_only.tar.gz`,
+};
 
 export const REQUIRED_PYTHON_MODULES = [
   'mcp',

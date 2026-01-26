@@ -81,10 +81,38 @@ portcullis doctor     # Diagnose installation
 portcullis version    # Show version
 ```
 
+## Python Runtime
+
+Portcullis requires Python 3.10+ to run the MCP server backend. The CLI resolves Python in this order:
+
+1. **System Python** - Checks `python3`, `python`, and well-known paths for Python 3.10+
+2. **Bundled Python** - Uses pre-bundled runtime from `python/runtime/` (included in full bundles)
+3. **Auto-download** - Downloads Python 3.10.13 from [python-build-standalone](https://github.com/indygreg/python-build-standalone) if no local Python is available
+
+The `portcullis doctor` command shows which Python source is in use.
+
+## Building & Bundling
+
+For development:
+
+```bash
+npm run build                  # Compile TypeScript
+npm run bundle:server          # Bundle historepo_ai server code only
+npm run bundle:full            # Bundle server code + Python runtime
+```
+
+For publishing:
+
+```bash
+npm run prepublishOnly         # clean + build + bundle:server (runs automatically on npm publish)
+```
+
+The `bundle:server` script copies the `historepo_ai` Python backend into `python/historepo_ai/`, filtering out tests, `__pycache__`, and dev-only files. The `bundle:full` variant also downloads a platform-specific Python runtime into `python/runtime/`.
+
 ## Requirements
 
 - Node.js 18+
-- Python 3.10+
+- Python 3.10+ (auto-downloaded if not available)
 - Git (for repository analysis)
 
 ## License

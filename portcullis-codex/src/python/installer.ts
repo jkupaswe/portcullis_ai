@@ -6,7 +6,7 @@ import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { findSuitablePython, formatVersion } from './detector.js';
+import { findSuitablePython, formatVersion, getBundledRuntimeDir } from './detector.js';
 import { REQUIRED_PYTHON_MODULES } from '../types/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -90,8 +90,10 @@ export async function installDependencies(
     console.log(`Installing dependencies from ${requirementsPath}`);
   }
 
-  // Use --user flag to avoid permission issues
-  const pipArgs = '--user --no-cache-dir';
+  // Use --user flag for system Python to avoid permission issues.
+  // Bundled Python installs into its own prefix — no --user needed.
+  const isBundled = pythonPath.includes(getBundledRuntimeDir());
+  const pipArgs = isBundled ? '--no-cache-dir' : '--user --no-cache-dir';
 
   try {
     execSync(
@@ -129,8 +131,9 @@ export async function installCommand(options: InstallOptions): Promise<void> {
     process.exit(1);
   }
 
+  const source = python.isSystem ? 'system' : 'bundled';
   console.log(
-    `   ✓ Found Python ${formatVersion(python.version)} at ${python.path}`
+    `   ✓ Found Python ${formatVersion(python.version)} (${source}) at ${python.path}`
   );
 
   // Check if dependencies are already installed

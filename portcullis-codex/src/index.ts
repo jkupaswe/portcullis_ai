@@ -11,7 +11,15 @@ export { run } from './cli.js';
 export * from './types/index.js';
 
 // Re-export key utilities for programmatic use
-export { findSuitablePython, checkPythonVersion } from './python/detector.js';
+export {
+  findSuitablePython,
+  findSystemPython,
+  checkPythonVersion,
+  isBundledPythonAvailable,
+  getBundledPythonPath,
+  getBundledRuntimeDir,
+  downloadBundledPython,
+} from './python/detector.js';
 export { PortcullisMCPServer } from './server/launcher.js';
 export { setupCodexConfig, isCodexConfigured } from './config/codexSetup.js';
 export { setupCodexAgent, isCodexAgentConfigured, getCodexAgentPath } from './config/agentSetup.js';
