@@ -7,6 +7,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import { execFileSync } from 'child_process';
 
 interface SetupOptions {
   force?: boolean;
@@ -43,15 +44,43 @@ export async function isCodexConfigured(): Promise<boolean> {
 }
 
 /**
+ * Check whether the `portcullis` binary is reachable in PATH.
+ * When the package is installed globally (npm install -g) or linked
+ * (npm link), the binary is available directly.  npx v7+ does NOT
+ * resolve globally-linked scoped packages, so calling the binary
+ * directly is more reliable.
+ */
+function isPortcullisBinaryInPath(): boolean {
+  try {
+    const cmd = process.platform === 'win32' ? 'where' : 'which';
+    execFileSync(cmd, ['portcullis'], { stdio: 'pipe', timeout: 5000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Generate the Portcullis MCP server configuration for config.toml.
+ *
+ * Uses the `portcullis` binary directly when available (npm link or
+ * global install).  Falls back to `npx -y @portcullis/codex-cli` for
+ * on-demand resolution from the npm registry.
  */
 function generatePortcullisConfig(): string {
+  const useBinary = isPortcullisBinaryInPath();
+
+  const command = useBinary ? 'portcullis' : 'npx';
+  const args = useBinary
+    ? '["serve"]'
+    : '["-y", "@portcullis/codex-cli", "serve"]';
+
   return `
 # Portcullis AI Code Guardian
 # Added by @portcullis/codex-cli
 [mcp_servers.portcullis-ai-guardrails]
-command = "npx"
-args = ["-y", "@portcullis/codex-cli", "serve"]
+command = "${command}"
+args = ${args}
 startup_timeout_sec = 60
 tool_timeout_sec = 120
 
@@ -157,7 +186,9 @@ export async function setupCommand(options: SetupOptions): Promise<void> {
   try {
     await setupCodexConfig(options);
 
+    const useBinary = isPortcullisBinaryInPath();
     console.log(`   ✓ Added [mcp_servers.portcullis-ai-guardrails] to config.toml`);
+    console.log(`   ✓ Launch strategy: ${useBinary ? 'portcullis serve (binary)' : 'npx @portcullis/codex-cli serve (registry)'}`);
     console.log(`   ✓ Config path: ${configPath}`);
 
     if (options.skipAgent) {

@@ -8,6 +8,7 @@
 import { spawn, ChildProcess } from 'child_process';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as os from 'os';
 import { fileURLToPath } from 'url';
 import { findSuitablePython } from '../python/detector.js';
 import { areDependenciesInstalled } from '../python/installer.js';
@@ -16,6 +17,33 @@ import { ServerOptions } from '../types/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+/**
+ * Simple startup logger that always writes to a temp file.
+ * Helps diagnose issues when the server is launched by Codex
+ * (where stderr is not visible to the user).
+ */
+class StartupLog {
+  private logPath: string;
+  private lines: string[] = [];
+
+  constructor() {
+    this.logPath = path.join(os.tmpdir(), 'portcullis-startup.log');
+  }
+
+  log(message: string): void {
+    const ts = new Date().toISOString();
+    this.lines.push(`[${ts}] ${message}`);
+  }
+
+  flush(): void {
+    try {
+      fs.writeFileSync(this.logPath, this.lines.join('\n') + '\n');
+    } catch {
+      // Best-effort; don't crash if we can't write the log
+    }
+  }
+}
 
 interface ServeOptions {
   repo?: string;
@@ -69,28 +97,44 @@ export class PortcullisMCPServer {
    * Start the MCP server.
    */
   async start(options: ServerOptions): Promise<void> {
+    const slog = new StartupLog();
+    slog.log('start() called');
+    slog.log(`workspaceRoot=${options.workspaceRoot}`);
+    slog.log(`verbose=${options.verbose}`);
+
     if (this.isRunning) {
       throw new Error('Server is already running');
     }
 
     // Find Python
+    slog.log('Finding Python...');
     const python = await findSuitablePython();
     if (!python) {
+      slog.log('ERROR: Python 3.10+ not found');
+      slog.flush();
       throw new Error(
         'Python 3.10+ not found. Run "portcullis install" first.'
       );
     }
+    slog.log(`Python found: ${python.path} (${python.version.join('.')})`);
 
     // Fail fast if dependencies are missing — require explicit install step
+    slog.log('Checking dependencies...');
     const depsInstalled = await areDependenciesInstalled(python.path);
     if (!depsInstalled) {
+      slog.log('ERROR: Dependencies not installed');
+      slog.flush();
       throw new Error(
         'Python dependencies not installed. Run "portcullis install" first.'
       );
     }
+    slog.log('Dependencies OK');
 
     const serverPath = getServerPath();
+    slog.log(`Server path: ${serverPath}`);
+
     const telemetryContext = await buildTelemetryContext(options.workspaceRoot);
+    slog.log('Telemetry context built');
 
     // Build environment variables
     const env: Record<string, string> = {
@@ -129,6 +173,10 @@ export class PortcullisMCPServer {
     }
 
     // Spawn Python process
+    slog.log(`Spawning: ${python.path} ${serverPath}`);
+    slog.log(`CWD: ${options.workspaceRoot || process.cwd()}`);
+    slog.flush(); // Flush before spawn in case it fails
+
     this.pythonProcess = spawn(python.path, [serverPath], {
       cwd: options.workspaceRoot || process.cwd(),
       env,
@@ -136,8 +184,10 @@ export class PortcullisMCPServer {
     });
 
     this.isRunning = true;
+    slog.log(`Python process spawned, pid=${this.pythonProcess.pid}`);
+    slog.flush();
 
-    // Proxy STDIO
+    // Proxy STDIO — Codex talks MCP protocol on stdin/stdout
     process.stdin.pipe(this.pythonProcess.stdin!);
     this.pythonProcess.stdout!.pipe(process.stdout);
 
@@ -151,6 +201,8 @@ export class PortcullisMCPServer {
     // Handle process exit
     this.pythonProcess.on('exit', (code, signal) => {
       this.isRunning = false;
+      slog.log(`Python process exited: code=${code}, signal=${signal}`);
+      slog.flush();
       if (options.verbose) {
         console.error(
           `[portcullis] Server exited with code ${code}, signal ${signal}`
@@ -160,6 +212,8 @@ export class PortcullisMCPServer {
 
     this.pythonProcess.on('error', (error) => {
       this.isRunning = false;
+      slog.log(`Python process error: ${error.message}`);
+      slog.flush();
       console.error(`[portcullis] Server error: ${error.message}`);
     });
 
