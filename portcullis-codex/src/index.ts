@@ -1,0 +1,17 @@
+/**
+ * @portcullis/codex-cli
+ *
+ * Portcullis AI Code Guardian integration for OpenAI Codex CLI
+ *
+ * This package provides an MCP server that integrates Portcullis's
+ * code intelligence and safety analysis tools with the Codex CLI.
+ */
+
+export { run } from './cli.js';
+export * from './types/index.js';
+
+// Re-export key utilities for programmatic use
+export { findSuitablePython, checkPythonVersion } from './python/detector.js';
+export { PortcullisMCPServer } from './server/launcher.js';
+export { setupCodexConfig, isCodexConfigured } from './config/codexSetup.js';
+export { buildTelemetryContext } from './telemetry/context.js';

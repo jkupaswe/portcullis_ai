@@ -1,0 +1,160 @@
+/**
+ * Codex CLI configuration setup
+ *
+ * Manages ~/.codex/config.toml to register Portcullis as an MCP server.
+ */
+
+import * as fs from 'fs';
+import * as path from 'path';
+import * as os from 'os';
+
+interface SetupOptions {
+  force?: boolean;
+  verbose?: boolean;
+}
+
+/**
+ * Get the path to Codex config.toml.
+ */
+export function getCodexConfigPath(): string {
+  return path.join(os.homedir(), '.codex', 'config.toml');
+}
+
+/**
+ * Check if Portcullis is already configured in Codex.
+ */
+export async function isCodexConfigured(): Promise<boolean> {
+  const configPath = getCodexConfigPath();
+
+  if (!fs.existsSync(configPath)) {
+    return false;
+  }
+
+  try {
+    const content = fs.readFileSync(configPath, 'utf-8');
+    return content.includes('[mcp_servers.portcullis]');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Generate the Portcullis MCP server configuration for config.toml.
+ */
+function generatePortcullisConfig(): string {
+  return `
+# Portcullis AI Code Guardian
+# Added by @portcullis/codex-cli
+[mcp_servers.portcullis]
+command = "npx"
+args = ["-y", "@portcullis/codex-cli", "serve"]
+startup_timeout_sec = 30
+tool_timeout_sec = 120
+
+[mcp_servers.portcullis.env]
+PORTCULLIS_IDE_TYPE = "codex-cli"
+`;
+}
+
+/**
+ * Setup Codex CLI configuration to include Portcullis MCP server.
+ */
+export async function setupCodexConfig(
+  options: SetupOptions = {}
+): Promise<void> {
+  const configPath = getCodexConfigPath();
+  const configDir = path.dirname(configPath);
+
+  // Ensure .codex directory exists
+  if (!fs.existsSync(configDir)) {
+    fs.mkdirSync(configDir, { recursive: true });
+    if (options.verbose) {
+      console.log(`Created directory: ${configDir}`);
+    }
+  }
+
+  // Check if already configured
+  const alreadyConfigured = await isCodexConfigured();
+
+  if (alreadyConfigured && !options.force) {
+    throw new Error(
+      'Portcullis is already configured in Codex. Use --force to overwrite.'
+    );
+  }
+
+  // Read existing config or start fresh
+  let existingContent = '';
+  if (fs.existsSync(configPath)) {
+    existingContent = fs.readFileSync(configPath, 'utf-8');
+
+    // If force mode, remove existing Portcullis config
+    if (options.force && alreadyConfigured) {
+      // Remove the Portcullis section using regex
+      existingContent = existingContent.replace(
+        /\n*# Portcullis AI Code Guardian[\s\S]*?\[mcp_servers\.portcullis\][\s\S]*?(?=\n\[|$)/g,
+        ''
+      );
+      // Also remove just the tables without the comment
+      existingContent = existingContent.replace(
+        /\n*\[mcp_servers\.portcullis\][\s\S]*?(?=\n\[|$)/g,
+        ''
+      );
+      existingContent = existingContent.replace(
+        /\n*\[mcp_servers\.portcullis\.env\][\s\S]*?(?=\n\[|$)/g,
+        ''
+      );
+    }
+  }
+
+  // Append Portcullis config
+  const portcullisConfig = generatePortcullisConfig();
+  const newContent = existingContent.trim() + '\n' + portcullisConfig;
+
+  // Write config
+  fs.writeFileSync(configPath, newContent.trim() + '\n', 'utf-8');
+
+  if (options.verbose) {
+    console.log(`Updated config at: ${configPath}`);
+  }
+}
+
+/**
+ * CLI command handler for 'portcullis setup'.
+ */
+export async function setupCommand(options: SetupOptions): Promise<void> {
+  console.log('⚙️  Portcullis Codex CLI Setup\n');
+
+  const configPath = getCodexConfigPath();
+
+  // Check if already configured
+  const alreadyConfigured = await isCodexConfigured();
+
+  if (alreadyConfigured && !options.force) {
+    console.log(`✓ Portcullis is already configured in Codex.`);
+    console.log(`  Config: ${configPath}`);
+    console.log('\n  Use --force to overwrite the existing configuration.');
+    return;
+  }
+
+  console.log('📝 Configuring Codex CLI...');
+
+  try {
+    await setupCodexConfig(options);
+
+    console.log(`   ✓ Added [mcp_servers.portcullis] to config.toml`);
+    console.log(`   ✓ Config path: ${configPath}`);
+
+    console.log('\n✅ Setup complete!');
+    console.log('\n   Start Codex CLI and Portcullis will launch automatically.');
+    console.log('   The following MCP tools will be available:');
+    console.log('   - historepo_quick_safety_check');
+    console.log('   - analyze_patch_risk');
+    console.log('   - historepo_why_does_this_exist');
+    console.log('   - ... and more (run "portcullis doctor" to see all)');
+  } catch (error) {
+    console.error(
+      `\n❌ ${error instanceof Error ? error.message : 'Unknown error'}`
+    );
+    process.exit(1);
+  }
+}
