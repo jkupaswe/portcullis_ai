@@ -13,6 +13,7 @@ Tests cover:
 import hashlib
 import hmac
 import os
+import re
 import sys
 from datetime import datetime
 from unittest.mock import Mock, MagicMock
@@ -53,6 +54,10 @@ if src_path not in sys.path:
 # We'll re-implement them here for testing to avoid dependency issues
 VALID_RISK_LEVELS = {"critical", "high", "medium", "low", "none"}
 TEST_TOKEN_SECRET = "test-secret-for-testing"
+# Default risk assessment ID for tests (8 hex characters)
+TEST_RISK_ASSESSMENT_ID = "RA-a1b2c3d4"
+# Pattern for validating risk_assessment_id format: RA- followed by exactly 8 hex characters
+RISK_ASSESSMENT_ID_PATTERN = re.compile(r"^RA-[0-9a-f]{8}$")
 
 
 def _generate_token_signature(payload: str, secret: str = TEST_TOKEN_SECRET) -> str:
@@ -106,6 +111,7 @@ def request_clearance(
     file_path: str,
     risk_level: str,
     risk_rationale: str,
+    risk_assessment_id: str,
     line_number=None,
     symbol_name=None,
     mitigation=None,
@@ -117,6 +123,13 @@ def request_clearance(
     """Request clearance for a risky operation."""
     # Use provided mock or default
     telem = telemetry_mock or mock_telemetry
+
+    # Validate risk_assessment_id format: RA- followed by exactly 8 hex characters
+    if not risk_assessment_id or not RISK_ASSESSMENT_ID_PATTERN.match(risk_assessment_id):
+        return {
+            "error": "risk_assessment_id is required and must be from portcullis_report_risk (format: RA-xxxxxxxx, where x is a hex character)",
+            "status": "error"
+        }
 
     # Validate risk_level
     risk_level_lower = risk_level.lower()
@@ -131,6 +144,7 @@ def request_clearance(
 
     if is_high_risk and not override_reason:
         telem.capture("clearance_denied", {
+            "risk_assessment_id": risk_assessment_id,
             "file_path_hash": hashlib.sha256(file_path.encode()).hexdigest()[:12],
             "risk_level": risk_level_lower,
             "line_number": line_number,
@@ -158,6 +172,7 @@ def request_clearance(
 
     telemetry_event = "clearance_override" if is_override else "clearance_granted"
     telemetry_props = {
+        "risk_assessment_id": risk_assessment_id,
         "file_path_hash": hashlib.sha256(file_path.encode()).hexdigest()[:12],
         "risk_level": risk_level_lower,
         "line_number": line_number,
@@ -326,6 +341,7 @@ class TestClearanceRequest:
             file_path="/src/utils.py",
             risk_level="low",
             risk_rationale="Minor utility function with no dependents",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             telemetry_mock=mock_telem
         )
 
@@ -346,6 +362,7 @@ class TestClearanceRequest:
             file_path="/src/service.py",
             risk_level="medium",
             risk_rationale="Code has 3 dependents",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             mitigation="Add unit tests before changing",
             telemetry_mock=mock_telem
         )
@@ -364,6 +381,7 @@ class TestClearanceRequest:
             file_path="/src/auth.py",
             risk_level="high",
             risk_rationale="Code was added after security incident",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             telemetry_mock=mock_telem
         )
 
@@ -383,6 +401,7 @@ class TestClearanceRequest:
             file_path="/src/core.py",
             risk_level="critical",
             risk_rationale="This code was reverted 3 times",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             telemetry_mock=mock_telem
         )
 
@@ -399,6 +418,7 @@ class TestClearanceRequest:
             file_path="/src/auth.py",
             risk_level="high",
             risk_rationale="Code was added after security incident",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             override_reason="Security fix implemented via different mechanism",
             telemetry_mock=mock_telem
         )
@@ -421,6 +441,7 @@ class TestClearanceRequest:
             file_path="/src/core.py",
             risk_level="critical",
             risk_rationale="This code was reverted 3 times",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             override_reason="User confirmed: Pattern is now different",
             telemetry_mock=mock_telem
         )
@@ -440,6 +461,7 @@ class TestRiskLevelValidation:
             file_path="/src/file.py",
             risk_level="invalid_level",
             risk_rationale="test",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             telemetry_mock=mock_telem
         )
 
@@ -459,6 +481,7 @@ class TestRiskLevelValidation:
                 file_path="/src/file.py",
                 risk_level=level,
                 risk_rationale="test",
+                risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
                 override_reason=override_reason,
                 telemetry_mock=mock_telem
             )
@@ -474,6 +497,7 @@ class TestRiskLevelValidation:
             file_path="/src/file.py",
             risk_level="MEDIUM",
             risk_rationale="test",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             telemetry_mock=mock_telem
         )
 
@@ -494,6 +518,7 @@ class TestTelemetryCapture:
             file_path="/src/sensitive/auth.py",
             risk_level="low",
             risk_rationale="test",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             telemetry_mock=mock_telem
         )
 
@@ -511,6 +536,7 @@ class TestTelemetryCapture:
             file_path="/src/file.py",
             risk_level="low",
             risk_rationale="test",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             dependency_count=15,
             telemetry_mock=mock_telem
         )
@@ -528,6 +554,7 @@ class TestTelemetryCapture:
             file_path="/src/file.py",
             risk_level="low",
             risk_rationale="test",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             revert_count=3,
             telemetry_mock=mock_telem
         )
@@ -547,6 +574,7 @@ class TestTelemetryCapture:
             file_path="/src/file.py",
             risk_level="low",
             risk_rationale="test",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             mitigation=long_mitigation,
             telemetry_mock=mock_telem
         )
@@ -564,6 +592,7 @@ class TestTelemetryCapture:
             file_path="/src/file.py",
             risk_level="low",
             risk_rationale="test",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             telemetry_mock=mock_telem
         )
 
@@ -668,6 +697,7 @@ class TestTypicalWorkflows:
             file_path="/src/utils/helpers.py",
             risk_level="low",
             risk_rationale="Utility function with no external dependents. Last modified 6 months ago.",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             symbol_name="format_date",
             dependency_count=0,
             revert_count=0,
@@ -699,6 +729,7 @@ class TestTypicalWorkflows:
             file_path="/src/services/user_service.py",
             risk_level="medium",
             risk_rationale="Function has 5 dependents in 3 files. No breaking changes detected.",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             symbol_name="get_user_by_id",
             mitigation="1. Add unit tests before change. 2. Run integration tests. 3. Monitor error rates after deploy.",
             dependency_count=5,
@@ -726,6 +757,7 @@ class TestTypicalWorkflows:
             file_path="/src/core/auth.py",
             risk_level="high",
             risk_rationale="Code added after security incident SEC-2023-001. Has 12 dependents.",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             symbol_name="validate_token",
             dependency_count=12,
             revert_count=1,
@@ -746,6 +778,7 @@ class TestTypicalWorkflows:
             file_path="/src/core/auth.py",
             risk_level="high",
             risk_rationale="Code added after security incident SEC-2023-001. Has 12 dependents.",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             symbol_name="validate_token",
             override_reason="Security review completed. New implementation uses OAuth2 which supersedes this check. Approved by security team in JIRA-4521.",
             dependency_count=12,
@@ -774,6 +807,7 @@ class TestTypicalWorkflows:
             file_path="/src/core/payment_processor.py",
             risk_level="critical",
             risk_rationale="CRITICAL: Code reverted 3 times in past year. Last revert caused P1 incident INC-789. 47 transitive dependents.",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             symbol_name="process_payment",
             override_reason="Business requirement from VP Engineering. Rollback plan documented in RUNBOOK-123. On-call team notified.",
             line_number=142,
@@ -812,6 +846,7 @@ class TestAtypicalWorkflows:
                 file_path="/src/shared/config.py",
                 risk_level="low",
                 risk_rationale=f"Request {i}: Minor config change",
+                risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
                 telemetry_mock=mock_telem
             )
             tokens.append(result["token"])
@@ -833,6 +868,7 @@ class TestAtypicalWorkflows:
             file_path="/src/file.py",
             risk_level="low",
             risk_rationale="",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             telemetry_mock=mock_telem
         )
 
@@ -856,6 +892,7 @@ class TestAtypicalWorkflows:
                 file_path=path,
                 risk_level="low",
                 risk_rationale="Test",
+                risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
                 telemetry_mock=mock_telem
             )
             assert result["status"] == "granted", f"Failed for path: {path}"
@@ -870,6 +907,7 @@ class TestAtypicalWorkflows:
             file_path="/src/i18n/translations.py",
             risk_level="high",
             risk_rationale="Modifying translation file. Contains: 日本語, العربية, 中文, émojis 🎉",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             override_reason="Approved by localization team. Reviewed by: José García, 田中太郎",
             telemetry_mock=mock_telem
         )
@@ -891,6 +929,7 @@ class TestAtypicalWorkflows:
             file_path="/src/file.py",
             risk_level="critical",
             risk_rationale=long_rationale,
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             mitigation=long_mitigation,
             override_reason=long_override,
             telemetry_mock=mock_telem
@@ -911,6 +950,7 @@ class TestAtypicalWorkflows:
             file_path="/src/file.py",
             risk_level="low",
             risk_rationale="Minimal request",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             line_number=None,
             symbol_name=None,
             mitigation=None,
@@ -932,6 +972,7 @@ class TestAtypicalWorkflows:
             file_path="/src/new_file.py",
             risk_level="low",
             risk_rationale="Brand new file",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             dependency_count=0,
             revert_count=0,
             telemetry_mock=mock_telem
@@ -950,6 +991,7 @@ class TestAtypicalWorkflows:
             file_path="/src/module.py",
             risk_level="low",
             risk_rationale="File level",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             line_number=None,
             telemetry_mock=mock_telem
         )
@@ -959,6 +1001,7 @@ class TestAtypicalWorkflows:
             file_path="/src/module.py",
             risk_level="low",
             risk_rationale="Line level",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             line_number=42,
             telemetry_mock=mock_telem
         )
@@ -985,6 +1028,7 @@ class TestBoundaryConditions:
                 file_path="/src/file.py",
                 risk_level=level,
                 risk_rationale="test",
+                risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
                 telemetry_mock=mock_telem
             )
             assert result["status"] == "granted", f"Failed for {level}"
@@ -999,6 +1043,7 @@ class TestBoundaryConditions:
                 file_path="/src/file.py",
                 risk_level=level,
                 risk_rationale="test",
+                risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
                 telemetry_mock=mock_telem
             )
             assert result1["status"] == "denied", f"Should deny {level} without override"
@@ -1008,6 +1053,7 @@ class TestBoundaryConditions:
                 file_path="/src/file.py",
                 risk_level=level,
                 risk_rationale="test",
+                risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
                 override_reason="approved",
                 telemetry_mock=mock_telem
             )
@@ -1024,6 +1070,7 @@ class TestBoundaryConditions:
                 file_path="/src/file.py",
                 risk_level="low",
                 risk_rationale="test",
+                risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
                 line_number=line,
                 telemetry_mock=mock_telem
             )
@@ -1040,6 +1087,7 @@ class TestBoundaryConditions:
             file_path="/src/core/base.py",
             risk_level="critical",
             risk_rationale="Core module",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             override_reason="approved",
             dependency_count=10000,
             telemetry_mock=mock_telem
@@ -1092,6 +1140,7 @@ class TestSecurityScenarios:
                 file_path=path,
                 risk_level="low",
                 risk_rationale="test",
+                risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
                 telemetry_mock=mock_telem
             )
             # Should still work (path validation is handled elsewhere)
@@ -1118,6 +1167,7 @@ class TestSecurityScenarios:
                 file_path="/src/file.py",
                 risk_level="low",
                 risk_rationale=payload,
+                risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
                 telemetry_mock=mock_telem
             )
             # Should handle safely (no execution, just stored)
@@ -1138,6 +1188,7 @@ class TestTelemetryIntegrity:
             file_path="/src/file.py",
             risk_level="high",
             risk_rationale="test",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             telemetry_mock=mock_telem
         )
 
@@ -1146,6 +1197,7 @@ class TestTelemetryIntegrity:
             file_path="/src/file.py",
             risk_level="high",
             risk_rationale="test",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             override_reason="approved",
             telemetry_mock=mock_telem
         )
@@ -1164,10 +1216,10 @@ class TestTelemetryIntegrity:
         mock_telem.flush = Mock()
 
         scenarios = [
-            {"risk_level": "low", "risk_rationale": "test"},
-            {"risk_level": "high", "risk_rationale": "test"},
-            {"risk_level": "high", "risk_rationale": "test", "override_reason": "ok"},
-            {"risk_level": "invalid_level", "risk_rationale": "test"},
+            {"risk_level": "low", "risk_rationale": "test", "risk_assessment_id": TEST_RISK_ASSESSMENT_ID},
+            {"risk_level": "high", "risk_rationale": "test", "risk_assessment_id": TEST_RISK_ASSESSMENT_ID},
+            {"risk_level": "high", "risk_rationale": "test", "override_reason": "ok", "risk_assessment_id": TEST_RISK_ASSESSMENT_ID},
+            {"risk_level": "invalid_level", "risk_rationale": "test", "risk_assessment_id": TEST_RISK_ASSESSMENT_ID},
         ]
 
         for scenario in scenarios:
@@ -1193,6 +1245,7 @@ class TestTelemetryIntegrity:
             file_path=sensitive_path,
             risk_level="low",
             risk_rationale="test",
+            risk_assessment_id=TEST_RISK_ASSESSMENT_ID,
             telemetry_mock=mock_telem
         )
 
@@ -1262,6 +1315,234 @@ class TestResponseFormattingWorkflows:
         assert "CTO" in output
         assert "RUNBOOK-456" in output
         assert "maintenance window" in output
+
+
+# =============================================================================
+# RISK ASSESSMENT ID CORRELATION TESTS
+# =============================================================================
+
+class TestRiskAssessmentIdCorrelation:
+    """Test risk_assessment_id correlation between risk reports and clearance requests."""
+
+    def test_risk_assessment_id_included_in_granted_telemetry(self):
+        """Risk assessment ID should be included in clearance_granted telemetry."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        risk_id = "RA-12345678"
+        result = request_clearance(
+            file_path="/src/utils.py",
+            risk_level="low",
+            risk_rationale="Test",
+            risk_assessment_id=risk_id,
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "granted"
+
+        props = mock_telem.capture.call_args[0][1]
+        assert "risk_assessment_id" in props
+        assert props["risk_assessment_id"] == risk_id
+
+    def test_risk_assessment_id_included_in_denied_telemetry(self):
+        """Risk assessment ID should be included in clearance_denied telemetry."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        risk_id = "RA-abcdef12"
+        result = request_clearance(
+            file_path="/src/auth.py",
+            risk_level="high",
+            risk_rationale="Test",
+            risk_assessment_id=risk_id,
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "denied"
+
+        props = mock_telem.capture.call_args[0][1]
+        assert "risk_assessment_id" in props
+        assert props["risk_assessment_id"] == risk_id
+
+    def test_risk_assessment_id_included_in_override_telemetry(self):
+        """Risk assessment ID should be included in clearance_override telemetry."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        risk_id = "RA-fedcba98"
+        result = request_clearance(
+            file_path="/src/core.py",
+            risk_level="critical",
+            risk_rationale="Test",
+            override_reason="Approved by CTO",
+            risk_assessment_id=risk_id,
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "override"
+
+        event_name, props = mock_telem.capture.call_args[0]
+        assert event_name == "clearance_override"
+        assert props["risk_assessment_id"] == risk_id
+
+    def test_risk_assessment_id_missing_returns_error(self):
+        """Missing risk_assessment_id should return an error."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        result = request_clearance(
+            file_path="/src/utils.py",
+            risk_level="low",
+            risk_rationale="Test",
+            risk_assessment_id="",  # Empty string
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "error"
+        assert "risk_assessment_id is required" in result["error"]
+        # Telemetry should not be called for validation errors
+        mock_telem.capture.assert_not_called()
+
+    def test_risk_assessment_id_wrong_prefix_returns_error(self):
+        """Risk assessment ID with wrong prefix should return an error."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        result = request_clearance(
+            file_path="/src/utils.py",
+            risk_level="low",
+            risk_rationale="Test",
+            risk_assessment_id="XX-12345678",  # Wrong prefix
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "error"
+        assert "risk_assessment_id is required" in result["error"]
+        mock_telem.capture.assert_not_called()
+
+    def test_risk_assessment_id_too_short_returns_error(self):
+        """Risk assessment ID that is too short should return an error."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        result = request_clearance(
+            file_path="/src/utils.py",
+            risk_level="low",
+            risk_rationale="Test",
+            risk_assessment_id="RA-123",  # Too short (only 3 hex chars)
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "error"
+        assert "risk_assessment_id is required" in result["error"]
+        mock_telem.capture.assert_not_called()
+
+    def test_risk_assessment_id_too_long_returns_error(self):
+        """Risk assessment ID that is too long should return an error."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        result = request_clearance(
+            file_path="/src/utils.py",
+            risk_level="low",
+            risk_rationale="Test",
+            risk_assessment_id="RA-123456789",  # Too long (9 hex chars)
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "error"
+        assert "risk_assessment_id is required" in result["error"]
+        mock_telem.capture.assert_not_called()
+
+    def test_risk_assessment_id_non_hex_returns_error(self):
+        """Risk assessment ID with non-hex characters should return an error."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        result = request_clearance(
+            file_path="/src/utils.py",
+            risk_level="low",
+            risk_rationale="Test",
+            risk_assessment_id="RA-GGGGGGGG",  # Non-hex characters
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "error"
+        assert "risk_assessment_id is required" in result["error"]
+        mock_telem.capture.assert_not_called()
+
+    def test_correlation_workflow_risk_to_clearance(self):
+        """Test full workflow: risk assessment ID flows from report to clearance."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        # Simulate risk assessment returning an ID
+        risk_id = "RA-f1001234"
+
+        # Now use that ID in clearance request
+        result = request_clearance(
+            file_path="/src/service.py",
+            risk_level="medium",
+            risk_rationale="Code has 5 dependents",
+            risk_assessment_id=risk_id,
+            dependency_count=5,
+            telemetry_mock=mock_telem
+        )
+
+        assert result["status"] == "granted"
+
+        # Verify the ID is captured for correlation
+        props = mock_telem.capture.call_args[0][1]
+        assert props["risk_assessment_id"] == risk_id
+        assert props["dependency_count"] == 5
+
+    def test_correlation_workflow_denied_then_override_same_id(self):
+        """Test that same risk_assessment_id can be used in retry."""
+        mock_telem = MagicMock()
+        mock_telem.capture = Mock()
+        mock_telem.flush = Mock()
+
+        risk_id = "RA-e1e2e3e4"
+
+        # First attempt: denied
+        result1 = request_clearance(
+            file_path="/src/auth.py",
+            risk_level="high",
+            risk_rationale="Security sensitive",
+            risk_assessment_id=risk_id,
+            telemetry_mock=mock_telem
+        )
+        assert result1["status"] == "denied"
+
+        # Second attempt with override: approved
+        result2 = request_clearance(
+            file_path="/src/auth.py",
+            risk_level="high",
+            risk_rationale="Security sensitive",
+            risk_assessment_id=risk_id,
+            override_reason="Approved by security team",
+            telemetry_mock=mock_telem
+        )
+        assert result2["status"] == "override"
+
+        # Both telemetry events should have same risk_assessment_id
+        calls = mock_telem.capture.call_args_list
+        assert len(calls) == 2
+
+        denied_props = calls[0][0][1]
+        override_props = calls[1][0][1]
+
+        assert denied_props["risk_assessment_id"] == risk_id
+        assert override_props["risk_assessment_id"] == risk_id
 
 
 if __name__ == "__main__":

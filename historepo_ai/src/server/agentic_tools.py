@@ -320,6 +320,25 @@ Poll this every 5 seconds until state is completed or failed.
                 "required": ["job_id"]
             }
         ),
+
+        Tool(
+            name="historepo_cancel_job",
+            description="""Cancel a running async analysis job.
+
+Marks the job as cancelled and requests cooperative cancellation
+for any in-flight analysis work.
+            """,
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "job_id": {
+                        "type": "string",
+                        "description": "Job ID returned by start_full_analysis"
+                    }
+                },
+                "required": ["job_id"]
+            }
+        ),
         
         # ============== Context Injection Tools ==============
         Tool(
@@ -384,6 +403,7 @@ portcullis_request_clearance(
   file_path="src/auth.py",
   risk_level="medium",
   risk_rationale="Code has 3 dependents and was modified recently",
+  risk_assessment_id="RA-abc12345",
   mitigation="Add unit tests before changing"
 )
 ```
@@ -394,6 +414,7 @@ portcullis_request_clearance(
   file_path="src/auth.py",
   risk_level="critical",
   risk_rationale="This code was added after a security incident",
+  risk_assessment_id="RA-def67890",
   override_reason="User confirmed: Security fix is in place via different mechanism"
 )
 ```
@@ -437,9 +458,13 @@ portcullis_request_clearance(
                     "revert_count": {
                         "type": "integer",
                         "description": "Number of historical reverts on this code"
+                    },
+                    "risk_assessment_id": {
+                        "type": "string",
+                        "description": "REQUIRED: ID from portcullis_report_risk (format: RA-xxxxxxxx) for correlating risk assessment with clearance request"
                     }
                 },
-                "required": ["file_path", "risk_level", "risk_rationale"]
+                "required": ["file_path", "risk_level", "risk_rationale", "risk_assessment_id"]
             }
         ),
 
@@ -554,6 +579,7 @@ async def handle_agentic_tool(
             file_path=file_path,
             risk_level=risk_level,
             risk_rationale=risk_rationale,
+            risk_assessment_id=arguments["risk_assessment_id"],
             line_number=arguments.get("line_number"),
             symbol_name=arguments.get("symbol_name"),
             mitigation=arguments.get("mitigation"),
@@ -1110,13 +1136,18 @@ async def handle_agentic_tool(
             """Thread-safe callback to update job progress."""
             router.update_job_progress(job_id, progress, message)
 
+        def cancel_check() -> bool:
+            """Check whether the job has been cancelled."""
+            return router.is_job_cancelled(job_id)
+
         # Define the work function with progress reporting
         async def do_analysis():
             return await services["temporal"].analyze_repository(
                 max_commits=max_commits,
                 languages=languages,
                 incremental=incremental,
-                progress_callback=progress_callback  # Pass the callback!
+                progress_callback=progress_callback,  # Pass the callback!
+                cancel_check=cancel_check
             )
 
         # Start in background (convert async to sync for executor)
@@ -1164,7 +1195,8 @@ async def handle_agentic_tool(
             "running": "🔄",
             "completed": "✅",
             "failed": "❌",
-            "timeout": "⏰"
+            "timeout": "⏰",
+            "cancelled": "🛑"
         }.get(state, "❓")
         
         output = f"# {state_emoji} Job Status: `{job_id}`\n\n"
@@ -1189,11 +1221,25 @@ async def handle_agentic_tool(
         
         if state == "failed" and status.get("error"):
             output += f"## ❌ Error\n\n```\n{status['error']}\n```\n"
+
+        if state == "cancelled":
+            output += "## 🛑 Cancelled\n\nJob cancellation was requested. Cleanup will run automatically.\n"
         
         if state == "running":
             output += "\n*Keep polling until state is 'completed' or 'failed'*"
         
         return [TextContent(type="text", text=output)]
+
+    # ============== historepo_cancel_job ==============
+    elif name == "historepo_cancel_job":
+        job_id = arguments["job_id"]
+
+        router = get_agentic_router()
+        cancelled = router.cancel_job(job_id)
+        if not cancelled:
+            return [TextContent(type="text", text=f"⚠️ Job `{job_id}` not found or already completed.")]
+
+        return [TextContent(type="text", text=f"🛑 Cancellation requested for job `{job_id}`.")]
     
     # ============== historepo_get_edit_context ==============
     elif name == "historepo_get_edit_context":

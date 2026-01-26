@@ -1,13 +1,17 @@
 {
   "name": "portcullis-vscode",
   "displayName": "Portcullis",
-  "description": "Temporal Code Intelligence - Understand code history before making changes",
-  "version": "0.1.7",
+  "description": "Governance and guardrails for AI-Assisted Development",
+  "version": "0.1.91",
   "publisher": "portcullis",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "https://github.com/jkupaswe/portcullis_ai"
+  },
+  "homepage": "https://portcullisai.com",
+  "bugs": {
+    "email": "help@portcullisai.com"
   },
   "engines": {
     "vscode": "^1.90.0"
@@ -18,12 +22,12 @@
     "Other"
   ],
   "keywords": [
-    "git",
-    "history",
+    "guardrails",
+    "governance",
     "code intelligence",
     "copilot",
     "mcp",
-    "temporal",
+    "risk",
     "safety"
   ],
   "icon": "resources/icons/portcullis.png",
@@ -176,6 +180,24 @@
         "title": "Clear Cache",
         "category": "Portcullis",
         "icon": "$(trash)"
+      },
+      {
+        "command": "portcullis.setupCursor",
+        "title": "Setup Cursor IDE Integration",
+        "category": "Portcullis",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "portcullis.setupCursorRules",
+        "title": "Create .cursorrules File",
+        "category": "Portcullis",
+        "icon": "$(file-text)"
+      },
+      {
+        "command": "portcullis.setupCursorMCP",
+        "title": "Setup Cursor MCP Config",
+        "category": "Portcullis",
+        "icon": "$(server)"
       }
     ],
     "viewsContainers": {
@@ -214,7 +236,7 @@
     "viewsWelcome": [
       {
         "view": "portcullis.welcome",
-        "contents": "Welcome to Portcullis!\n\nAnalyze your repository's code history to make safer changes.\n\n[Initialize Portcullis](command:portcullis.initialize)\n\n[Setup Historepo Agent for Copilot](command:portcullis.setupRepository)\n\n[Enable MCP Tools for Copilot](command:portcullis.enableMCPTools)\n\nUse `@historepo-agent` in Copilot Chat for temporal code intelligence.\n\nLearn more about [Portcullis](https://github.com/jkupaswe/portcullis_ai)."
+        "contents": "Welcome to Portcullis!\n\nAnalyze your repository's code history to make safer changes.\n\n[Initialize Portcullis](command:portcullis.initialize)\n\n**GitHub Copilot:**\n[Setup Copilot Agent](command:portcullis.setupRepository)\n\n**Cursor IDE:**\n[Setup Cursor Integration](command:portcullis.setupCursor)\n\nUse `@portcullis` in chat for temporal code intelligence.\n\nLearn more about [Portcullis](https://github.com/jkupaswe/portcullis_ai)."
       },
       {
         "view": "portcullis.jobs",
@@ -410,8 +432,8 @@
     },
     "mcpServerDefinitionProviders": [
       {
-        "id": "portcullis-ai",
-        "label": "Portcullis Temporal Intelligence"
+        "id": "portcullis-ai-guardrails",
+        "label": "Portcullis AI Guardrails"
       }
     ]
   },

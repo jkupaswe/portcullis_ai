@@ -457,7 +457,12 @@ async def call_tool(name: str, arguments: dict):
     if telemetry_ctx:
         telemetry.set_context(
             session_id=telemetry_ctx.get("session_id"),
-            repo_hash=telemetry_ctx.get("repo_hash")
+            repo_hash=telemetry_ctx.get("repo_hash"),
+            # User identification for pilot customer dashboards
+            user_id=telemetry_ctx.get("user_id"),
+            github_username=telemetry_ctx.get("github_username"),
+            repo_name=telemetry_ctx.get("repo_name"),
+            ide_type=telemetry_ctx.get("ide_type"),
         )
 
     # === Enhanced logging for repo resolution ===
@@ -643,7 +648,10 @@ async def call_tool(name: str, arguments: dict):
     if name in agentic_tool_names:
         services = get_services(repo_path)
         result = await handle_agentic_tool(name, arguments, services)
-        telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
+        # Skip telemetry for check_job_status - it's called frequently during polling
+        # and creates excessive noise without providing valuable insight
+        if name != "historepo_check_job_status":
+            telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return result
     
     # Handle original tools

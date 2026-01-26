@@ -40,6 +40,7 @@ from services.graph import (
     create_incremental_graph
 )
 
+from .cancellation import AnalysisCancelled
 from .symbol_timeline import SymbolTimelineService
 from .dependency_tracker import DependencyTracker, ARCHITECTURAL_CATEGORIES, is_architectural_symbol
 from .breaking_change_detector import BreakingChangeDetector
@@ -317,7 +318,8 @@ class TemporalSCIPService:
         self,
         indexing_plan: List[Dict[str, Any]],
         languages: Optional[List[str]],
-        progress_callback: Optional[Callable[[float, str], None]] = None
+        progress_callback: Optional[Callable[[float, str], None]] = None,
+        cancel_check: Optional[Callable[[], bool]] = None
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
         Index commits using parallel worktrees with INCREMENTAL indexing.
@@ -344,18 +346,21 @@ class TemporalSCIPService:
                 indexing_plan=indexing_plan,
                 languages=languages,
                 extractor_factory=extractor_factory,
-                progress_callback=progress_callback
+                progress_callback=progress_callback,
+                cancel_check=cancel_check
             )
             
             return indexed_data, errors
             
+        except AnalysisCancelled:
+            raise
         except Exception as e:
             print(f"[TemporalSCIP] Worktree indexing failed: {e}", file=sys.stderr)
             print(f"[TemporalSCIP] Falling back to sequential indexing", file=sys.stderr)
             
             # Fallback to sequential
             commits = [p["commit_hash"] for p in indexing_plan]
-            return await self._index_sequential_fallback(commits, languages)
+            return await self._index_sequential_fallback(commits, languages, cancel_check=cancel_check)
     
     def _get_name_resolver(self, index: Optional[Dict[str, Any]] = None) -> Optional[SymbolNameResolver]:
         """Get or create unified symbol name resolver."""
@@ -480,7 +485,8 @@ class TemporalSCIPService:
         languages: Optional[List[str]] = None,
         incremental: bool = True,
         cleanup_worktrees: bool = True,
-        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
+        progress_callback: Optional[Callable[[float, str], None]] = None,  # NEW PARAMETER
+        cancel_check: Optional[Callable[[], bool]] = None
     ) -> TemporalAnalysisResult:
         """
         Perform FULL temporal analysis with PARALLEL SCIP indexing.
@@ -514,6 +520,8 @@ class TemporalSCIPService:
         # Helper function to report progress
         def report_progress(progress: float, message: str):
             """Report progress to callback and stderr."""
+            if cancel_check and cancel_check():
+                raise AnalysisCancelled("Temporal analysis cancelled")
             print(f"[TemporalSCIP] {message}", file=sys.stderr)
             if progress_callback:
                 try:
@@ -607,7 +615,8 @@ class TemporalSCIPService:
             try:
                 indexed_commits = await self._index_all_commits_parallel(
                     commits, languages, errors,
-                    progress_callback=index_progress_callback  # Pass sub-progress callback
+                    progress_callback=index_progress_callback,  # Pass sub-progress callback
+                    cancel_check=cancel_check
                 )
                 phase2_duration_ms = (time.time() - phase2_start) * 1000
                 telemetry.analysis_phase_completed(
@@ -968,6 +977,9 @@ class TemporalSCIPService:
                 dependency_changes=stats.get('dep_changes', 0)
             )
             
+        except AnalysisCancelled:
+            print("[TemporalSCIP] Analysis cancelled", file=sys.stderr)
+            raise
         except Exception as e:
             error_msg = f"Analysis failed: {str(e)}"
             print(f"[TemporalSCIP] {error_msg}", file=sys.stderr)
@@ -1092,7 +1104,8 @@ class TemporalSCIPService:
         commits: List[str],
         languages: Optional[List[str]],
         errors: List[str],
-        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
+        progress_callback: Optional[Callable[[float, str], None]] = None,  # NEW PARAMETER
+        cancel_check: Optional[Callable[[], bool]] = None
     ) -> Dict[str, IndexedCommit]:
         """
         Index all commits in parallel using git worktrees.
@@ -1107,6 +1120,8 @@ class TemporalSCIPService:
         
         def report_progress(progress: float, message: str):
             """Report indexing progress."""
+            if cancel_check and cancel_check():
+                raise AnalysisCancelled("Temporal analysis cancelled")
             print(f"[TemporalSCIP] {message}", file=sys.stderr)
             if progress_callback:
                 try:
@@ -1123,6 +1138,8 @@ class TemporalSCIPService:
         
         total_commits = len(commits)
         for i, commit_hash in enumerate(commits):
+            if cancel_check and cancel_check():
+                raise AnalysisCancelled("Temporal analysis cancelled")
             cache_check_start = time.time()
             cached_index = await self.store.get_index(self.repo_id, commit_hash)
             cache_check_duration_ms = (time.time() - cache_check_start) * 1000
@@ -1182,12 +1199,14 @@ class TemporalSCIPService:
             # Use incremental indexer with the plan
             indexed_data, index_errors = await self._index_with_worktrees_incremental(
                 indexing_plan, languages,
-                progress_callback=indexing_progress_callback
+                progress_callback=indexing_progress_callback,
+                cancel_check=cancel_check
             )
         else:
             indexed_data, index_errors = await self._index_sequential_fallback(
                 uncached, languages,
-                progress_callback=indexing_progress_callback  # Pass progress callback
+                progress_callback=indexing_progress_callback,  # Pass progress callback
+                cancel_check=cancel_check
             )
         
         errors.extend(index_errors)
@@ -1216,7 +1235,8 @@ class TemporalSCIPService:
         self,
         commits: List[str],
         languages: Optional[List[str]],
-        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
+        progress_callback: Optional[Callable[[float, str], None]] = None,  # NEW PARAMETER
+        cancel_check: Optional[Callable[[], bool]] = None
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
         Index commits using parallel worktrees.
@@ -1242,23 +1262,32 @@ class TemporalSCIPService:
                 commits=commits,
                 languages=languages,
                 extractor_factory=extractor_factory,
-                progress_callback=progress_callback  # Pass through to indexer
+                progress_callback=progress_callback,  # Pass through to indexer
+                cancel_check=cancel_check
             )
             
             return indexed_data, errors
             
+        except AnalysisCancelled:
+            raise
         except Exception as e:
             print(f"[TemporalSCIP] Worktree indexing failed: {e}", file=sys.stderr)
             print(f"[TemporalSCIP] Falling back to sequential indexing", file=sys.stderr)
             
             # Fallback to sequential
-            return await self._index_sequential_fallback(commits, languages, progress_callback)
+            return await self._index_sequential_fallback(
+                commits,
+                languages,
+                progress_callback=progress_callback,
+                cancel_check=cancel_check
+            )
         
     async def _index_sequential_fallback(
         self,
         commits: List[str],
         languages: Optional[List[str]],
-        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
+        progress_callback: Optional[Callable[[float, str], None]] = None,  # NEW PARAMETER
+        cancel_check: Optional[Callable[[], bool]] = None
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
         Sequential fallback when worktree indexing is disabled or fails.
@@ -1270,6 +1299,8 @@ class TemporalSCIPService:
         
         def report_progress(progress: float, message: str):
             """Report indexing progress."""
+            if cancel_check and cancel_check():
+                raise AnalysisCancelled("Temporal analysis cancelled")
             if progress_callback:
                 try:
                     progress_callback(progress, message)
@@ -1303,6 +1334,8 @@ class TemporalSCIPService:
             # Index each commit sequentially
             for i, commit_hash in enumerate(commits):
                 try:
+                    if cancel_check and cancel_check():
+                        raise AnalysisCancelled("Temporal analysis cancelled")
                     # Report progress
                     progress = i / total_commits
                     report_progress(progress, f"Indexing commit {i+1}/{total_commits}: {commit_hash[:8]}")
@@ -1322,6 +1355,8 @@ class TemporalSCIPService:
                     else:
                         errors.append(f"Empty index for {commit_hash[:8]}")
                         
+                except AnalysisCancelled:
+                    raise
                 except Exception as e:
                     errors.append(f"Failed to index {commit_hash[:8]}: {str(e)[:100]}")
             

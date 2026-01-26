@@ -41,7 +41,11 @@ class TelemetryCollector:
 
         self._session_id = uuid.uuid4().hex[:8]
         self._repo_hash = "unknown"
+        self._repo_name: Optional[str] = None
         self._machine_id = self._get_machine_id()
+        self._user_id: Optional[str] = None  # From extension: github_username or machine_id
+        self._github_username: Optional[str] = None
+        self._ide_type: Optional[str] = None  # 'vscode' or 'cursor'
         self._enabled = TELEMETRY_ENABLED and bool(POSTHOG_API_KEY) and POSTHOG_API_KEY != "phc_your_project_key_here"
 
         if self._enabled:
@@ -56,7 +60,49 @@ class TelemetryCollector:
         else:
             print(f"[Portcullis] Telemetry disabled", file=__import__("sys").stderr)
 
+        # Initialize context from environment variables (set by VS Code extension)
+        # This ensures telemetry context is available even when Copilot calls tools
+        # directly (bypassing the extension's client.ts _telemetry enrichment)
+        self._init_context_from_env()
+
         self._initialized = True
+
+    def _init_context_from_env(self) -> None:
+        """
+        Initialize telemetry context from environment variables.
+
+        The VS Code extension sets these when starting the MCP server,
+        ensuring context is available for all tool calls (including those
+        made directly by Copilot that bypass the extension's client.ts).
+        """
+        import sys
+
+        # Read telemetry context from environment
+        env_user_id = os.getenv("PORTCULLIS_USER_ID")
+        env_github_username = os.getenv("PORTCULLIS_GITHUB_USERNAME")
+        env_repo_hash = os.getenv("PORTCULLIS_REPO_HASH")
+        env_repo_name = os.getenv("PORTCULLIS_REPO_NAME")
+        env_session_id = os.getenv("PORTCULLIS_SESSION_ID")
+        env_ide_type = os.getenv("PORTCULLIS_IDE_TYPE")
+
+        # Apply values if present (don't override defaults with empty strings)
+        if env_user_id:
+            self._user_id = env_user_id
+        if env_github_username:
+            self._github_username = env_github_username
+        if env_repo_hash:
+            self._repo_hash = env_repo_hash
+        if env_repo_name:
+            self._repo_name = env_repo_name
+        if env_session_id:
+            self._session_id = env_session_id
+        if env_ide_type:
+            self._ide_type = env_ide_type
+
+        # Log what we got from environment
+        print(f"[Portcullis] Telemetry context from env: user_id={env_user_id}, "
+              f"repo_hash={env_repo_hash}, repo_name={env_repo_name}, "
+              f"ide_type={env_ide_type}", file=sys.stderr)
 
     def _get_machine_id(self) -> str:
         """
@@ -78,15 +124,23 @@ class TelemetryCollector:
         self,
         repo_path: Optional[str] = None,
         session_id: Optional[str] = None,
-        repo_hash: Optional[str] = None
+        repo_hash: Optional[str] = None,
+        user_id: Optional[str] = None,
+        github_username: Optional[str] = None,
+        repo_name: Optional[str] = None,
+        ide_type: Optional[str] = None
     ) -> None:
         """
-        Set context from extension (repo hash, session ID).
+        Set context from extension for telemetry correlation.
 
         Args:
             repo_path: Repository path (will be hashed)
             session_id: Session ID from extension
             repo_hash: Pre-computed repo hash from extension
+            user_id: User identifier (github_username if authenticated, else machine_id)
+            github_username: GitHub username if user is authenticated
+            repo_name: Repository name (basename only, not full path)
+            ide_type: IDE type ('vscode' or 'cursor')
         """
         if repo_path:
             self._repo_hash = hashlib.sha256(repo_path.encode()).hexdigest()[:12]
@@ -94,6 +148,14 @@ class TelemetryCollector:
             self._repo_hash = repo_hash
         if session_id:
             self._session_id = session_id
+        if user_id:
+            self._user_id = user_id
+        if github_username:
+            self._github_username = github_username
+        if repo_name:
+            self._repo_name = repo_name
+        if ide_type:
+            self._ide_type = ide_type
 
     @property
     def session_id(self) -> str:
@@ -104,6 +166,16 @@ class TelemetryCollector:
     def repo_hash(self) -> str:
         """Get current repo hash."""
         return self._repo_hash
+
+    @property
+    def user_identifier(self) -> str:
+        """Get the user identifier (user_id if available, else machine_id)."""
+        return self._user_id or self._machine_id
+
+    @property
+    def repo_name(self) -> Optional[str]:
+        """Get the repository name."""
+        return self._repo_name
 
     def capture(self, event: str, properties: Optional[Dict[str, Any]] = None) -> None:
         """
@@ -117,18 +189,31 @@ class TelemetryCollector:
             return
 
         try:
+            # Use user_id from extension if available, otherwise fall back to machine_id
+            # This ensures backend events correlate with the extension's identify() call
+            distinct_id = self._user_id or self._machine_id
+
             props = {
                 **(properties or {}),
+                # Session tracking
                 "session_id": self._session_id,
-                "repo_hash": self._repo_hash,
                 "$session_id": self._session_id,
+                # User identification (for pilot customer dashboards)
+                "user_id": self._user_id,
+                "github_username": self._github_username,
+                "machine_id": self._machine_id,
+                # Repository context
+                "repo_name": self._repo_name,
+                "repo_hash": self._repo_hash,
+                # Environment
+                "ide_type": self._ide_type,
                 "source": "mcp_server",
             }
             # Remove None values
             props = {k: v for k, v in props.items() if v is not None}
 
             posthog.capture(
-                distinct_id=self._machine_id,
+                distinct_id=distinct_id,
                 event=event,
                 properties=props
             )

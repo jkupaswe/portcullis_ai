@@ -10,6 +10,7 @@ import * as path from "path";
 import * as fs from "fs";
 import { execSync } from "child_process";
 import { getLogger } from "../utils/logger";
+import { buildTelemetryEnvVars } from "../telemetry";
 
 const log = getLogger();
 
@@ -201,12 +202,25 @@ function getEnhancedEnv(
       ? [...additionalPaths, existingPath].join(separator)
       : existingPath;
 
-  return {
+  // Build environment with telemetry context
+  // This ensures telemetry context is available even when Copilot calls
+  // the MCP server directly (bypassing the extension's client.ts)
+  const env: Record<string, string> = {
     PORTCULLIS_AUTO_REPO: workspaceFolder,
     PYTHONUNBUFFERED: "1",
     PORTCULLIS_EXTENSION_PATH: context.extensionPath,
     PATH: enhancedPath,
   };
+
+  // Add telemetry context from the initialized singleton
+  // These values are set during telemetry.initialize() which happens
+  // before this provider is registered
+  const telemetryEnv = buildTelemetryEnvVars();
+  Object.assign(env, telemetryEnv);
+
+  log.debug(`MCP Server - Telemetry env vars set: ${Object.keys(telemetryEnv).length} values`);
+
+  return env;
 }
 
 /**
@@ -216,8 +230,8 @@ function createServerDefinition(
   context: vscode.ExtensionContext
 ): MCPServerDefinition {
   return {
-    id: "portcullis-ai",
-    displayName: "Portcullis Temporal Intelligence",
+    id: "portcullis-ai-guardrails",
+    displayName: "Portcullis AI Guardrails",
     description:
       "Provides temporal code intelligence, safety checks, and historical analysis for AI-assisted development",
     command: {
@@ -332,6 +346,23 @@ Returns:
 - message: current phase description
 - result: analysis results if completed
 - error: error message if failed`,
+        inputSchema: {
+          type: "object",
+          properties: {
+            job_id: {
+              type: "string",
+              description: "Job ID returned by historepo_start_full_analysis",
+            },
+          },
+          required: ["job_id"],
+        },
+      },
+      {
+        name: "historepo_cancel_job",
+        description: `Cancel a running background analysis job.
+
+Marks the job as cancelled and requests cooperative cancellation
+for in-flight analysis work.`,
         inputSchema: {
           type: "object",
           properties: {
@@ -464,9 +495,9 @@ if the user wants to proceed with a flagged operation, call this tool to:
 
 **WORKFLOW:**
 1. Run safety analysis tools first
-2. Synthesize findings into a risk_rationale
+2. Call portcullis_report_risk to log findings and get a risk_assessment_id
 3. If user wants to proceed despite warnings:
-   - For LOW/MEDIUM risk: Call with risk_level and risk_rationale
+   - For LOW/MEDIUM risk: Call with risk_level, risk_rationale, and risk_assessment_id
    - For HIGH/CRITICAL risk: Also provide override_reason from the user
 
 **TOKEN FORMATS:**
@@ -490,6 +521,11 @@ Always call this before making changes to flagged code.`,
             risk_rationale: {
               type: "string",
               description: "LLM-synthesized explanation of why this is risky",
+            },
+            risk_assessment_id: {
+              type: "string",
+              description:
+                "ID from portcullis_report_risk (required for correlation, format: RA-xxxxxxxx)",
             },
             line_number: {
               type: "integer",
@@ -517,7 +553,7 @@ Always call this before making changes to flagged code.`,
               description: "Number of historical reverts on this code",
             },
           },
-          required: ["file_path", "risk_level", "risk_rationale"],
+          required: ["file_path", "risk_level", "risk_rationale", "risk_assessment_id"],
         },
       },
       {
@@ -613,7 +649,7 @@ export function registerMCPServerProvider(
 
     // Register using the mcpServerDefinitionProviders contribution point
     const disposable = vscode.lm.registerMcpServerDefinitionProvider(
-      "portcullis-ai",
+      "portcullis-ai-guardrails",
       {
         // Server definitions are static for extension lifetime, so no change events needed
         // Using a no-op event since definitions never change dynamically
@@ -635,7 +671,7 @@ export function registerMCPServerProvider(
 
           // Create McpStdioServerDefinition with stable version
           const serverDef = new vscode.McpStdioServerDefinition(
-            "Portcullis Temporal Intelligence", // label
+            "Portcullis AI Guardrails", // label
             pythonPath, // command (absolute path)
             [serverPath], // args
             enhancedEnv, // env with enhanced PATH
@@ -681,15 +717,21 @@ export function registerMCPServerProvider(
 export function getMCPServerConfig(
   context: vscode.ExtensionContext
 ): Record<string, unknown> {
+  // Build environment with telemetry context
+  const env: Record<string, string> = {
+    PORTCULLIS_AUTO_REPO: "${workspaceFolder}",
+    PYTHONUNBUFFERED: "1",
+    PORTCULLIS_EXTENSION_PATH: context.extensionPath,
+  };
+
+  // Add telemetry context for correlation
+  Object.assign(env, buildTelemetryEnvVars());
+
   return {
-    "portcullis-ai": {
+    "Portcullis AI Guardrails": {
       command: getBundledPythonPath(context),
       args: [getServerScriptPath(context)],
-      env: {
-        PORTCULLIS_AUTO_REPO: "${workspaceFolder}",
-        PYTHONUNBUFFERED: "1",
-        PORTCULLIS_EXTENSION_PATH: context.extensionPath,
-      },
+      env,
     },
   };
 }

@@ -478,7 +478,8 @@ class SCIPExtractor(ABC):
             "reportMissingTypeStubs": False,
             "reportMissingModuleSource": False,
             "useLibraryCodeForTypes": True,
-            "autoSearchPaths": True,
+            # Note: autoSearchPaths defaults to true and is omitted to avoid
+            # "unrecognized setting" warnings in Cursor IDE's Python support
         }
         
         if src_roots:

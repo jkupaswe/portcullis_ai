@@ -182,6 +182,12 @@ export class JobManager implements vscode.Disposable {
 
         const job = this.jobs.get(jobId);
         if (job) {
+            try {
+                await this.client.cancelJob(jobId);
+            } catch (error) {
+                this.logger.error(`Failed to request cancel for job ${jobId}`, error);
+            }
+
             const durationMs = Date.now() - job.startedAt.getTime();
             job.status.state = JobState.CANCELLED;
             this._onJobComplete.fire(job);

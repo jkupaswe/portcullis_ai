@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Any, Tuple, Callable, Set
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .cancellation import AnalysisCancelled
 from .worktree_manager import WorktreeManager, WorktreeError
 from .incremental_indexer import IncrementalIndexer, IncrementalIndexPlan, build_scip_files_args
 from telemetry import telemetry
@@ -146,7 +147,8 @@ class WorktreeIndexer:
         languages: Optional[List[str]] = None,
         extractor_factory: Optional[callable] = None,
         existing_indices: Optional[Dict[str, Dict[str, Any]]] = None,
-        progress_callback: Optional[Callable[[float, str], None]] = None  # NEW PARAMETER
+        progress_callback: Optional[Callable[[float, str], None]] = None,  # NEW PARAMETER
+        cancel_check: Optional[Callable[[], bool]] = None
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
         Index multiple commits in parallel using worktrees.
@@ -167,6 +169,8 @@ class WorktreeIndexer:
         """
         def report_progress(progress: float, message: str):
             """Report indexing progress."""
+            if cancel_check and cancel_check():
+                raise AnalysisCancelled("Temporal analysis cancelled")
             print(f"[WorktreeIndexer] {message}", file=sys.stderr)
             if progress_callback:
                 try:
@@ -209,8 +213,13 @@ class WorktreeIndexer:
         
         async def index_with_semaphore(task: WorktreeIndexTask) -> WorktreeIndexResult:
             nonlocal completed_count
-            
+
+            if cancel_check and cancel_check():
+                raise AnalysisCancelled("Temporal analysis cancelled")
+
             async with semaphore:
+                if cancel_check and cancel_check():
+                    raise AnalysisCancelled("Temporal analysis cancelled")
                 result = await self._index_single_commit(task, extractor_factory)
                 
                 # Cache successful results (for future runs, not for other tasks in this batch)
@@ -241,6 +250,10 @@ class WorktreeIndexer:
         ]
         
         results = await asyncio.gather(*async_tasks, return_exceptions=True)
+
+        for result in results:
+            if isinstance(result, AnalysisCancelled):
+                raise result
         
         # Process all results
         for task, result in zip(tasks, results):
@@ -1107,9 +1120,9 @@ class WorktreeIndexer:
             "errors": []
         }
         
-        if self.worktree_manager:
+        if self._worktree_manager:
             try:
-                wt_stats = await self.worktree_manager.force_cleanup_all()
+                wt_stats = await self._worktree_manager.force_cleanup_all()
                 stats["worktree_stats"] = wt_stats
                 stats["total_removed"] = wt_stats.get("removed", 0)
                 stats["total_failed"] = wt_stats.get("failed", 0)
@@ -1140,7 +1153,8 @@ class WorktreeIndexer:
         indexing_plan: List[Dict[str, Any]],
         languages: Optional[List[str]] = None,
         extractor_factory: Optional[callable] = None,
-        progress_callback: Optional[Callable[[float, str], None]] = None
+        progress_callback: Optional[Callable[[float, str], None]] = None,
+        cancel_check: Optional[Callable[[], bool]] = None
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
         Index multiple commits in parallel using INCREMENTAL indexing.
@@ -1178,7 +1192,10 @@ class WorktreeIndexer:
         
         report_progress(0.0, f"  - Incremental: {incremental_count}")
         report_progress(0.0, f"  - Full index: {full_count}")
-        
+
+        if cancel_check and cancel_check():
+            raise AnalysisCancelled("Temporal analysis cancelled")
+     
         indexed_data: Dict[str, Dict[str, Any]] = {}
         errors: List[str] = []
         
@@ -1200,7 +1217,12 @@ class WorktreeIndexer:
         semaphore = asyncio.Semaphore(self.max_workers)
         
         async def index_with_semaphore(task: WorktreeIndexTask) -> WorktreeIndexResult:
+            if cancel_check and cancel_check():
+                raise AnalysisCancelled("Temporal analysis cancelled")
+
             async with semaphore:
+                if cancel_check and cancel_check():
+                    raise AnalysisCancelled("Temporal analysis cancelled")
                 plan = plan_by_commit[task.commit_hash]
                 return await self._index_single_commit_incremental(
                     task, 
@@ -1224,6 +1246,10 @@ class WorktreeIndexer:
         report_progress(0.2, f"Indexing {total} commits in parallel (max {self.max_workers} workers)...")
         
         results = await asyncio.gather(*async_tasks, return_exceptions=True)
+
+        for result in results:
+            if isinstance(result, AnalysisCancelled):
+                raise result
         
         report_progress(0.8, "Processing indexing results...")
         

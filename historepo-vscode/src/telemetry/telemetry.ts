@@ -6,6 +6,7 @@
  */
 
 import * as vscode from 'vscode';
+import * as path from 'path';
 import { PostHog } from 'posthog-node';
 import * as crypto from 'crypto';
 import {
@@ -14,6 +15,7 @@ import {
     FLUSH_AT,
     FLUSH_INTERVAL,
 } from './config';
+import { isCursorIDE } from '../utils/cursorSetup';
 
 export interface TelemetryProperties {
     [key: string]: string | number | boolean | string[] | null | undefined;
@@ -24,6 +26,11 @@ class TelemetryService {
     private distinctId: string = 'anonymous';
     private _sessionId: string = '';
     private _repoHash: string = '';
+    private _repoName: string = '';
+    private _userId: string = '';
+    private _githubUsername: string | null = null;
+    private _machineId: string = '';
+    private _ideType: 'vscode' | 'cursor' = 'vscode';
     private enabled: boolean = false;
     private activationTime: number = 0;
     private extensionVersion: string = '';
@@ -40,6 +47,34 @@ class TelemetryService {
      */
     get repoHash(): string {
         return this._repoHash;
+    }
+
+    /**
+     * Get the repository name (basename only, not full path).
+     */
+    get repoName(): string {
+        return this._repoName;
+    }
+
+    /**
+     * Get the user ID (GitHub username if available, otherwise machine ID).
+     */
+    get userId(): string {
+        return this._userId;
+    }
+
+    /**
+     * Get the GitHub username if authenticated, null otherwise.
+     */
+    get githubUsername(): string | null {
+        return this._githubUsername;
+    }
+
+    /**
+     * Get the IDE type (vscode or cursor).
+     */
+    get ideType(): 'vscode' | 'cursor' {
+        return this._ideType;
     }
 
     /**
@@ -69,11 +104,19 @@ class TelemetryService {
                 flushInterval: FLUSH_INTERVAL,
             });
 
-            // Use VS Code's anonymous machine ID for consistent user tracking
-            // This is a hash - doesn't identify the actual user
-            this.distinctId = vscode.env.machineId;
+            // Detect IDE type (VS Code or Cursor)
+            this._ideType = isCursorIDE() ? 'cursor' : 'vscode';
+            console.log(`[Portcullis] IDE type detected: ${this._ideType}`);
 
-            // Generate session ID
+            // Store machine ID for fallback identification
+            this._machineId = vscode.env.machineId;
+
+            // Set default userId to machineId immediately (before async operations)
+            // This ensures MCP calls made during initialization have valid context
+            this._userId = this._machineId;
+            this.distinctId = this._machineId;
+
+            // Generate session ID immediately
             this._sessionId = this.generateSessionId();
 
             // Store extension version
@@ -82,20 +125,44 @@ class TelemetryService {
             // Track activation time
             this.activationTime = Date.now();
 
-            // Generate repo hash if workspace is available
+            // Generate repo hash and extract repo name immediately if workspace is available
             if (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0) {
                 const workspacePath = vscode.workspace.workspaceFolders[0].uri.fsPath;
                 this._repoHash = this.hashString(workspacePath).substring(0, 12);
+                this._repoName = path.basename(workspacePath);
+                console.log(`[Portcullis] Repository: ${this._repoName}`);
             }
 
-            // Identify this installation
+            // Try to get GitHub authentication for user identification
+            // This provides identifiable user info for pilot customers
+            // Done after setting defaults so MCP calls during this await have valid context
+            const githubAuth = await this.tryGetGitHubAuth();
+            if (githubAuth) {
+                this._githubUsername = githubAuth.username;
+                this._userId = githubAuth.username;
+                this.distinctId = githubAuth.username; // Use GitHub username as primary identifier
+                console.log('[Portcullis] User identified via GitHub');
+            } else {
+                console.log('[Portcullis] User identified via machine ID');
+            }
+
+            // Identify this user/installation with enriched properties
             this.client.identify({
                 distinctId: this.distinctId,
                 properties: {
+                    // User identification
+                    user_id: this._userId,
+                    github_username: this._githubUsername,
+                    machine_id: this._machineId,
+                    // Environment
+                    ide_type: this._ideType,
                     vscode_version: vscode.version,
                     extension_version: this.extensionVersion,
                     os: process.platform,
+                    // Workspace
                     has_workspace: vscode.workspace.workspaceFolders !== undefined,
+                    repo_name: this._repoName || null,
+                    repo_hash: this._repoHash || null,
                 }
             });
 
@@ -166,10 +233,53 @@ class TelemetryService {
     }
 
     /**
+     * Try to get GitHub authentication.
+     * Returns the GitHub username and user ID if authenticated, null otherwise.
+     *
+     * Note: This may not work reliably in Cursor IDE due to authentication API limitations.
+     * We use createIfNone: false to avoid prompting the user - we only use existing auth.
+     */
+    private async tryGetGitHubAuth(): Promise<{ username: string; id: string } | null> {
+        try {
+            // Don't attempt GitHub auth in Cursor - known to have issues
+            if (this._ideType === 'cursor') {
+                console.log('[Portcullis] Skipping GitHub auth in Cursor IDE');
+                return null;
+            }
+
+            // Try to get existing GitHub session without prompting user
+            // Use read:user scope - we only need the username, not email access
+            const session = await vscode.authentication.getSession('github', ['read:user'], {
+                createIfNone: false
+            });
+
+            if (session) {
+                const label = session.account.label?.trim();
+                if (!label) {
+                    console.log('[Portcullis] GitHub auth session found but account label is empty');
+                    return null;
+                }
+                console.log('[Portcullis] GitHub auth found');
+                return {
+                    username: label,
+                    id: session.account.id,
+                };
+            }
+
+            console.log('[Portcullis] No GitHub auth session found');
+            return null;
+        } catch (error) {
+            console.log('[Portcullis] GitHub auth not available:', error);
+            return null;
+        }
+    }
+
+    /**
      * Set the repository context.
      */
     setRepoContext(repoPath: string): void {
         this._repoHash = this.hashString(repoPath).substring(0, 12);
+        this._repoName = path.basename(repoPath);
     }
 
     /**
@@ -186,10 +296,19 @@ class TelemetryService {
                 event: event,
                 properties: {
                     ...properties,
+                    // Session tracking
                     session_id: this._sessionId,
-                    repo_hash: this._repoHash,
-                    extension_version: this.extensionVersion,
                     $session_id: this._sessionId,
+                    // User identification (for pilot customer dashboards)
+                    user_id: this._userId,
+                    github_username: this._githubUsername,
+                    machine_id: this._machineId,
+                    // Repository context
+                    repo_name: this._repoName,
+                    repo_hash: this._repoHash,
+                    // Environment
+                    ide_type: this._ideType,
+                    extension_version: this.extensionVersion,
                 },
             });
         } catch (error) {
@@ -253,10 +372,15 @@ class TelemetryService {
     /**
      * Track MCP tool invocation.
      */
-    mcpToolInvoked(toolName: string, hasArguments: boolean = true): void {
+    mcpToolInvoked(
+        toolName: string,
+        hasArguments: boolean = true,
+        properties: TelemetryProperties = {}
+    ): void {
         this.capture('mcp_tool_invoked', {
             tool_name: toolName,
-            has_arguments: hasArguments
+            has_arguments: hasArguments,
+            ...properties
         });
     }
 
@@ -607,3 +731,32 @@ class TelemetryService {
 
 // Singleton export
 export const telemetry = new TelemetryService();
+
+/**
+ * Build telemetry context environment variables for MCP server processes.
+ * Returns an object with PORTCULLIS_* env vars that can be spread into process env.
+ */
+export function buildTelemetryEnvVars(): Record<string, string> {
+    const env: Record<string, string> = {};
+
+    if (telemetry.userId) {
+        env.PORTCULLIS_USER_ID = telemetry.userId;
+    }
+    if (telemetry.githubUsername) {
+        env.PORTCULLIS_GITHUB_USERNAME = telemetry.githubUsername;
+    }
+    if (telemetry.repoHash) {
+        env.PORTCULLIS_REPO_HASH = telemetry.repoHash;
+    }
+    if (telemetry.repoName) {
+        env.PORTCULLIS_REPO_NAME = telemetry.repoName;
+    }
+    if (telemetry.sessionId) {
+        env.PORTCULLIS_SESSION_ID = telemetry.sessionId;
+    }
+    if (telemetry.ideType) {
+        env.PORTCULLIS_IDE_TYPE = telemetry.ideType;
+    }
+
+    return env;
+}

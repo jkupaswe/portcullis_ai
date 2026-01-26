@@ -781,8 +781,15 @@ class TestWorktreeIndexerCleanup:
     @pytest.mark.asyncio
     async def test_cleanup(self, worktree_indexer):
         """Test cleanup method."""
-        # Should not raise
-        await worktree_indexer.cleanup()
+        worktree_indexer._worktree_manager.force_cleanup_all = AsyncMock(
+            return_value={"removed": 2, "failed": 0, "errors": []}
+        )
+
+        stats = await worktree_indexer.cleanup()
+
+        worktree_indexer._worktree_manager.force_cleanup_all.assert_awaited_once()
+        assert stats["total_removed"] == 2
+        assert stats["total_failed"] == 0
     
     @pytest.mark.asyncio
     async def test_context_manager(self, temp_git_repo, temp_worktree_dir):
