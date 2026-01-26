@@ -30,13 +30,14 @@ async function listMCPTools(pythonPath: string): Promise<MCPTool[]> {
     const historepoPath = getHistorepoPath();
     const timeout = 30000; // 30 second timeout
 
-    // Python script to list tools from the tool definition modules
+    // Python script to list tools from ALL tool definition modules
     const pythonScript = `
 import sys
 import json
 sys.path.insert(0, '${historepoPath}/src')
 
-# Import the tool definition modules
+# Import ALL tool definition modules (including original core tools)
+from server.original_tools import get_original_tools
 from server.agentic_tools import get_agentic_tools
 from server.temporal_tools import get_temporal_tools
 from server.sentinel_tools import get_sentinel_tools
@@ -44,14 +45,15 @@ from server.semantic_tools import get_semantic_tools
 from server.scip_tools import get_scip_tools
 from server.installer_tools import get_installer_tools
 
-# Collect all tools
+# Collect all tools (mirrors mcp_server.py list_tools() order)
 all_tools = []
-all_tools.extend(get_agentic_tools())
-all_tools.extend(get_temporal_tools())
-all_tools.extend(get_sentinel_tools())
-all_tools.extend(get_semantic_tools())
+all_tools.extend(get_original_tools())
 all_tools.extend(get_scip_tools())
 all_tools.extend(get_installer_tools())
+all_tools.extend(get_temporal_tools())
+all_tools.extend(get_semantic_tools())
+all_tools.extend(get_sentinel_tools())
+all_tools.extend(get_agentic_tools())
 
 # Convert to JSON-serializable format
 tools = []
@@ -132,10 +134,31 @@ print(json.dumps(tools))
 /**
  * Group tools by category based on naming conventions.
  */
+/**
+ * Original core tool names (from original_tools.py).
+ * Used for accurate categorization.
+ */
+const ORIGINAL_TOOL_NAMES = new Set([
+  'get_file_history',
+  'get_commit_intent',
+  'get_recent_changes',
+  'get_impact_analysis',
+  'get_living_legend',
+  'get_file_summary',
+  'get_coupling_stats',
+  'historepo_status',
+  'search_commits_by_author',
+  'get_file_blame',
+]);
+
+/**
+ * Group tools by category based on module origin and naming conventions.
+ */
 function groupToolsByCategory(
   tools: MCPTool[]
 ): Record<string, MCPTool[]> {
   const groups: Record<string, MCPTool[]> = {
+    Original: [],
     Agentic: [],
     Temporal: [],
     Sentinel: [],
@@ -148,7 +171,9 @@ function groupToolsByCategory(
   for (const tool of tools) {
     const name = tool.name.toLowerCase();
 
-    if (name.startsWith('historepo_')) {
+    if (ORIGINAL_TOOL_NAMES.has(tool.name)) {
+      groups['Original'].push(tool);
+    } else if (name.startsWith('historepo_') || name.startsWith('portcullis_')) {
       groups['Agentic'].push(tool);
     } else if (
       name.includes('temporal') ||
