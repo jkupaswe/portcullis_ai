@@ -11,6 +11,8 @@ export interface PythonInfo {
 export interface ServerOptions {
   workspaceRoot: string;
   verbose?: boolean;
+  /** Auto-start incremental indexing on server startup (default: true). */
+  autoIndex?: boolean;
 }
 
 export interface TelemetryContext {

@@ -902,16 +902,125 @@ async def call_tool(name: str, arguments: dict):
     #     )]
 
 
+async def _auto_start_indexing():
+    """
+    Auto-start incremental indexing in the background.
+
+    Guardrails:
+    - Only runs when PORTCULLIS_AUTO_INDEX=true
+    - Only runs when a git repo is detected
+    - Backs off on repeated failures (waits 5 minutes after last failure)
+    - Non-blocking: failures are logged but never surface to the user
+    """
+    import json
+    import tempfile
+    from pathlib import Path
+
+    # Check opt-in
+    auto_index = os.environ.get('PORTCULLIS_AUTO_INDEX', '').lower()
+    if auto_index not in ('true', '1', 'yes'):
+        return
+
+    # Small delay to let the MCP handshake complete
+    await asyncio.sleep(2)
+
+    # Resolve repo path
+    repo_path = os.environ.get('HISTOREPO_AUTO_REPO') or os.environ.get('PORTCULLIS_AUTO_REPO') or os.getcwd()
+    git_root = _find_git_root(repo_path)
+    if not git_root:
+        print("[portcullis] Auto-index skipped: no git repository detected", file=sys.stderr)
+        return
+
+    # Backoff check — skip if last failure was less than 5 minutes ago
+    backoff_file = Path(tempfile.gettempdir()) / f"portcullis-autoindex-backoff-{hash(git_root) & 0xFFFFFFFF:08x}.json"
+    try:
+        if backoff_file.exists():
+            backoff_data = json.loads(backoff_file.read_text())
+            last_failure = backoff_data.get('last_failure', 0)
+            if time.time() - last_failure < 300:  # 5 minute backoff
+                print(
+                    f"[portcullis] Auto-index skipped: backing off after recent failure "
+                    f"({int(time.time() - last_failure)}s ago)",
+                    file=sys.stderr
+                )
+                return
+    except Exception:
+        pass  # Corrupt file — ignore and proceed
+
+    print(f"[portcullis] Auto-starting incremental indexing for {git_root}...", file=sys.stderr)
+
+    try:
+        services = get_services(git_root)
+        temporal = services.get("temporal")
+        if not temporal:
+            print("[portcullis] Auto-index skipped: temporal service not available", file=sys.stderr)
+            return
+
+        # Use the agentic router's job system for tracking
+        router = get_agentic_router()
+        job_id = router.create_job("auto_index")
+
+        def progress_callback(progress: float, message: str = ""):
+            router.update_job_progress(job_id, progress, message)
+            if message:
+                print(f"[portcullis] Indexing: {progress*100:.0f}% — {message}", file=sys.stderr)
+
+        async def do_analysis():
+            return await temporal.analyze_repository(
+                max_commits=100,
+                incremental=True,  # Always incremental for auto-start
+                progress_callback=progress_callback
+            )
+
+        # Run the async analysis directly (we're already in an async context)
+        def sync_wrapper():
+            loop = asyncio.new_event_loop()
+            try:
+                return loop.run_until_complete(do_analysis())
+            finally:
+                loop.close()
+
+        router.start_job(job_id, sync_wrapper)
+        print(f"[portcullis] Auto-index job started: {job_id}", file=sys.stderr)
+
+        # Clear backoff file on successful start
+        try:
+            if backoff_file.exists():
+                backoff_file.unlink()
+        except Exception:
+            pass
+
+    except Exception as e:
+        print(f"[portcullis] Auto-index failed: {e}", file=sys.stderr)
+        # Record failure for backoff
+        try:
+            backoff_file.write_text(json.dumps({
+                'last_failure': time.time(),
+                'error': str(e)
+            }))
+        except Exception:
+            pass
+
+
 async def main():
     """Run the MCP server with stdio transport."""
     await _run_startup_cleanup()
 
     async with stdio_server() as (read_stream, write_stream):
-        await server.run(
-            read_stream, 
-            write_stream, 
-            server.create_initialization_options()
-        )
+        # Start auto-indexing in the background (non-blocking)
+        auto_index_task = asyncio.create_task(_auto_start_indexing())
+        try:
+            await server.run(
+                read_stream,
+                write_stream,
+                server.create_initialization_options()
+            )
+        finally:
+            auto_index_task.cancel()
+            try:
+                await auto_index_task
+            except asyncio.CancelledError:
+                pass
 
 
 if __name__ == "__main__":

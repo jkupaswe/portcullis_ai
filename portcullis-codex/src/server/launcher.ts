@@ -23,6 +23,7 @@ const __dirname = path.dirname(__filename);
 interface ServeOptions {
   repo?: string;
   verbose?: boolean;
+  autoIndex?: boolean;
 }
 
 /**
@@ -111,6 +112,9 @@ export class PortcullisMCPServer {
       ...(options.workspaceRoot
         ? { HISTOREPO_AUTO_REPO: options.workspaceRoot }
         : {}),
+
+      // Auto-start incremental indexing on server startup
+      PORTCULLIS_AUTO_INDEX: options.autoIndex !== false ? 'true' : 'false',
 
       // Telemetry context
       PORTCULLIS_SESSION_ID: telemetryContext.sessionId,
@@ -212,6 +216,7 @@ export async function serveCommand(options: ServeOptions): Promise<void> {
     await server.start({
       workspaceRoot,
       verbose: options.verbose,
+      autoIndex: options.autoIndex,
     });
 
     // Keep the process alive
