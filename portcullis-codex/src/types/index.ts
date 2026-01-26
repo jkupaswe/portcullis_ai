@@ -55,6 +55,11 @@ export interface DiagnosticResult {
     path?: string;
     error?: string;
   };
+  agentConfig?: {
+    configured: boolean;
+    path?: string;
+    error?: string;
+  };
 }
 
 export interface CodexConfig {

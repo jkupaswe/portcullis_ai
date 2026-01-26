@@ -30,7 +30,7 @@ Add Portcullis as an MCP server in your Codex configuration:
 portcullis setup
 ```
 
-This adds the following to `~/.codex/config.toml`:
+This adds the following to `~/.codex/config.toml` and installs the Portcullis agent definition at `~/.codex/agents/portcullis-agent.md`:
 
 ```toml
 [mcp_servers.portcullis]

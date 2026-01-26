@@ -51,6 +51,7 @@ program
   .command('setup')
   .description('Configure ~/.codex/config.toml for Codex CLI')
   .option('--force', 'Overwrite existing configuration')
+  .option('--skip-agent', 'Skip installing the Portcullis agent definition')
   .option('--verbose', 'Enable verbose logging')
   .action(async (options) => {
     await setupCommand(options);
