@@ -1342,6 +1342,8 @@ class TemporalSCIPService:
                     else:
                         errors.append(f"Empty index for {commit_hash[:8]}")
                         
+                except AnalysisCancelled:
+                    raise
                 except Exception as e:
                     errors.append(f"Failed to index {commit_hash[:8]}: {str(e)[:100]}")
             

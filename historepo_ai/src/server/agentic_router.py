@@ -35,7 +35,6 @@ class AnalysisJob:
     job_id: str
     state: JobState
     created_at: datetime
-    cancel_event: threading.Event = field(default_factory=threading.Event)
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     result: Optional[Dict[str, Any]] = None
@@ -321,7 +320,6 @@ class AgenticRouter:
             job.state = JobState.CANCELLED
             job.completed_at = datetime.now(timezone.utc)
             job.message = "Job cancelled"
-            job.cancel_event.set()
             return True
 
     def is_job_cancelled(self, job_id: str) -> bool:
