@@ -53,22 +53,19 @@ interface ServeOptions {
 
 /**
  * Get the path to the run_server.py entry point.
+ *
+ * Resolution order (sibling first for development, bundled for npm):
+ *   1. Sibling directory — when running from the monorepo via npm link,
+ *      the real historepo_ai/ sits next to portcullis-codex/.  Using it
+ *      directly means Python changes take effect without re-bundling.
+ *   2. Bundled location — the copy shipped inside the npm package
+ *      (python/historepo_ai/run_server.py).  Only used for published
+ *      packages where the sibling doesn't exist.
  */
 function getServerPath(): string {
   const packageRoot = path.resolve(__dirname, '..', '..');
 
-  // Check bundled location first
-  const bundledPath = path.join(
-    packageRoot,
-    'python',
-    'historepo_ai',
-    'run_server.py'
-  );
-  if (fs.existsSync(bundledPath)) {
-    return bundledPath;
-  }
-
-  // Fall back to sibling directory (development)
+  // 1. Sibling directory (development / npm link)
   const siblingPath = path.resolve(
     packageRoot,
     '..',
@@ -77,6 +74,17 @@ function getServerPath(): string {
   );
   if (fs.existsSync(siblingPath)) {
     return siblingPath;
+  }
+
+  // 2. Bundled location (published npm package)
+  const bundledPath = path.join(
+    packageRoot,
+    'python',
+    'historepo_ai',
+    'run_server.py'
+  );
+  if (fs.existsSync(bundledPath)) {
+    return bundledPath;
   }
 
   throw new Error(
