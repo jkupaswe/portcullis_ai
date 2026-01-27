@@ -12,6 +12,7 @@ import * as os from 'os';
 import { fileURLToPath } from 'url';
 import { findSuitablePython } from '../python/detector.js';
 import { areDependenciesInstalled } from '../python/installer.js';
+import { getEnhancedPath } from '../python/scipInstaller.js';
 import { buildTelemetryContext } from '../telemetry/context.js';
 import { ServerOptions } from '../types/index.js';
 
@@ -145,8 +146,14 @@ export class PortcullisMCPServer {
     slog.log('Telemetry context built');
 
     // Build environment variables
+    const enhancedPath = getEnhancedPath();
+    slog.log(`Enhanced PATH includes SCIP indexer dirs`);
+
     const env: Record<string, string> = {
       ...process.env as Record<string, string>,
+
+      // Enhanced PATH so the Python server can discover SCIP indexers
+      PATH: enhancedPath,
 
       // Repo path (server auto-detects from cwd, but we can override)
       ...(options.workspaceRoot

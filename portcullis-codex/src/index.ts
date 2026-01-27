@@ -24,3 +24,9 @@ export { PortcullisMCPServer } from './server/launcher.js';
 export { setupCodexConfig, isCodexConfigured } from './config/codexSetup.js';
 export { setupCodexAgent, isCodexAgentConfigured, getCodexAgentPath } from './config/agentSetup.js';
 export { buildTelemetryContext, isTelemetryEnabled } from './telemetry/context.js';
+export {
+  ensureScipIndexers,
+  isScipPythonAvailable,
+  isScipTypeScriptAvailable,
+  getEnhancedPath,
+} from './python/scipInstaller.js';

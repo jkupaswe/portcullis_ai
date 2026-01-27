@@ -8,6 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { execFileSync } from 'child_process';
+import { ensureScipIndexers } from '../python/scipInstaller.js';
 
 interface SetupOptions {
   force?: boolean;
@@ -200,6 +201,26 @@ export async function setupCommand(options: SetupOptions): Promise<void> {
         console.log(`   ✓ Installed Portcullis agent at ${agentResult.path}`);
       } else {
         console.log(`   ✓ Portcullis agent already present at ${agentResult.path}`);
+      }
+    }
+
+    // SCIP indexer installation (required for symbol resolution)
+    console.log('\n🔬 Ensuring SCIP indexers are available...');
+    const scipStatus = ensureScipIndexers({ verbose: options.verbose });
+    if (scipStatus.scipPython.available) {
+      console.log('   ✓ scip-python available');
+    } else {
+      console.log('   ⚠ scip-python not available — Python symbol resolution will use Tree-sitter fallback');
+      if (scipStatus.scipPython.error) {
+        console.log(`     ${scipStatus.scipPython.error}`);
+      }
+    }
+    if (scipStatus.scipTypeScript.available) {
+      console.log('   ✓ scip-typescript available');
+    } else {
+      console.log('   ⚠ scip-typescript not available — TypeScript symbol resolution will use Tree-sitter fallback');
+      if (scipStatus.scipTypeScript.error) {
+        console.log(`     ${scipStatus.scipTypeScript.error}`);
       }
     }
 

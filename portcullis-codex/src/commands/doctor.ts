@@ -15,6 +15,7 @@ import {
 } from '../python/installer.js';
 import { isCodexConfigured, getCodexConfigPath } from '../config/codexSetup.js';
 import { isCodexAgentConfigured, getCodexAgentPath } from '../config/agentSetup.js';
+import { isScipPythonAvailable, isScipTypeScriptAvailable } from '../python/scipInstaller.js';
 import { DiagnosticResult, MCPTool } from '../types/index.js';
 
 interface DoctorOptions {
@@ -362,7 +363,22 @@ export async function doctorCommand(options: DoctorOptions): Promise<void> {
     console.log(`  ✗ ${result.dependencies.error}`);
   }
 
-  // 3. Historepo path
+  // 3. SCIP Indexers
+  console.log('\nSCIP Indexers:');
+  const scipPy = isScipPythonAvailable();
+  const scipTs = isScipTypeScriptAvailable();
+  if (scipPy) {
+    console.log('  ✓ scip-python available');
+  } else {
+    console.log('  ✗ scip-python not found — run "portcullis setup" to install');
+  }
+  if (scipTs) {
+    console.log('  ✓ scip-typescript available');
+  } else {
+    console.log('  ✗ scip-typescript not found — run "portcullis setup" to install');
+  }
+
+  // 4. Historepo path
   console.log('\nHistorepo AI:');
   try {
     const historepoPath = getHistorepoPath();
@@ -373,7 +389,7 @@ export async function doctorCommand(options: DoctorOptions): Promise<void> {
     );
   }
 
-  // 4. Codex configuration
+  // 5. Codex configuration
   console.log('\nCodex CLI Configuration:');
   if (result.codexConfig.configured) {
     console.log(`  ✓ Configured at ${result.codexConfig.path}`);
@@ -384,7 +400,7 @@ export async function doctorCommand(options: DoctorOptions): Promise<void> {
     }
   }
 
-  // 5. Codex agent configuration
+  // 6. Codex agent configuration
   console.log('\nCodex Agent Configuration:');
   if (result.agentConfig?.configured) {
     console.log(`  ✓ Portcullis agent installed at ${result.agentConfig.path}`);
@@ -395,7 +411,7 @@ export async function doctorCommand(options: DoctorOptions): Promise<void> {
     }
   }
 
-  // 6. MCP Tools (only show if server works)
+  // 7. MCP Tools (only show if server works)
   console.log('\nMCP Tools:');
   if (result.server.running && result.server.tools) {
     const groups = groupToolsByCategory(result.server.tools);
