@@ -466,7 +466,7 @@ class TemporalSCIPService:
     
     def _compute_repo_id(self) -> str:
         """Generate unique ID for the repository."""
-        repo_path = str(self.git_service.repo.working_dir)
+        repo_path = os.path.normpath(os.path.realpath(str(self.git_service.repo.working_dir)))
         return hashlib.sha256(repo_path.encode()).hexdigest()[:16]
     
     
