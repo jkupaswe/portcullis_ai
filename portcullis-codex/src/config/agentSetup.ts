@@ -83,6 +83,24 @@ Before finalizing, ask:
 
 If any answer is yes: stop and revise.
 
+## Progress Reporting
+
+When running \`historepo_start_full_analysis\`, you MUST actively report progress:
+
+1. Call \`historepo_start_full_analysis\` → receive a \`job_id\`
+2. Immediately begin polling \`historepo_check_job_status\` with that \`job_id\`
+3. After each poll, report the **percentage** and **phase message** to the user
+   - Example: "Analysis 45% — Indexing commit 50/100: abc1234"
+4. Poll every few seconds until \`state\` is \`completed\`, \`failed\`, or \`cancelled\`
+5. On completion, summarize the results (commits analyzed, symbols tracked)
+6. On failure, show the error and suggest next steps
+
+**Do NOT** fire-and-forget. The user expects to see progress as the analysis runs.
+If the user asks to stop, call \`historepo_cancel_job\` with the \`job_id\`.
+
+The same polling pattern applies to auto-indexing. If \`historepo_status\` shows
+an active indexing job, report its progress before proceeding with other tools.
+
 ## Safety Gates
 
 | Signal | Action |
