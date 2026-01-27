@@ -450,6 +450,14 @@ async def call_tool(name: str, arguments: dict):
                     repo_id,
                     current_commit
                 ) or {}
+
+                if scip_index and "_resolved_names" not in scip_index:
+                    resolved_names = await scip_service.store.get_resolved_names(
+                        repo_id,
+                        current_commit
+                    )
+                    if resolved_names:
+                        scip_index["_resolved_names"] = resolved_names
                 
                 # If no cached index, try to generate one
                 if not scip_index or not scip_index.get("documents"):
@@ -461,6 +469,14 @@ async def call_tool(name: str, arguments: dict):
                         if isinstance(data, dict) and data.get("documents"):
                             scip_index = data
                             break
+
+                    if scip_index and "_resolved_names" not in scip_index:
+                        resolved_names = await scip_service.store.get_resolved_names(
+                            repo_id,
+                            current_commit
+                        )
+                        if resolved_names:
+                            scip_index["_resolved_names"] = resolved_names
                     
                     # CRITICAL: Verify the index matches the requested repository
                     if scip_index and scip_index.get("documents"):
