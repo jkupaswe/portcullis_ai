@@ -79,6 +79,7 @@ class SymbolResolver:
     
     def _build_lookup_tables(self):
         """Build fast lookup tables from the SCIP index."""
+        resolved_names = self._index.get("_resolved_names", {})
         for doc in self._index.get("documents", []):
             file_path = doc.get("relative_path", "")
             
@@ -91,7 +92,13 @@ class SymbolResolver:
                 self._all_scip_ids.add(scip_id)
                 
                 # Extract human-readable name
-                display_name = sym.get("display_name") or self._extract_display_name(scip_id)
+                resolved_info = resolved_names.get(scip_id, {})
+                display_name = (
+                    resolved_info.get("display_name")
+                    or sym.get("display_name")
+                    or sym.get("resolved_name")
+                    or self._extract_display_name(scip_id)
+                )
                 kind = self._determine_kind(scip_id)
                 
                 # Find the definition line
@@ -125,7 +132,12 @@ class SymbolResolver:
                 
                 self._all_scip_ids.add(scip_id)
                 
-                display_name = self._extract_display_name(scip_id)
+                resolved_info = resolved_names.get(scip_id, {})
+                display_name = (
+                    resolved_info.get("display_name")
+                    or occ.get("resolved_name")
+                    or self._extract_display_name(scip_id)
+                )
                 kind = self._determine_kind(scip_id)
                 
                 occ_range = occ.get("range", [0])
