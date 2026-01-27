@@ -633,14 +633,24 @@ class SymbolResolver:
     
     def _normalize_path(self, path: str) -> str:
         """Normalize a file path."""
-        # Remove leading slashes and repo path prefix
-        path = path.lstrip("/")
-        
-        repo_str = str(self.repo_path)
-        if path.startswith(repo_str):
-            path = path[len(repo_str):].lstrip("/")
-        
-        return path
+        if not path:
+            return ""
+
+        path_obj = Path(path).expanduser()
+        repo_path = self.repo_path
+
+        if path_obj.is_absolute():
+            try:
+                return path_obj.resolve().relative_to(repo_path).as_posix()
+            except ValueError:
+                return path_obj.resolve().as_posix().lstrip("/")
+
+        normalized = path_obj.as_posix().lstrip("/")
+        repo_str = repo_path.as_posix().lstrip("/")
+        if normalized.startswith(repo_str):
+            normalized = normalized[len(repo_str):].lstrip("/")
+
+        return normalized
     
     def _hash_scip_id(self, scip_id: str) -> str:
         """Create a short hash of a SCIP ID for use as node ID."""
