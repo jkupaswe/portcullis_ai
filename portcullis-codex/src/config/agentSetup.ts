@@ -62,6 +62,14 @@ If you can't answer these → you're not ready to change the code.
 
 ## Workflow
 
+### 0. Session Start (ALWAYS run first)
+Call \`historepo_status\` immediately at the start of every session.
+- Confirms services are healthy
+- Shows **Active Jobs** — if auto-indexing is running you will see its
+  \`job_id\`, progress percentage, and phase message
+- If an active job exists, poll it with \`historepo_check_job_status\`
+  and report progress to the user before doing anything else
+
 ### 1. Investigate
 historepo_why_does_this_exist → analyze_symbol_impact → historepo_quick_safety_check
 Summarize findings then call portcullis_report_risk and proceed.
@@ -85,21 +93,27 @@ If any answer is yes: stop and revise.
 
 ## Progress Reporting
 
-When running \`historepo_start_full_analysis\`, you MUST actively report progress:
+Whenever a long-running job is active you MUST report its progress:
 
+### On session start (auto-indexing)
+\`historepo_status\` returns an **Active Jobs** section listing every
+running job with its \`job_id\`. For each active job:
+1. Call \`historepo_check_job_status\` with the \`job_id\`
+2. Report the **percentage** and **phase message** to the user
+   - Example: "Indexing 45% — Indexing commit 50/100: abc1234"
+3. Continue polling every few seconds until \`state\` is \`completed\`, \`failed\`, or \`cancelled\`
+4. On completion, summarize results; on failure, show the error
+
+### On manual analysis
 1. Call \`historepo_start_full_analysis\` → receive a \`job_id\`
 2. Immediately begin polling \`historepo_check_job_status\` with that \`job_id\`
 3. After each poll, report the **percentage** and **phase message** to the user
-   - Example: "Analysis 45% — Indexing commit 50/100: abc1234"
-4. Poll every few seconds until \`state\` is \`completed\`, \`failed\`, or \`cancelled\`
-5. On completion, summarize the results (commits analyzed, symbols tracked)
+4. Poll until \`state\` is \`completed\`, \`failed\`, or \`cancelled\`
+5. On completion, summarize results (commits analyzed, symbols tracked)
 6. On failure, show the error and suggest next steps
 
-**Do NOT** fire-and-forget. The user expects to see progress as the analysis runs.
+**Do NOT** fire-and-forget. The user expects to see live progress.
 If the user asks to stop, call \`historepo_cancel_job\` with the \`job_id\`.
-
-The same polling pattern applies to auto-indexing. If \`historepo_status\` shows
-an active indexing job, report its progress before proceeding with other tools.
 
 ## Safety Gates
 

@@ -598,6 +598,28 @@ async def call_tool(name: str, arguments: dict):
         else:
             status += f"- Temporal Index Service: ❌ Not available\n"
 
+        # Active jobs (auto-indexing, full analysis, etc.)
+        try:
+            from server.agentic_router import get_agentic_router
+            router = get_agentic_router()
+            active_jobs = router.get_active_jobs()
+            if active_jobs:
+                status += "\n## Active Jobs\n\n"
+                for job in active_jobs:
+                    pct = job['progress'] * 100
+                    elapsed = job['elapsed_seconds']
+                    msg = job.get('message') or 'Starting…'
+                    status += (
+                        f"- **{job['state'].upper()}** `{job['job_id']}` — "
+                        f"{pct:.0f}% ({elapsed:.0f}s elapsed)\n"
+                        f"  {msg}\n"
+                        f"  → Poll with: `historepo_check_job_status` job_id=\"{job['job_id']}\"\n\n"
+                    )
+            else:
+                status += "\n## Active Jobs\n\nNo jobs running.\n"
+        except Exception:
+            pass  # Router not available yet; skip jobs section
+
         telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return [TextContent(type="text", text=status)]
 
