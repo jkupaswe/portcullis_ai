@@ -7,7 +7,13 @@ import type { DashboardSearch } from "@/routes/index";
 import type { DashboardFilters } from "@/types/dashboard";
 import { AuditLogTable } from "./audit-log-table";
 import { DashboardHeader } from "./dashboard-header";
-import { ErrorFallback } from "./error-fallback";
+import {
+	AuditLogTableErrorFallback,
+	HotspotsPanelErrorFallback,
+	OverridesPanelErrorFallback,
+	RiskDistributionErrorFallback,
+	StatsRowErrorFallback,
+} from "./error-fallback";
 import { HotspotsPanel } from "./hotspots-panel";
 import { OverridesPanel } from "./overrides-panel";
 import { RiskDistributionBar } from "./risk-distribution-bar";
@@ -119,10 +125,9 @@ export function DashboardLayout() {
 							<ErrorBoundary
 								onReset={reset}
 								fallbackRender={({ error, resetErrorBoundary }) => (
-									<ErrorFallback
+									<RiskDistributionErrorFallback
 										error={error}
 										resetErrorBoundary={resetErrorBoundary}
-										sectionName="Risk Distribution"
 									/>
 								)}
 							>
@@ -141,10 +146,9 @@ export function DashboardLayout() {
 							<ErrorBoundary
 								onReset={reset}
 								fallbackRender={({ error, resetErrorBoundary }) => (
-									<ErrorFallback
+									<StatsRowErrorFallback
 										error={error}
 										resetErrorBoundary={resetErrorBoundary}
-										sectionName="Stats"
 									/>
 								)}
 							>
@@ -164,10 +168,9 @@ export function DashboardLayout() {
 								<ErrorBoundary
 									onReset={reset}
 									fallbackRender={({ error, resetErrorBoundary }) => (
-										<ErrorFallback
+										<HotspotsPanelErrorFallback
 											error={error}
 											resetErrorBoundary={resetErrorBoundary}
-											sectionName="File Hotspots"
 										/>
 									)}
 								>
@@ -188,10 +191,9 @@ export function DashboardLayout() {
 								<ErrorBoundary
 									onReset={reset}
 									fallbackRender={({ error, resetErrorBoundary }) => (
-										<ErrorFallback
+										<OverridesPanelErrorFallback
 											error={error}
 											resetErrorBoundary={resetErrorBoundary}
-											sectionName="Recent Overrides"
 										/>
 									)}
 								>
@@ -211,10 +213,9 @@ export function DashboardLayout() {
 							<ErrorBoundary
 								onReset={reset}
 								fallbackRender={({ error, resetErrorBoundary }) => (
-									<ErrorFallback
+									<AuditLogTableErrorFallback
 										error={error}
 										resetErrorBoundary={resetErrorBoundary}
-										sectionName="Audit Log"
 									/>
 								)}
 							>
