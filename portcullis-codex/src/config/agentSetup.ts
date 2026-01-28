@@ -1,13 +1,14 @@
 /**
  * Codex CLI agent setup
  *
- * Installs the Portcullis agent instructions into ~/.codex/AGENTS.md,
- * which is where Codex CLI discovers global agent instructions.
+ * Installs the Portcullis agent instructions into both:
+ *   - ~/.codex/AGENTS.md   (global — Codex CLI global agent instructions)
+ *   - <project-root>/AGENTS.md  (project scope — auto-injected during setup)
  *
  * Codex CLI's discovery order:
  *   1. ~/.codex/AGENTS.override.md  (if present)
  *   2. ~/.codex/AGENTS.md           (global — we install here)
- *   3. <git-root>/AGENTS.md  →  <cwd>/AGENTS.md  (project scope)
+ *   3. <git-root>/AGENTS.md  →  <cwd>/AGENTS.md  (project scope — we also install here)
  *
  * We use section markers (<!-- BEGIN/END PORTCULLIS -->) so that
  * portcullis setup can merge with existing user instructions without
@@ -214,6 +215,116 @@ export function setupCodexAgent(
   // Ensure ~/.codex/ exists
   if (!fs.existsSync(codexDir)) {
     fs.mkdirSync(codexDir, { recursive: true });
+  }
+
+  const template = loadAgentTemplate();
+  if (options.verbose && template.source !== 'embedded') {
+    console.log(`Using agent template from ${template.source}`);
+  }
+
+  // Read existing content (if any)
+  let existing = '';
+  if (fs.existsSync(agentPath)) {
+    existing = fs.readFileSync(agentPath, 'utf-8');
+  }
+
+  const hasSection = existing.includes(SECTION_BEGIN);
+
+  if (hasSection && !options.force) {
+    return { installed: false, path: agentPath };
+  }
+
+  let newContent: string;
+  if (hasSection) {
+    // Replace existing Portcullis section (--force)
+    const beginIdx = existing.indexOf(SECTION_BEGIN);
+    const endIdx = existing.indexOf(SECTION_END);
+    const endOfMarker = endIdx >= 0 ? endIdx + SECTION_END.length : existing.length;
+    newContent =
+      existing.slice(0, beginIdx).trimEnd() +
+      '\n\n' +
+      template.content.trim() +
+      '\n' +
+      existing.slice(endOfMarker).trimStart();
+    newContent = newContent.trim() + '\n';
+  } else if (existing.trim()) {
+    // Append to existing instructions
+    newContent = existing.trimEnd() + '\n\n' + template.content.trim() + '\n';
+  } else {
+    // Fresh file
+    newContent = template.content.trim() + '\n';
+  }
+
+  fs.writeFileSync(agentPath, newContent, 'utf-8');
+  return { installed: true, path: agentPath };
+}
+
+/**
+ * Find the project root by walking up from cwd looking for a .git directory.
+ * Returns null if no git root is found within MAX_DEPTH levels.
+ */
+function findProjectRoot(startDir: string = process.cwd()): string | null {
+  const MAX_DEPTH = 20;
+  let currentDir = startDir;
+
+  for (let depth = 0; depth < MAX_DEPTH; depth++) {
+    if (fs.existsSync(path.join(currentDir, '.git'))) {
+      return currentDir;
+    }
+    const parentDir = path.dirname(currentDir);
+    if (parentDir === currentDir) {
+      break;
+    }
+    currentDir = parentDir;
+  }
+
+  return null;
+}
+
+/**
+ * Get the path to <project-root>/AGENTS.md.
+ * Returns null if not inside a git repository.
+ */
+export function getProjectAgentPath(startDir?: string): string | null {
+  const projectRoot = findProjectRoot(startDir);
+  if (!projectRoot) {
+    return null;
+  }
+  return path.join(projectRoot, CODEX_AGENTS_FILE);
+}
+
+/**
+ * Check whether Portcullis instructions are already present in
+ * <project-root>/AGENTS.md.
+ */
+export function isProjectAgentConfigured(startDir?: string): boolean {
+  const agentPath = getProjectAgentPath(startDir);
+  if (!agentPath || !fs.existsSync(agentPath)) {
+    return false;
+  }
+  try {
+    const content = fs.readFileSync(agentPath, 'utf-8');
+    return content.includes(SECTION_BEGIN);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Install or update the Portcullis section in <project-root>/AGENTS.md.
+ *
+ * Uses the same merge logic as setupCodexAgent:
+ * - If the file doesn't exist, creates it with the Portcullis section.
+ * - If it exists but has no Portcullis section, appends it.
+ * - If it exists and already has the section, replaces it (when force=true)
+ *   or skips (when force=false).
+ */
+export function setupProjectAgent(
+  options: AgentSetupOptions = {}
+): { installed: boolean; path: string | null } {
+  const agentPath = getProjectAgentPath();
+  if (!agentPath) {
+    return { installed: false, path: null };
   }
 
   const template = loadAgentTemplate();

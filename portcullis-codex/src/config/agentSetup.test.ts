@@ -8,6 +8,9 @@ import {
   getCodexAgentPath,
   isCodexAgentConfigured,
   setupCodexAgent,
+  getProjectAgentPath,
+  isProjectAgentConfigured,
+  setupProjectAgent,
 } from './agentSetup.js';
 
 const originalHome = process.env.HOME;
@@ -120,5 +123,76 @@ test('setupCodexAgent replaces existing section with force', () => {
   assert.match(secondContent, /<!-- BEGIN PORTCULLIS -->/);
   // Should only have one BEGIN marker (replaced, not duplicated)
   const beginCount = (secondContent.match(/<!-- BEGIN PORTCULLIS -->/g) || []).length;
+  assert.equal(beginCount, 1, 'Should have exactly one BEGIN marker after force replace');
+});
+
+// ── Project-root AGENTS.md tests ────────────────────────────────────
+
+test('setupProjectAgent writes AGENTS.md to project root with .git dir', () => {
+  // Create a fake git repo in tempRepo
+  fs.mkdirSync(path.join(tempRepo, '.git'), { recursive: true });
+  process.chdir(tempRepo);
+
+  const result = setupProjectAgent();
+  assert.equal(result.installed, true);
+  assert.ok(result.path, 'Expected a non-null path');
+  assert.ok(result.path!.endsWith('AGENTS.md'), `Expected AGENTS.md, got ${result.path}`);
+  assert.equal(result.path, path.join(tempRepo, 'AGENTS.md'));
+
+  const content = fs.readFileSync(result.path!, 'utf-8');
+  assert.match(content, /<!-- BEGIN PORTCULLIS -->/);
+  assert.match(content, /<!-- END PORTCULLIS -->/);
+  assert.match(content, /Portcullis Principal Engineer/);
+});
+
+test('setupProjectAgent returns null path when no git repo found', () => {
+  // chdir to a directory with no .git
+  process.chdir(tempHome);
+
+  const result = setupProjectAgent();
+  assert.equal(result.installed, false);
+  assert.equal(result.path, null);
+});
+
+test('setupProjectAgent skips overwrite without force', () => {
+  fs.mkdirSync(path.join(tempRepo, '.git'), { recursive: true });
+  process.chdir(tempRepo);
+
+  setupProjectAgent();
+  const result = setupProjectAgent();
+
+  assert.equal(result.installed, false);
+  assert.equal(isProjectAgentConfigured(), true);
+});
+
+test('setupProjectAgent appends to existing project AGENTS.md', () => {
+  fs.mkdirSync(path.join(tempRepo, '.git'), { recursive: true });
+  fs.writeFileSync(
+    path.join(tempRepo, 'AGENTS.md'),
+    '# Project Instructions\n\nUse ESLint.\n',
+    'utf-8'
+  );
+  process.chdir(tempRepo);
+
+  const result = setupProjectAgent();
+  assert.equal(result.installed, true);
+
+  const content = fs.readFileSync(path.join(tempRepo, 'AGENTS.md'), 'utf-8');
+  assert.match(content, /Project Instructions/);
+  assert.match(content, /Use ESLint/);
+  assert.match(content, /<!-- BEGIN PORTCULLIS -->/);
+  assert.match(content, /Portcullis Principal Engineer/);
+});
+
+test('setupProjectAgent replaces existing section with force', () => {
+  fs.mkdirSync(path.join(tempRepo, '.git'), { recursive: true });
+  process.chdir(tempRepo);
+
+  setupProjectAgent();
+  const result = setupProjectAgent({ force: true });
+  assert.equal(result.installed, true);
+
+  const content = fs.readFileSync(path.join(tempRepo, 'AGENTS.md'), 'utf-8');
+  const beginCount = (content.match(/<!-- BEGIN PORTCULLIS -->/g) || []).length;
   assert.equal(beginCount, 1, 'Should have exactly one BEGIN marker after force replace');
 });
