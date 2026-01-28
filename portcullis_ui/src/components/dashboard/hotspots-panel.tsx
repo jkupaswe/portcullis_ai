@@ -1,7 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { HOTSPOT_STATUS } from "@/lib/constants/dashboard";
 import { hotspotsQueryOptions } from "@/lib/queries/dashboard-queries";
 import { cn } from "@/lib/utils";
@@ -24,9 +23,10 @@ interface HotspotRowProps {
 /**
  * Panel showing files ranked by HIGH/CRITICAL event count.
  * Clicking a file filters the audit log to that file.
+ * Uses useSuspenseQuery - loading state is handled by parent Suspense boundary.
  */
 export function HotspotsPanel({ filters, onFileClick }: HotspotsPanelProps) {
-	const { data, isLoading } = useQuery(
+	const { data } = useSuspenseQuery(
 		hotspotsQueryOptions({
 			timeRange: filters.timeRange,
 			riskLevels: filters.riskLevels,
@@ -39,19 +39,7 @@ export function HotspotsPanel({ filters, onFileClick }: HotspotsPanelProps) {
 			<CardHeader className="pb-3 flex-shrink-0">
 				<CardTitle className="text-lg">Hotspots</CardTitle>
 			</CardHeader>
-			{isLoading ? (
-				<CardContent className="overflow-y-auto flex-1 min-h-0 pt-0">
-					<div className="space-y-3">
-						{Array.from({ length: 5 }).map((_, i) => (
-							<Skeleton
-								key={i}
-								className="h-8 w-full"
-								data-testid={`hotspot-skeleton-${i}`}
-							/>
-						))}
-					</div>
-				</CardContent>
-			) : data && data.length > 0 ? (
+			{data.length > 0 ? (
 				<CardContent className="overflow-y-auto flex-1 min-h-0 pt-0">
 					<div className="space-y-2">
 						{data.map((hotspot) => (

@@ -1,11 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { RiskBadge } from "./risk-badge";
 import { recentOverridesQueryOptions } from "@/lib/queries/dashboard-queries";
 import type { DashboardFilters, RiskEvent } from "@/types/dashboard";
+import { RiskBadge } from "./risk-badge";
 
 interface OverridesPanelProps {
 	/** Current filter state for the dashboard */
@@ -14,12 +13,14 @@ interface OverridesPanelProps {
 
 /**
  * Panel showing the 5 most recent override events.
+ * Uses useSuspenseQuery - loading state is handled by parent Suspense boundary.
  */
 export function OverridesPanel({ filters }: OverridesPanelProps) {
-	const { data, isLoading } = useQuery(
+	const { data } = useSuspenseQuery(
 		recentOverridesQueryOptions({
 			timeRange: filters.timeRange,
 			riskLevels: filters.riskLevels,
+			actionTypes: filters.actionTypes,
 			fileFilter: filters.fileFilter,
 		}),
 	);
@@ -29,19 +30,7 @@ export function OverridesPanel({ filters }: OverridesPanelProps) {
 			<CardHeader className="pb-3 flex-shrink-0">
 				<CardTitle className="text-lg">Recent Overrides</CardTitle>
 			</CardHeader>
-			{isLoading ? (
-				<CardContent className="overflow-y-auto flex-1 min-h-0">
-					<div className="space-y-3">
-						{Array.from({ length: 3 }).map((_, i) => (
-							<Skeleton
-								key={i}
-								className="h-16 w-full"
-								data-testid={`override-skeleton-${i}`}
-							/>
-						))}
-					</div>
-				</CardContent>
-			) : data && data.length > 0 ? (
+			{data.length > 0 ? (
 				<CardContent className="overflow-y-auto flex-1 min-h-0">
 					<div className="space-y-3">
 						{data.map((event) => (

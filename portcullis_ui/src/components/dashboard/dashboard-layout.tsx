@@ -1,16 +1,22 @@
-import { useSearch, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-
-import { DashboardHeader } from "./dashboard-header";
-import { StatsRow } from "./stats-row";
-import { RiskDistributionBar } from "./risk-distribution-bar";
-import { HotspotsPanel } from "./hotspots-panel";
-import { OverridesPanel } from "./overrides-panel";
-import { AuditLogTable } from "./audit-log-table";
-
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Suspense } from "react";
 import { hotspotsQueryOptions } from "@/lib/queries/dashboard-queries";
 import type { DashboardSearch } from "@/routes/index";
 import type { DashboardFilters } from "@/types/dashboard";
+import { AuditLogTable } from "./audit-log-table";
+import { DashboardHeader } from "./dashboard-header";
+import { HotspotsPanel } from "./hotspots-panel";
+import { OverridesPanel } from "./overrides-panel";
+import { RiskDistributionBar } from "./risk-distribution-bar";
+import { StatsRow } from "./stats-row";
+import {
+	AuditLogTableSkeleton,
+	HotspotsPanelSkeleton,
+	OverridesPanelSkeleton,
+	RiskDistributionSkeleton,
+	StatsRowSkeleton,
+} from "./suspense-fallbacks";
 
 /**
  * Main dashboard layout component.
@@ -38,12 +44,11 @@ export function DashboardLayout() {
 			timeRange: filters.timeRange,
 			riskLevels: filters.riskLevels,
 			actionTypes: filters.actionTypes,
-		})
+		}),
 	);
 
 	// Extract unique file paths from hotspots, sorted by most events
-	const fileList =
-		hotspotsQuery.data?.map((hotspot) => hotspot.filePath) ?? [];
+	const fileList = hotspotsQuery.data?.map((hotspot) => hotspot.filePath) ?? [];
 
 	/**
 	 * Updates the URL search params when filters change.
@@ -107,33 +112,43 @@ export function DashboardLayout() {
 			<main className="container mx-auto px-4 py-6 space-y-6">
 				{/* Risk Distribution Bar */}
 				<section data-testid="risk-distribution-section">
-					<RiskDistributionBar filters={filters} />
+					<Suspense fallback={<RiskDistributionSkeleton />}>
+						<RiskDistributionBar filters={filters} />
+					</Suspense>
 				</section>
 
 				{/* Summary Stats Cards */}
 				<section data-testid="stats-section">
-					<StatsRow filters={filters} />
+					<Suspense fallback={<StatsRowSkeleton />}>
+						<StatsRow filters={filters} />
+					</Suspense>
 				</section>
 
 				{/* Two-column layout: Hotspots and Overrides */}
 				<div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 					<section data-testid="hotspots-section">
-						<HotspotsPanel filters={filters} onFileClick={handleFileClick} />
+						<Suspense fallback={<HotspotsPanelSkeleton />}>
+							<HotspotsPanel filters={filters} onFileClick={handleFileClick} />
+						</Suspense>
 					</section>
 
 					<section data-testid="overrides-section">
-						<OverridesPanel filters={filters} />
+						<Suspense fallback={<OverridesPanelSkeleton />}>
+							<OverridesPanel filters={filters} />
+						</Suspense>
 					</section>
 				</div>
 
 				{/* Audit Log Table */}
 				<section data-testid="audit-log-section">
-					<AuditLogTable
-						filters={filters}
-						onFiltersChange={updateFilters}
-						fileFilter={filters.fileFilter}
-						onClearFileFilter={clearFileFilter}
-					/>
+					<Suspense fallback={<AuditLogTableSkeleton />}>
+						<AuditLogTable
+							filters={filters}
+							onFiltersChange={updateFilters}
+							fileFilter={filters.fileFilter}
+							onClearFileFilter={clearFileFilter}
+						/>
+					</Suspense>
 				</section>
 			</main>
 		</div>

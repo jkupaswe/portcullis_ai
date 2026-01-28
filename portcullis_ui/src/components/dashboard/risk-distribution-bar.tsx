@@ -1,16 +1,15 @@
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, XAxis, YAxis } from "recharts";
 
 import { Card, CardContent } from "@/components/ui/card";
 import {
+	type ChartConfig,
 	ChartContainer,
 	ChartTooltip,
-	type ChartConfig,
 } from "@/components/ui/chart";
-import { Skeleton } from "@/components/ui/skeleton";
-import { riskDistributionQueryOptions } from "@/lib/queries/dashboard-queries";
 import { RISK_LEVEL_COLORS } from "@/lib/constants/dashboard";
+import { riskDistributionQueryOptions } from "@/lib/queries/dashboard-queries";
 import type { DashboardFilters, RiskLevel } from "@/types/dashboard";
 
 interface RiskDistributionBarProps {
@@ -44,11 +43,12 @@ const chartConfig = {
 /**
  * Horizontal stacked bar chart showing the distribution of risk levels.
  * Non-interactive, provides at-a-glance view of risk distribution.
+ * Uses useSuspenseQuery - loading state is handled by parent Suspense boundary.
  */
 export function RiskDistributionBar({ filters }: RiskDistributionBarProps) {
 	const [activeBar, setActiveBar] = useState<RiskLevel | null>(null);
 
-	const { data, isLoading } = useQuery(
+	const { data } = useSuspenseQuery(
 		riskDistributionQueryOptions({
 			timeRange: filters.timeRange,
 			riskLevels: filters.riskLevels,
@@ -57,17 +57,7 @@ export function RiskDistributionBar({ filters }: RiskDistributionBarProps) {
 		}),
 	);
 
-	if (isLoading) {
-		return (
-			<Card data-testid="risk-distribution-loading">
-				<CardContent className="py-4">
-					<Skeleton className="h-12 w-full" />
-				</CardContent>
-			</Card>
-		);
-	}
-
-	if (!data || data.total === 0) {
+	if (data.total === 0) {
 		return (
 			<Card data-testid="risk-distribution-empty">
 				<CardContent className="py-4 text-center text-muted-foreground">

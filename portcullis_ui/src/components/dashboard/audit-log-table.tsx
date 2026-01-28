@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, X } from "lucide-react";
-
+import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
 	Table,
@@ -11,20 +12,17 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
-import { RiskBadge } from "./risk-badge";
+import {
+	ACTION_TYPE_COLORS,
+	AUDIT_LOG_PAGE_SIZE,
+} from "@/lib/constants/dashboard";
+import { auditLogQueryOptions } from "@/lib/queries/dashboard-queries";
+import { cn } from "@/lib/utils";
+import type { DashboardSearch } from "@/routes/index";
+import type { DashboardFilters, RiskEvent } from "@/types/dashboard";
 import { ActionBadge } from "./action-badge";
 import { AuditLogFilters } from "./audit-log-filters";
-import { auditLogQueryOptions } from "@/lib/queries/dashboard-queries";
-import {
-	AUDIT_LOG_PAGE_SIZE,
-	ACTION_TYPE_COLORS,
-} from "@/lib/constants/dashboard";
-import type { DashboardFilters, RiskEvent } from "@/types/dashboard";
-import type { DashboardSearch } from "@/routes/index";
-import { cn } from "@/lib/utils";
+import { RiskBadge } from "./risk-badge";
 
 interface AuditLogTableProps {
 	/** Current filter state */
@@ -39,6 +37,7 @@ interface AuditLogTableProps {
 
 /**
  * Main audit log table with expandable rows, filters, and pagination.
+ * Uses useSuspenseQuery - loading state is handled by parent Suspense boundary.
  */
 export function AuditLogTable({
 	filters,
@@ -48,10 +47,10 @@ export function AuditLogTable({
 }: AuditLogTableProps) {
 	const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
-	const { data, isLoading } = useQuery(auditLogQueryOptions(filters));
+	const { data } = useSuspenseQuery(auditLogQueryOptions(filters));
 
-	const events = data?.events ?? [];
-	const totalCount = data?.totalCount ?? 0;
+	const events = data.events;
+	const totalCount = data.totalCount;
 	const totalPages = Math.ceil(totalCount / AUDIT_LOG_PAGE_SIZE);
 
 	return (
@@ -93,17 +92,7 @@ export function AuditLogTable({
 			</CardHeader>
 
 			<CardContent>
-				{isLoading ? (
-					<div className="space-y-2">
-						{Array.from({ length: 5 }).map((_, i) => (
-							<Skeleton
-								key={i}
-								className="h-12 w-full"
-								data-testid={`audit-skeleton-${i}`}
-							/>
-						))}
-					</div>
-				) : events.length > 0 ? (
+				{events.length > 0 ? (
 					<>
 						<Table>
 							<TableHeader>

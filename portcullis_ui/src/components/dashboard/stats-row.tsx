@@ -1,8 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
-
-import { StatCard } from "./stat-card";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { dashboardStatsQueryOptions } from "@/lib/queries/dashboard-queries";
 import type { DashboardFilters } from "@/types/dashboard";
+import { StatCard } from "./stat-card";
 
 interface StatsRowProps {
 	/** Current filter state for the dashboard */
@@ -12,9 +11,10 @@ interface StatsRowProps {
 /**
  * Row of 4 summary statistic cards for the dashboard.
  * Displays: Changes Analyzed, Override Rate, HIGH/CRITICAL count, Blocks Accepted.
+ * Uses useSuspenseQuery - loading state is handled by parent Suspense boundary.
  */
 export function StatsRow({ filters }: StatsRowProps) {
-	const { data, isLoading } = useQuery(
+	const { data } = useSuspenseQuery(
 		dashboardStatsQueryOptions({
 			timeRange: filters.timeRange,
 			riskLevels: filters.riskLevels,
@@ -37,30 +37,26 @@ export function StatsRow({ filters }: StatsRowProps) {
 		>
 			<StatCard
 				title="Changes Analyzed"
-				value={data?.changesAnalyzed ?? 0}
+				value={data.changesAnalyzed}
 				subtext={timeRangeLabel}
-				isLoading={isLoading}
 				testId="stat-changes-analyzed"
 			/>
 			<StatCard
 				title="Override Rate"
-				value={`${Math.round(data?.overrideRate ?? 0)}%`}
-				subtext={`${data?.overridesCount ?? 0} of ${data?.blocksTotal ?? 0} blocks`}
-				isLoading={isLoading}
+				value={`${Math.round(data.overrideRate)}%`}
+				subtext={`${data.overridesCount} of ${data.blocksTotal} blocks`}
 				testId="stat-override-rate"
 			/>
 			<StatCard
 				title="HIGH / CRITICAL"
-				value={(data?.highCount ?? 0) + (data?.criticalCount ?? 0)}
-				subtext={`${data?.highCount ?? 0} HIGH, ${data?.criticalCount ?? 0} CRITICAL`}
-				isLoading={isLoading}
+				value={data.highCount + data.criticalCount}
+				subtext={`${data.highCount} HIGH, ${data.criticalCount} CRITICAL`}
 				testId="stat-high-critical"
 			/>
 			<StatCard
 				title="Blocks Accepted"
-				value={data?.blocksAccepted ?? 0}
+				value={data.blocksAccepted}
 				subtext="risky changes stopped"
-				isLoading={isLoading}
 				testId="stat-blocks-accepted"
 			/>
 		</div>
