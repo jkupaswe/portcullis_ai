@@ -4,10 +4,10 @@
  */
 
 import {
-	transformRiskAssessedEvent,
+	parsePostHogTimestamp,
 	transformClearanceOverrideEvent,
 	transformEventRows,
-	parsePostHogTimestamp,
+	transformRiskAssessedEvent,
 } from "./transform";
 import type { PostHogEventRow } from "./types";
 
@@ -36,9 +36,18 @@ console.assert(riskEvent.id === "RA-12345678", "ID should match");
 console.assert(riskEvent.riskLevel === "high", "Risk level should match");
 console.assert(riskEvent.actionType === "block", "Action type should be block");
 console.assert(riskEvent.isOverride === false, "Should not be override");
-console.assert(riskEvent.primaryFile === "src/auth.py", "Primary file should match");
-console.assert(riskEvent.signals.revertCount === 2, "Revert count should match");
-console.assert(riskEvent.signals.oscillationIndex === 0.8, "Oscillation index should match");
+console.assert(
+	riskEvent.primaryFile === "src/auth.py",
+	"Primary file should match",
+);
+console.assert(
+	riskEvent.signals.revertCount === 2,
+	"Revert count should match",
+);
+console.assert(
+	riskEvent.signals.oscillationIndex === 0.8,
+	"Oscillation index should match",
+);
 console.log("✅ Test 1 passed\n");
 
 // Test 2: Transform clearance_override event
@@ -65,13 +74,31 @@ const mockOverrideRow: PostHogEventRow = [
 const overrideEvent = transformClearanceOverrideEvent(mockOverrideRow);
 console.log("Transformed event:", overrideEvent);
 console.assert(overrideEvent.id === "RA-87654321", "ID should match");
-console.assert(overrideEvent.riskLevel === "critical", "Risk level should match");
-console.assert(overrideEvent.actionType === "override", "Action type should be override");
+console.assert(
+	overrideEvent.riskLevel === "critical",
+	"Risk level should match",
+);
+console.assert(
+	overrideEvent.actionType === "override",
+	"Action type should be override",
+);
 console.assert(overrideEvent.isOverride === true, "Should be override");
-console.assert(overrideEvent.primaryFile === "src/payments.py", "Primary file should match");
-console.assert(overrideEvent.overrideReason === "Reviewed with team lead", "Override reason should match");
-console.assert(overrideEvent.clearanceToken === "CLR-abc123...", "Clearance token should have ellipsis");
-console.assert(overrideEvent.signals.dependentCount === 5, "Dependent count should match");
+console.assert(
+	overrideEvent.primaryFile === "src/payments.py",
+	"Primary file should match",
+);
+console.assert(
+	overrideEvent.overrideReason === "Reviewed with team lead",
+	"Override reason should match",
+);
+console.assert(
+	overrideEvent.clearanceToken === "CLR-abc123...",
+	"Clearance token should have ellipsis",
+);
+console.assert(
+	overrideEvent.signals.dependentCount === 5,
+	"Dependent count should match",
+);
 console.log("✅ Test 2 passed\n");
 
 // Test 3: Transform mixed event rows
@@ -80,8 +107,14 @@ const mixedRows: PostHogEventRow[] = [mockRiskRow, mockOverrideRow];
 const events = transformEventRows(mixedRows);
 console.log(`Transformed ${events.length} events`);
 console.assert(events.length === 2, "Should have 2 events");
-console.assert(events[0].eventType === "risk_assessed", "First should be risk_assessed");
-console.assert(events[1].eventType === "clearance_override", "Second should be clearance_override");
+console.assert(
+	events[0].eventType === "risk_assessed",
+	"First should be risk_assessed",
+);
+console.assert(
+	events[1].eventType === "clearance_override",
+	"Second should be clearance_override",
+);
 console.log("✅ Test 3 passed\n");
 
 // Test 4: Parse PostHog timestamp
@@ -113,7 +146,10 @@ const proceedRow: PostHogEventRow = [
 	}),
 ];
 const proceedEvent = transformRiskAssessedEvent(proceedRow);
-console.assert(proceedEvent.actionType === "proceed", "Action type should be proceed");
+console.assert(
+	proceedEvent.actionType === "proceed",
+	"Action type should be proceed",
+);
 console.log("✅ Test 5 passed\n");
 
 // Test 6: Handle null/undefined values gracefully
@@ -139,10 +175,22 @@ const nullValuesRow: PostHogEventRow = [
 ];
 const nullEvent = transformRiskAssessedEvent(nullValuesRow);
 console.log("Transformed event with nulls:", nullEvent);
-console.assert(nullEvent.primaryFile === "unknown", "Should default to 'unknown' for empty file_names");
-console.assert(nullEvent.changeSummary === "", "Should default to empty string for null change_summary");
-console.assert(nullEvent.synthesis === "", "Should default to empty string for null synthesis");
-console.assert(nullEvent.signals.revertCount === undefined, "Null should become undefined");
+console.assert(
+	nullEvent.primaryFile === "unknown",
+	"Should default to 'unknown' for empty file_names",
+);
+console.assert(
+	nullEvent.changeSummary === "",
+	"Should default to empty string for null change_summary",
+);
+console.assert(
+	nullEvent.synthesis === "",
+	"Should default to empty string for null synthesis",
+);
+console.assert(
+	nullEvent.signals.revertCount === undefined,
+	"Null should become undefined",
+);
 console.log("✅ Test 6 passed\n");
 
 console.log("🎉 All tests passed!");

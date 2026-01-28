@@ -15,21 +15,21 @@
  * @throws {Error} If required environment variables are missing
  */
 function validateConfig(): void {
-  const missing: string[] = [];
+	const missing: string[] = [];
 
-  if (!process.env.POSTHOG_API_KEY) {
-    missing.push("POSTHOG_API_KEY");
-  }
-  if (!process.env.POSTHOG_PROJECT_ID) {
-    missing.push("POSTHOG_PROJECT_ID");
-  }
+	if (!process.env.POSTHOG_API_KEY) {
+		missing.push("POSTHOG_API_KEY");
+	}
+	if (!process.env.POSTHOG_PROJECT_ID) {
+		missing.push("POSTHOG_PROJECT_ID");
+	}
 
-  if (missing.length > 0) {
-    throw new Error(
-      `Missing required PostHog environment variables: ${missing.join(", ")}. ` +
-        `See .env.example for required configuration.`
-    );
-  }
+	if (missing.length > 0) {
+		throw new Error(
+			`Missing required PostHog environment variables: ${missing.join(", ")}. ` +
+				`See .env.example for required configuration.`,
+		);
+	}
 }
 
 /**
@@ -40,8 +40,8 @@ function validateConfig(): void {
  * @throws {Error} If POSTHOG_API_KEY is not set
  */
 export function getPostHogApiKey(): string {
-  validateConfig();
-  return process.env.POSTHOG_API_KEY!;
+	validateConfig();
+	return process.env.POSTHOG_API_KEY!;
 }
 
 /**
@@ -52,8 +52,8 @@ export function getPostHogApiKey(): string {
  * @throws {Error} If POSTHOG_PROJECT_ID is not set
  */
 export function getPostHogProjectId(): string {
-  validateConfig();
-  return process.env.POSTHOG_PROJECT_ID!;
+	validateConfig();
+	return process.env.POSTHOG_PROJECT_ID!;
 }
 
 /**
@@ -63,7 +63,7 @@ export function getPostHogProjectId(): string {
  * @returns The PostHog host URL
  */
 export function getPostHogHost(): string {
-  return process.env.POSTHOG_HOST || "https://us.posthog.com";
+	return process.env.POSTHOG_HOST || "https://us.posthog.com";
 }
 
 /**
@@ -73,7 +73,7 @@ export function getPostHogHost(): string {
  * @throws {Error} If required environment variables are not set
  */
 export function getPostHogQueryUrl(): string {
-  const host = getPostHogHost();
-  const projectId = getPostHogProjectId();
-  return `${host}/api/projects/${projectId}/query/`;
+	const host = getPostHogHost();
+	const projectId = getPostHogProjectId();
+	return `${host}/api/projects/${projectId}/query/`;
 }
