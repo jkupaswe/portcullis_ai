@@ -469,9 +469,9 @@ async def call_tool(name: str, arguments: dict):
                 print(f"[Historepo.AI] Semantic tool '{name}' for repo: {actual_repo_path}", file=sys.stderr)
                 print(f"[Historepo.AI] repo_id={repo_id}, commit={current_commit[:8]}", file=sys.stderr)
 
-                # Try to get cached index
+                # Try to get cached index — use merged multi-language index
                 cache_start = time.time()
-                scip_index = await scip_service.store.get_index(
+                scip_index = await scip_service.store.get_merged_index(
                     repo_id,
                     current_commit
                 ) or {}
@@ -480,6 +480,9 @@ async def call_tool(name: str, arguments: dict):
                 if scip_index and scip_index.get("documents"):
                     sem_telem["cache_hit"] = True
                     sem_telem["index_source"] = "cache"
+                    languages_in_index = scip_index.get("_languages", [])
+                    if languages_in_index:
+                        print(f"[Historepo.AI] Loaded merged index with languages: {languages_in_index}", file=sys.stderr)
                     # Check if resolved names are embedded in cached index
                     if "_resolved_names" in scip_index:
                         sem_telem["resolved_names_loaded"] = True
@@ -505,19 +508,33 @@ async def call_tool(name: str, arguments: dict):
                     index_result = await scip_service.index_current_commit()
                     sem_telem["on_demand_duration_ms"] = (time.time() - on_demand_start) * 1000
 
-                    # Get the first language's index that has documents
-                    on_demand_lang = None
+                    # Merge all language results into a single index
+                    merged_docs = []
+                    merged_resolved = {}
+                    merged_metadata = {}
+                    on_demand_langs = []
                     for lang, data in index_result.items():
                         if isinstance(data, dict) and data.get("documents"):
-                            scip_index = data
-                            on_demand_lang = lang
-                            break
+                            merged_docs.extend(data["documents"])
+                            on_demand_langs.append(lang)
+                            if "_resolved_names" in data:
+                                merged_resolved.update(data["_resolved_names"])
+                            if not merged_metadata:
+                                merged_metadata = data.get("metadata", {})
 
-                    if scip_index and scip_index.get("documents"):
+                    if merged_docs:
+                        scip_index = {
+                            "metadata": merged_metadata,
+                            "documents": merged_docs,
+                            "external_symbols": [],
+                            "_languages": on_demand_langs,
+                        }
+                        if merged_resolved:
+                            scip_index["_resolved_names"] = merged_resolved
                         sem_telem["index_source"] = "on_demand"
-                        # Capture tool_info from on-demand index to see if SCIP or tree-sitter was used
-                        tool_info = scip_index.get("metadata", {}).get("tool_info", {})
+                        tool_info = merged_metadata.get("tool_info", {})
                         sem_telem["index_tool_info"] = str(tool_info.get("name", "unknown"))
+                        print(f"[Historepo.AI] On-demand merged {len(on_demand_langs)} languages: {on_demand_langs}", file=sys.stderr)
                     else:
                         sem_telem["index_source"] = "none"
 
@@ -564,11 +581,28 @@ async def call_tool(name: str, arguments: dict):
                                 print(f"[Historepo.AI] Regenerating index for correct repo...", file=sys.stderr)
                                 scip_index = {}
                                 index_result = await scip_service.index_current_commit()
+                                regen_docs = []
+                                regen_resolved = {}
+                                regen_metadata = {}
+                                regen_langs = []
                                 for lang, data in index_result.items():
                                     if isinstance(data, dict) and data.get("documents"):
-                                        scip_index = data
-                                        sem_telem["index_source"] = "on_demand_regen"
-                                        break
+                                        regen_docs.extend(data["documents"])
+                                        regen_langs.append(lang)
+                                        if "_resolved_names" in data:
+                                            regen_resolved.update(data["_resolved_names"])
+                                        if not regen_metadata:
+                                            regen_metadata = data.get("metadata", {})
+                                if regen_docs:
+                                    scip_index = {
+                                        "metadata": regen_metadata,
+                                        "documents": regen_docs,
+                                        "external_symbols": [],
+                                        "_languages": regen_langs,
+                                    }
+                                    if regen_resolved:
+                                        scip_index["_resolved_names"] = regen_resolved
+                                    sem_telem["index_source"] = "on_demand_regen"
 
                 # Capture final index stats
                 if scip_index and scip_index.get("documents"):

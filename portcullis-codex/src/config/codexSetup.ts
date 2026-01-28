@@ -240,13 +240,16 @@ async function indexHeadCommit(options: { verbose?: boolean }): Promise<void> {
     if (stdout) {
       try {
         const summary = JSON.parse(stdout);
+        const langsList = summary.languages?.length
+          ? ` [${summary.languages.join(', ')}]`
+          : '';
         if (summary.status === 'already_indexed') {
           console.log(
-            `   ✓ HEAD already indexed (${summary.documents} docs, ${summary.symbols} symbols)`
+            `   ✓ HEAD already indexed${langsList} (${summary.documents} docs, ${summary.symbols} symbols)`
           );
         } else if (summary.status === 'indexed') {
           console.log(
-            `   ✓ HEAD indexed in ${summary.duration_s}s (${summary.documents} docs, ${summary.symbols} symbols)`
+            `   ✓ HEAD indexed in ${summary.duration_s}s${langsList} (${summary.documents} docs, ${summary.symbols} symbols)`
           );
         }
       } catch {
