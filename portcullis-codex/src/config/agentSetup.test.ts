@@ -8,7 +8,6 @@ import {
   getCodexAgentPath,
   isCodexAgentConfigured,
   setupCodexAgent,
-  getProjectAgentPath,
   isProjectAgentConfigured,
   setupProjectAgent,
 } from './agentSetup.js';
