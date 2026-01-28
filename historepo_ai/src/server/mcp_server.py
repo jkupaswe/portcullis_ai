@@ -46,6 +46,9 @@ from services.sentinel import create_sentinel_service
 from server.agentic_tools import get_agentic_tools, handle_agentic_tool
 from server.agentic_router import get_agentic_router
 
+# Original core tools (extracted for discoverability)
+from server.original_tools import get_original_tools
+
 # Initialize MCP Server
 server = Server("historepo-ai")
 
@@ -305,127 +308,9 @@ def get_services(repo_path: str = None):
 @server.list_tools()
 async def list_tools():
     """Expose available tools to GitHub Copilot."""
-    tools = [
-        # === Original Tools ===
-        Tool(
-            name="get_file_history",
-            description="Returns the commit history and evolution story of a specific file.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "file_path": {"type": "string", "description": "Path to the file"},
-                    "repo_path": {"type": "string", "description": "Repository path", "default": "."}
-                },
-                "required": ["file_path"]
-            }
-        ),
-        Tool(
-            name="get_commit_intent",
-            description="Analyzes a specific commit and explains the business intent.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "commit_hash": {"type": "string", "description": "The commit SHA"},
-                    "repo_path": {"type": "string", "default": "."}
-                },
-                "required": ["commit_hash"]
-            }
-        ),
-        Tool(
-            name="get_recent_changes",
-            description="Returns a narrative summary of recent commits.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "repo_path": {"type": "string", "default": "."},
-                    "limit": {"type": "integer", "default": 10}
-                }
-            }
-        ),
-        Tool(
-            name="get_impact_analysis",
-            description="Analyzes temporal coupling to identify files that frequently change together.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "file_path": {"type": "string", "description": "Path to the file"},
-                    "repo_path": {"type": "string", "default": "."},
-                    "threshold": {"type": "number", "default": 50}
-                },
-                "required": ["file_path"]
-            }
-        ),
-        Tool(
-            name="get_living_legend",
-            description="Returns an AI-generated narrative story of how a file evolved over time.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "file_path": {"type": "string"},
-                    "repo_path": {"type": "string", "default": "."}
-                },
-                "required": ["file_path"]
-            }
-        ),
-        Tool(
-            name="get_file_summary",
-            description="Get a quick one-line summary of a file's history.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "file_path": {"type": "string"},
-                    "repo_path": {"type": "string", "default": "."}
-                },
-                "required": ["file_path"]
-            }
-        ),
-        Tool(
-            name="get_coupling_stats",
-            description="Get statistics about file coupling in the repository.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "repo_path": {"type": "string", "default": "."}
-                }
-            }
-        ),
-        Tool(
-            name="historepo_status",
-            description="Check the status of Historepo.AI services and configuration.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "repo_path": {"type": "string", "default": "."}
-                }
-            }
-        ),
-        Tool(
-            name="search_commits_by_author",
-            description="Search for commits by a specific author name.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "author_name": {"type": "string", "description": "Name of the commit author"},
-                    "repo_path": {"type": "string", "description": "Repository path", "default": "."},
-                    "limit": {"type": "integer", "description": "Maximum number of commits to return", "default": 20}
-                },
-                "required": ["author_name"]
-            }
-        ),
-        Tool(
-            name="get_file_blame",
-            description="Get blame/annotation information for a file, showing who last modified each line.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "file_path": {"type": "string", "description": "Path to the file"},
-                    "repo_path": {"type": "string", "description": "Repository path", "default": "."}
-                },
-                "required": ["file_path"]
-            }
-        )
-    ]
-    
+    # Start with original core tools (extracted to original_tools.py for discoverability)
+    tools = list(get_original_tools())
+
     # Add SCIP tools
     tools.extend(get_scip_tools())
     
@@ -543,47 +428,138 @@ async def call_tool(name: str, arguments: dict):
     semantic_tool_names = [t.name for t in get_semantic_tools()]
     if name in semantic_tool_names:
         services = get_services(repo_path)
-        
+
         # Get SCIP index for semantic analysis
         scip_service = services.get("scip")
         scip_index = {}
-        
+
+        # --- Telemetry context for semantic tool diagnostics ---
+        sem_telem = {
+            "tool_name": name,
+            "index_source": "none",       # "cache", "on_demand", "on_demand_regen", "none"
+            "cache_hit": False,
+            "on_demand_invoked": False,
+            "on_demand_duration_ms": 0.0,
+            "cache_lookup_duration_ms": 0.0,
+            "resolved_names_loaded": False,
+            "resolved_names_source": "none",  # "cache_index_embedded", "separate_file", "none"
+            "resolved_names_count": 0,
+            "documents_count": 0,
+            "total_symbols_in_index": 0,
+            "index_tool_info": "",
+            "commit_hash_prefix": "",
+            "repo_id": "",
+            "scip_service_available": scip_service is not None,
+            "error": None,
+            "error_type": None,
+            "wrong_repo_detected": False,
+        }
+
         if scip_service:
             try:
                 # Get the current commit's index
                 current_commit = services["git"].repo.head.commit.hexsha
-                
+
                 # IMPORTANT: Use the correct repo_id for this repository
                 repo_id = scip_service.repo_id
                 actual_repo_path = services["repo_path"]
-                
+                sem_telem["commit_hash_prefix"] = current_commit[:8]
+                sem_telem["repo_id"] = repo_id
+
                 print(f"[Historepo.AI] Semantic tool '{name}' for repo: {actual_repo_path}", file=sys.stderr)
                 print(f"[Historepo.AI] repo_id={repo_id}, commit={current_commit[:8]}", file=sys.stderr)
-                
-                # Try to get cached index
-                scip_index = await scip_service.store.get_index(
+
+                # Try to get cached index — use merged multi-language index
+                cache_start = time.time()
+                scip_index = await scip_service.store.get_merged_index(
                     repo_id,
                     current_commit
                 ) or {}
-                
+                sem_telem["cache_lookup_duration_ms"] = (time.time() - cache_start) * 1000
+
+                if scip_index and scip_index.get("documents"):
+                    sem_telem["cache_hit"] = True
+                    sem_telem["index_source"] = "cache"
+                    languages_in_index = scip_index.get("_languages", [])
+                    if languages_in_index:
+                        print(f"[Historepo.AI] Loaded merged index with languages: {languages_in_index}", file=sys.stderr)
+                    # Check if resolved names are embedded in cached index
+                    if "_resolved_names" in scip_index:
+                        sem_telem["resolved_names_loaded"] = True
+                        sem_telem["resolved_names_source"] = "cache_index_embedded"
+                        sem_telem["resolved_names_count"] = len(scip_index.get("_resolved_names", {}))
+
+                if scip_index and "_resolved_names" not in scip_index:
+                    resolved_names = await scip_service.store.get_resolved_names(
+                        repo_id,
+                        current_commit
+                    )
+                    if resolved_names:
+                        scip_index["_resolved_names"] = resolved_names
+                        sem_telem["resolved_names_loaded"] = True
+                        sem_telem["resolved_names_source"] = "separate_file"
+                        sem_telem["resolved_names_count"] = len(resolved_names)
+
                 # If no cached index, try to generate one
                 if not scip_index or not scip_index.get("documents"):
+                    sem_telem["on_demand_invoked"] = True
                     print(f"[Historepo.AI] No cached index for {repo_id}, generating...", file=sys.stderr)
+                    on_demand_start = time.time()
                     index_result = await scip_service.index_current_commit()
-                    
-                    # Get the first language's index that has documents
+                    sem_telem["on_demand_duration_ms"] = (time.time() - on_demand_start) * 1000
+
+                    # Merge all language results into a single index
+                    merged_docs = []
+                    merged_resolved = {}
+                    merged_metadata = {}
+                    on_demand_langs = []
                     for lang, data in index_result.items():
                         if isinstance(data, dict) and data.get("documents"):
-                            scip_index = data
-                            break
-                    
+                            merged_docs.extend(data["documents"])
+                            on_demand_langs.append(lang)
+                            if "_resolved_names" in data:
+                                merged_resolved.update(data["_resolved_names"])
+                            if not merged_metadata:
+                                merged_metadata = data.get("metadata", {})
+
+                    if merged_docs:
+                        scip_index = {
+                            "metadata": merged_metadata,
+                            "documents": merged_docs,
+                            "external_symbols": [],
+                            "_languages": on_demand_langs,
+                        }
+                        if merged_resolved:
+                            scip_index["_resolved_names"] = merged_resolved
+                        sem_telem["index_source"] = "on_demand"
+                        tool_info = merged_metadata.get("tool_info", {})
+                        sem_telem["index_tool_info"] = str(tool_info.get("name", "unknown"))
+                        print(f"[Historepo.AI] On-demand merged {len(on_demand_langs)} languages: {on_demand_langs}", file=sys.stderr)
+                    else:
+                        sem_telem["index_source"] = "none"
+
+                    if scip_index and "_resolved_names" not in scip_index:
+                        resolved_names = await scip_service.store.get_resolved_names(
+                            repo_id,
+                            current_commit
+                        )
+                        if resolved_names:
+                            scip_index["_resolved_names"] = resolved_names
+                            sem_telem["resolved_names_loaded"] = True
+                            sem_telem["resolved_names_source"] = "separate_file"
+                            sem_telem["resolved_names_count"] = len(resolved_names)
+                    elif scip_index and "_resolved_names" in scip_index:
+                        sem_telem["resolved_names_loaded"] = True
+                        sem_telem["resolved_names_source"] = "on_demand_enriched"
+                        sem_telem["resolved_names_count"] = len(scip_index.get("_resolved_names", {}))
+
                     # CRITICAL: Verify the index matches the requested repository
                     if scip_index and scip_index.get("documents"):
                         docs = scip_index.get("documents", [])
                         if docs:
                             first_path = docs[0].get("relative_path", "")
                             print(f"[Historepo.AI] Index contains {len(docs)} documents, first: {first_path}", file=sys.stderr)
-                            
+
                             # Validate that documents belong to the correct repository
                             # Check if any document path suggests wrong repo
                             wrong_repo_indicators = []
@@ -594,28 +570,65 @@ async def call_tool(name: str, arguments: dict):
                                     wrong_repo_indicators.append(doc_path)
                                 elif "optimize" in actual_repo_path.lower() and "historepo" in doc_path.lower():
                                     wrong_repo_indicators.append(doc_path)
-                            
+
                             if wrong_repo_indicators:
+                                sem_telem["wrong_repo_detected"] = True
                                 print(f"[Historepo.AI] ⚠️ Index mismatch detected! Paths suggest wrong repo:", file=sys.stderr)
                                 for p in wrong_repo_indicators:
                                     print(f"[Historepo.AI]   - {p}", file=sys.stderr)
-                                
+
                                 # Clear the bad index and regenerate
                                 print(f"[Historepo.AI] Regenerating index for correct repo...", file=sys.stderr)
                                 scip_index = {}
                                 index_result = await scip_service.index_current_commit()
+                                regen_docs = []
+                                regen_resolved = {}
+                                regen_metadata = {}
+                                regen_langs = []
                                 for lang, data in index_result.items():
                                     if isinstance(data, dict) and data.get("documents"):
-                                        scip_index = data
-                                        break
-                                        
+                                        regen_docs.extend(data["documents"])
+                                        regen_langs.append(lang)
+                                        if "_resolved_names" in data:
+                                            regen_resolved.update(data["_resolved_names"])
+                                        if not regen_metadata:
+                                            regen_metadata = data.get("metadata", {})
+                                if regen_docs:
+                                    scip_index = {
+                                        "metadata": regen_metadata,
+                                        "documents": regen_docs,
+                                        "external_symbols": [],
+                                        "_languages": regen_langs,
+                                    }
+                                    if regen_resolved:
+                                        scip_index["_resolved_names"] = regen_resolved
+                                    sem_telem["index_source"] = "on_demand_regen"
+
+                # Capture final index stats
+                if scip_index and scip_index.get("documents"):
+                    docs = scip_index.get("documents", [])
+                    sem_telem["documents_count"] = len(docs)
+                    sym_count = 0
+                    for d in docs:
+                        sym_count += len(d.get("symbols", []))
+                    sem_telem["total_symbols_in_index"] = sym_count
+                    if not sem_telem["index_tool_info"]:
+                        tool_info = scip_index.get("metadata", {}).get("tool_info", {})
+                        sem_telem["index_tool_info"] = str(tool_info.get("name", "unknown"))
+
             except Exception as e:
+                sem_telem["error"] = str(e)[:200]
+                sem_telem["error_type"] = type(e).__name__
                 print(f"[Historepo.AI] Failed to get SCIP index: {e}", file=sys.stderr)
                 traceback.print_exc()
-            
+
+        # Emit the index-lookup telemetry event
+        telemetry.capture("semantic_tool_index_lookup", sem_telem)
+
         # Final validation before calling semantic tool
         if not scip_index or not scip_index.get("documents"):
             telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
+            telemetry.flush()
             return [TextContent(
                 type="text",
                 text=f"❌ **No SCIP Index Available**\n\n"
@@ -625,6 +638,7 @@ async def call_tool(name: str, arguments: dict):
 
         result = await handle_semantic_tool(name, arguments, scip_index, services["repo_path"])
         telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
+        telemetry.flush()
         return result
     
     # Check if it's a sentinel tool (NEW)
@@ -712,6 +726,28 @@ async def call_tool(name: str, arguments: dict):
             status += f"- Temporal Index Service: ✅ Active\n"
         else:
             status += f"- Temporal Index Service: ❌ Not available\n"
+
+        # Active jobs (auto-indexing, full analysis, etc.)
+        try:
+            from server.agentic_router import get_agentic_router
+            router = get_agentic_router()
+            active_jobs = router.get_active_jobs()
+            if active_jobs:
+                status += "\n## Active Jobs\n\n"
+                for job in active_jobs:
+                    pct = job['progress'] * 100
+                    elapsed = job['elapsed_seconds']
+                    msg = job.get('message') or 'Starting…'
+                    status += (
+                        f"- **{job['state'].upper()}** `{job['job_id']}` — "
+                        f"{pct:.0f}% ({elapsed:.0f}s elapsed)\n"
+                        f"  {msg}\n"
+                        f"  → Poll with: `historepo_check_job_status` job_id=\"{job['job_id']}\"\n\n"
+                    )
+            else:
+                status += "\n## Active Jobs\n\nNo jobs running.\n"
+        except Exception:
+            pass  # Router not available yet; skip jobs section
 
         telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
         return [TextContent(type="text", text=status)]
@@ -1020,16 +1056,185 @@ async def call_tool(name: str, arguments: dict):
     #     )]
 
 
+# Tracks the auto-index job ID so shutdown can cancel it cooperatively
+_auto_index_job_id: str | None = None
+
+
+async def _auto_start_indexing():
+    """
+    Auto-start incremental indexing in the background.
+
+    Guardrails:
+    - Only runs when PORTCULLIS_AUTO_INDEX=true
+    - Only runs when a git repo is detected
+    - Backs off on repeated failures (waits 5 minutes after last failure)
+    - Non-blocking: failures are logged but never surface to the user
+    - Cancellable via historepo_cancel_job MCP tool
+    """
+    global _auto_index_job_id
+    import json
+    import tempfile
+    from pathlib import Path
+
+    # Check opt-in
+    auto_index = os.environ.get('PORTCULLIS_AUTO_INDEX', '').lower()
+    if auto_index not in ('true', '1', 'yes'):
+        return
+
+    # Small delay to let the MCP handshake complete
+    await asyncio.sleep(2)
+
+    # Resolve repo path
+    repo_path = os.environ.get('HISTOREPO_AUTO_REPO') or os.environ.get('PORTCULLIS_AUTO_REPO') or os.getcwd()
+    git_root = _find_git_root(repo_path)
+    if not git_root:
+        print("[portcullis] Auto-index skipped: no git repository detected", file=sys.stderr)
+        return
+
+    # Backoff check — skip if last failure was less than 5 minutes ago
+    backoff_file = Path(tempfile.gettempdir()) / f"portcullis-autoindex-backoff-{hash(git_root) & 0xFFFFFFFF:08x}.json"
+    try:
+        if backoff_file.exists():
+            backoff_data = json.loads(backoff_file.read_text())
+            last_failure = backoff_data.get('last_failure', 0)
+            if time.time() - last_failure < 300:  # 5 minute backoff
+                print(
+                    f"[portcullis] Auto-index skipped: backing off after recent failure "
+                    f"({int(time.time() - last_failure)}s ago)",
+                    file=sys.stderr
+                )
+                return
+    except Exception:
+        pass  # Corrupt or unreadable backoff file — ignore and proceed
+
+    print(f"[portcullis] Auto-starting incremental indexing for {git_root}...", file=sys.stderr)
+
+    try:
+        # Run get_services in a thread executor to avoid blocking the
+        # asyncio event loop.  get_services() is a heavy synchronous call
+        # (initializes GitService, LLMService, SCIPService, etc.) and would
+        # prevent the MCP server from responding to the initialize handshake
+        # if executed directly on the event loop.
+        loop = asyncio.get_running_loop()
+        services = await loop.run_in_executor(None, get_services, git_root)
+        temporal = services.get("temporal")
+        if not temporal:
+            print("[portcullis] Auto-index skipped: temporal service not available", file=sys.stderr)
+            return
+
+        # Use the agentic router's job system for tracking and cancellation
+        router = get_agentic_router()
+        job_id = router.create_job("auto_index")
+        _auto_index_job_id = job_id
+
+        def progress_callback(progress: float, message: str = ""):
+            router.update_job_progress(job_id, progress, message)
+            if message:
+                print(f"[portcullis] Indexing: {progress*100:.0f}% — {message}", file=sys.stderr)
+
+        def cancel_check() -> bool:
+            """Check whether the auto-index job has been cancelled."""
+            return router.is_job_cancelled(job_id)
+
+        async def do_analysis():
+            return await temporal.analyze_repository(
+                max_commits=100,
+                incremental=True,  # Always incremental for auto-start
+                progress_callback=progress_callback,
+                cancel_check=cancel_check
+            )
+
+        # Run the async analysis in a background thread (the executor
+        # needs its own event loop since the main loop is busy with MCP)
+        def sync_wrapper():
+            loop = asyncio.new_event_loop()
+            try:
+                return loop.run_until_complete(do_analysis())
+            finally:
+                loop.close()
+
+        router.start_job(job_id, sync_wrapper)
+        print(f"[portcullis] Auto-index job started: {job_id}", file=sys.stderr)
+
+        # Clear backoff file on successful start
+        try:
+            if backoff_file.exists():
+                backoff_file.unlink()
+        except Exception:
+            pass  # Best-effort cleanup; backoff file is non-critical
+
+    except Exception as e:
+        print(f"[portcullis] Auto-index failed: {e}", file=sys.stderr)
+        # Record failure for backoff
+        try:
+            backoff_file.write_text(json.dumps({
+                'last_failure': time.time(),
+                'error': str(e)
+            }))
+        except Exception:
+            pass  # Cannot persist backoff state; next startup will retry
+
+
 async def main():
     """Run the MCP server with stdio transport."""
     await _run_startup_cleanup()
 
     async with stdio_server() as (read_stream, write_stream):
-        await server.run(
-            read_stream, 
-            write_stream, 
-            server.create_initialization_options()
-        )
+        # Redirect sys.stdout → sys.stderr so that any stray print()
+        # calls in service code write to stderr instead of corrupting
+        # the MCP JSON-RPC protocol on stdout.  The stdio_server()
+        # context manager has already captured sys.stdout.buffer for
+        # protocol I/O, so this redirect is safe.
+        _original_stdout = sys.stdout
+        sys.stdout = sys.stderr
+
+        # Start auto-indexing in the background (non-blocking)
+        auto_index_task = asyncio.create_task(_auto_start_indexing())
+        try:
+            await server.run(
+                read_stream,
+                write_stream,
+                server.create_initialization_options()
+            )
+        finally:
+            sys.stdout = _original_stdout
+            await _shutdown_cleanup(auto_index_task)
+
+
+async def _shutdown_cleanup(auto_index_task: asyncio.Task) -> None:
+    """Graceful shutdown: cancel running jobs and clean up worktrees."""
+    # 1. Signal cooperative cancellation via the router so the analysis
+    #    loop checks cancel_check() and exits cleanly (with worktree
+    #    cleanup in its own finally blocks).
+    if _auto_index_job_id:
+        try:
+            router = get_agentic_router()
+            router.cancel_job(_auto_index_job_id)
+            print("[portcullis] Shutdown: cancelled auto-index job", file=sys.stderr)
+        except Exception:
+            pass  # Router may not be initialised if startup failed early
+
+    # 2. Cancel the asyncio task (belt-and-suspenders alongside the
+    #    cooperative cancel above).
+    if not auto_index_task.done():
+        auto_index_task.cancel()
+    try:
+        await auto_index_task
+    except (asyncio.CancelledError, Exception):
+        pass  # Expected during shutdown
+
+    # 3. Run worktree garbage collection so we don't leave orphans in /tmp.
+    try:
+        from services.temporal.worktree_gc import WorktreeGarbageCollector
+        gc = WorktreeGarbageCollector()
+        stats = await gc.collect_garbage(max_age_hours=0)  # age=0 → clean ALL
+        if stats and stats.get('total_removed', 0) > 0:
+            print(
+                f"[portcullis] Shutdown: cleaned {stats['total_removed']} worktrees",
+                file=sys.stderr
+            )
+    except Exception:
+        pass  # Best-effort; don't block shutdown
 
 
 if __name__ == "__main__":

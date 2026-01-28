@@ -4,12 +4,14 @@ import os
 import json
 import gzip
 import hashlib
+import time as _time
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Dict, List, Tuple, Optional, Any
 from dataclasses import dataclass, asdict
 
 from .base_store import BaseStore
+from telemetry import telemetry
 
 
 @dataclass
@@ -61,9 +63,19 @@ class SCIPStore(BaseStore):
         """Get storage path for a repository."""
         return self.base_path / repo_id
     
-    def _get_index_path(self, repo_id: str, commit_hash: str) -> Path:
-        """Get path for a specific commit's index."""
+    def _get_index_path(self, repo_id: str, commit_hash: str, language: str = None) -> Path:
+        """Get path for a specific commit's index.
+
+        Args:
+            repo_id: Repository identifier
+            commit_hash: Git commit hash
+            language: Optional language identifier. When provided, returns
+                      language-specific path (e.g. 682b2e1d.python.scip.gz).
+                      When None, returns legacy path (682b2e1d.scip.gz).
+        """
         repo_path = self._get_repo_path(repo_id)
+        if language:
+            return repo_path / "commits" / f"{commit_hash[:8]}.{language}.scip.gz"
         return repo_path / "commits" / f"{commit_hash[:8]}.scip.gz"
     
     def _get_temporal_path(self, repo_id: str) -> Path:
@@ -177,11 +189,36 @@ class SCIPStore(BaseStore):
         repo_id: str,
         commit_hash: str,
         index_data: Dict[str, Any],
-        metadata: SCIPIndexMetadata
+        metadata: SCIPIndexMetadata,
+        language: str = None
     ) -> bool:
-        """Save a SCIP index for a specific commit with atomic write."""
+        """Save a SCIP index for a specific commit with atomic write.
+
+        Args:
+            language: When provided, saves to a language-specific file
+                      (e.g. 682b2e1d.python.scip.gz) so multiple languages
+                      can coexist for the same commit.
+        """
+        t0 = _time.time()
+        store_telem = {
+            "operation": "save_index",
+            "repo_id": repo_id,
+            "commit_hash_prefix": commit_hash[:8] if commit_hash else "",
+            "language": language or metadata.language,
+            "base_path": str(self.base_path),
+            "index_path": "",
+            "documents_count": len(index_data.get("documents", [])),
+            "symbols_count": sum(len(d.get("symbols", [])) for d in index_data.get("documents", [])),
+            "has_resolved_names": "_resolved_names" in index_data,
+            "file_size_bytes": 0,
+            "duration_ms": 0.0,
+            "success": False,
+            "error": None,
+            "error_type": None,
+        }
         try:
-            index_path = self._get_index_path(repo_id, commit_hash)
+            index_path = self._get_index_path(repo_id, commit_hash, language=language or metadata.language)
+            store_telem["index_path"] = str(index_path)
             index_path.parent.mkdir(parents=True, exist_ok=True)
 
             # Write to temporary file first for atomic operation
@@ -191,41 +228,272 @@ class SCIPStore(BaseStore):
 
             # Atomic replace: overwrite existing file atomically on all supported platforms
             os.replace(temp_path, index_path)
+            store_telem["file_size_bytes"] = index_path.stat().st_size
             await self._update_metadata(repo_id, commit_hash, metadata)
+            store_telem["success"] = True
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
             return True
         except Exception as e:
+            store_telem["error"] = str(e)[:200]
+            store_telem["error_type"] = type(e).__name__
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
             print(f"[SCIPStore] Failed to save index: {e}", file=sys.stderr)
             # Clean up temp file if it exists
-            temp_path = self._get_index_path(repo_id, commit_hash).with_suffix('.tmp')
+            temp_path = self._get_index_path(repo_id, commit_hash, language=language or metadata.language).with_suffix('.tmp')
             if temp_path.exists():
                 try:
                     temp_path.unlink()
                 except Exception as cleanup_err:
-                    # Best-effort cleanup; log but do not raise to avoid masking original error
                     print(f"[SCIPStore] Failed to remove temporary index file {temp_path}: {cleanup_err}", file=sys.stderr)
             return False
     
-    async def get_index(self, repo_id: str, commit_hash: str) -> Optional[Dict[str, Any]]:
-        """Retrieve a SCIP index for a specific commit."""
-        index_path = self._get_index_path(repo_id, commit_hash)
-        
+    async def get_index(self, repo_id: str, commit_hash: str, language: str = None) -> Optional[Dict[str, Any]]:
+        """Retrieve a SCIP index for a specific commit.
+
+        Args:
+            language: When provided, loads only the language-specific index.
+                      When None, falls back to the legacy (non-language) file.
+        """
+        t0 = _time.time()
+        store_telem = {
+            "operation": "get_index",
+            "repo_id": repo_id,
+            "commit_hash_prefix": commit_hash[:8] if commit_hash else "",
+            "language": language,
+            "base_path": str(self.base_path),
+            "index_path": "",
+            "index_path_exists": False,
+            "file_size_bytes": 0,
+            "used_glob_fallback": False,
+            "commits_dir_exists": False,
+            "commits_dir_file_count": 0,
+            "commits_dir_files": [],
+            "repo_dir_exists": False,
+            "documents_count": 0,
+            "symbols_count": 0,
+            "has_resolved_names": False,
+            "duration_ms": 0.0,
+            "success": False,
+            "error": None,
+            "error_type": None,
+        }
+
+        index_path = self._get_index_path(repo_id, commit_hash, language=language)
+        store_telem["index_path"] = str(index_path)
+        store_telem["repo_dir_exists"] = self._get_repo_path(repo_id).exists()
+
         if not index_path.exists():
-            # Try short hash
+            # Try short hash glob fallback
+            store_telem["used_glob_fallback"] = True
+            commits_dir = self._get_repo_path(repo_id) / "commits"
+            store_telem["commits_dir_exists"] = commits_dir.exists()
+            if commits_dir.exists():
+                all_files = list(commits_dir.glob("*.scip.gz"))
+                store_telem["commits_dir_file_count"] = len(all_files)
+                store_telem["commits_dir_files"] = [f.name for f in all_files[:20]]
+                if language:
+                    glob_pattern = f"{commit_hash[:8]}.{language}.scip.gz"
+                else:
+                    glob_pattern = f"{commit_hash[:8]}.scip.gz"
+                for f in commits_dir.glob(glob_pattern):
+                    index_path = f
+                    store_telem["index_path"] = str(index_path)
+                    break
+
+        store_telem["index_path_exists"] = index_path.exists()
+
+        if not index_path.exists():
+            # If no language specified and no legacy file, try merged index
+            # so existing callers seamlessly work with new per-language files
+            if language is None:
+                merged = await self.get_merged_index(repo_id, commit_hash)
+                if merged and merged.get("documents"):
+                    store_telem["success"] = True
+                    store_telem["used_glob_fallback"] = True
+                    store_telem["documents_count"] = len(merged.get("documents", []))
+                    store_telem["duration_ms"] = (_time.time() - t0) * 1000
+                    telemetry.capture("scip_store_operation", store_telem)
+                    return merged
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
+            return None
+
+        try:
+            store_telem["file_size_bytes"] = index_path.stat().st_size
+            with gzip.open(index_path, 'rt', encoding='utf-8') as f:
+                data = json.load(f)
+            store_telem["success"] = True
+            docs = data.get("documents", [])
+            store_telem["documents_count"] = len(docs)
+            store_telem["symbols_count"] = sum(len(d.get("symbols", [])) for d in docs)
+            store_telem["has_resolved_names"] = "_resolved_names" in data
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
+            return data
+        except Exception as e:
+            store_telem["error"] = str(e)[:200]
+            store_telem["error_type"] = type(e).__name__
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
+            print(f"[SCIPStore] Failed to load index: {e}")
+            return None
+
+    async def _load_index_file(self, repo_id: str, commit_hash: str) -> Optional[Dict[str, Any]]:
+        """Load the legacy (non-language-specific) index file directly.
+
+        This is an internal helper used by get_merged_index to avoid recursion
+        with get_index, which itself falls through to get_merged_index.
+        """
+        index_path = self._get_index_path(repo_id, commit_hash, language=None)
+        if not index_path.exists():
+            # Try glob fallback for short hash
             commits_dir = self._get_repo_path(repo_id) / "commits"
             if commits_dir.exists():
-                for f in commits_dir.glob(f"{commit_hash[:8]}*.scip.gz"):
+                for f in commits_dir.glob(f"{commit_hash[:8]}.scip.gz"):
                     index_path = f
                     break
-        
         if not index_path.exists():
             return None
-        
         try:
             with gzip.open(index_path, 'rt', encoding='utf-8') as f:
                 return json.load(f)
         except Exception as e:
-            print(f"[SCIPStore] Failed to load index: {e}")
+            print(f"[SCIPStore] Failed to load legacy index: {e}", file=sys.stderr)
             return None
+
+    async def get_merged_index(self, repo_id: str, commit_hash: str) -> Optional[Dict[str, Any]]:
+        """Load all language-specific indexes for a commit and merge them.
+
+        This finds all files matching ``{hash[:8]}.*.scip.gz`` (per-language
+        indexes) and merges their documents, symbols, and resolved names into
+        a single unified index so that semantic tools can resolve symbols
+        across all languages in the repository.
+
+        Falls back to the legacy single-file index if no per-language files
+        are found (backward compatibility).
+        """
+        t0 = _time.time()
+        commits_dir = self._get_repo_path(repo_id) / "commits"
+        if not commits_dir.exists():
+            return None
+
+        prefix = commit_hash[:8]
+
+        # Discover per-language index files: {hash}.{lang}.scip.gz
+        lang_files = sorted(commits_dir.glob(f"{prefix}.*.scip.gz"))
+        # Filter out legacy files (exactly {hash}.scip.gz has no lang segment)
+        lang_files = [
+            f for f in lang_files
+            if f.name != f"{prefix}.scip.gz"
+        ]
+
+        if not lang_files:
+            # Fallback: try legacy single-file index directly (avoid recursion)
+            return await self._load_index_file(repo_id, commit_hash)
+
+        merged_docs: List[Dict[str, Any]] = []
+        merged_resolved: Dict[str, Any] = {}
+        merged_external: Dict[str, Dict[str, Any]] = {}  # keyed by symbol for dedup
+        merged_metadata: Dict[str, Any] = {}
+        languages_found: List[str] = []
+
+        for lang_path in lang_files:
+            try:
+                with gzip.open(lang_path, 'rt', encoding='utf-8') as f:
+                    data = json.load(f)
+                docs = data.get("documents", [])
+                if not docs:
+                    continue
+
+                # Extract language from filename: {hash}.{lang}.scip.gz
+                lang = lang_path.name.replace(f"{prefix}.", "").replace(".scip.gz", "")
+                languages_found.append(lang)
+
+                merged_docs.extend(docs)
+
+                # Merge resolved names
+                if "_resolved_names" in data:
+                    merged_resolved.update(data["_resolved_names"])
+
+                # Merge external_symbols, deduplicating by symbol id
+                for ext_sym in data.get("external_symbols", []):
+                    sym_id = ext_sym.get("symbol", "")
+                    if sym_id and sym_id not in merged_external:
+                        merged_external[sym_id] = ext_sym
+
+                # Keep metadata from the first language, merge tool_info
+                if not merged_metadata:
+                    merged_metadata = data.get("metadata", {})
+            except Exception as e:
+                print(f"[SCIPStore] Failed to load language index {lang_path.name}: {e}", file=sys.stderr)
+                continue
+
+        if not merged_docs:
+            # No documents in any per-language file, try legacy (avoid recursion)
+            return await self._load_index_file(repo_id, commit_hash)
+
+        merged_index: Dict[str, Any] = {
+            "metadata": merged_metadata,
+            "documents": merged_docs,
+            "external_symbols": list(merged_external.values()),
+            "_languages": languages_found,
+        }
+        if merged_resolved:
+            merged_index["_resolved_names"] = merged_resolved
+
+        duration_ms = (_time.time() - t0) * 1000
+        telemetry.capture("scip_store_operation", {
+            "operation": "get_merged_index",
+            "repo_id": repo_id,
+            "commit_hash_prefix": prefix,
+            "languages_found": languages_found,
+            "total_documents": len(merged_docs),
+            "total_resolved_names": len(merged_resolved),
+            "duration_ms": duration_ms,
+            "success": True,
+        })
+
+        if len(languages_found) > 1:
+            print(f"[SCIPStore] Merged {len(languages_found)} language indexes: {languages_found} "
+                  f"({len(merged_docs)} docs, {len(merged_resolved)} resolved names)",
+                  file=sys.stderr)
+        return merged_index
+
+    async def get_languages_for_commit(self, repo_id: str, commit_hash: str) -> List[str]:
+        """Get list of languages that have been indexed for a commit.
+
+        A language is considered indexed only if its per-language index file
+        exists **and** contains at least one document.  This keeps behaviour
+        consistent with ``get_merged_index()``, which skips empty per-language
+        indexes.
+        """
+        commits_dir = self._get_repo_path(repo_id) / "commits"
+        if not commits_dir.exists():
+            return []
+
+        prefix = commit_hash[:8]
+        languages: List[str] = []
+        for f in sorted(commits_dir.glob(f"{prefix}.*.scip.gz")):
+            if f.name == f"{prefix}.scip.gz":
+                continue  # Skip legacy non-language file
+            lang = f.name.replace(f"{prefix}.", "").replace(".scip.gz", "")
+            # Validate the file actually contains documents so callers
+            # (e.g. index_head.py) don't skip re-indexing an empty file.
+            try:
+                with gzip.open(f, 'rt', encoding='utf-8') as fh:
+                    index_data = json.load(fh)
+                if not isinstance(index_data, dict):
+                    continue
+                docs = index_data.get("documents")
+                if not docs:
+                    continue
+            except Exception:
+                # Unreadable / malformed — don't claim this language is indexed
+                continue
+            languages.append(lang)
+        return languages
     
     async def _update_metadata(
         self, 
@@ -262,12 +530,17 @@ class SCIPStore(BaseStore):
             json.dump(data, f, indent=2)
     
     async def get_available_commits(self, repo_id: str) -> List[str]:
-        """Get list of commits with stored indices."""
+        """Get list of commits with stored indices (deduplicated across languages)."""
         commits_dir = self._get_repo_path(repo_id) / "commits"
         if not commits_dir.exists():
             return []
-        
-        return [f.stem.replace(".scip", "") for f in commits_dir.glob("*.scip.gz")]
+
+        seen = set()
+        for f in commits_dir.glob("*.scip.gz"):
+            # Extract the commit hash prefix (first 8 chars of the filename)
+            commit_prefix = f.name.split(".")[0]
+            seen.add(commit_prefix)
+        return sorted(seen)
     
     # ============== Temporal Data Storage (NEW) ==============
     
@@ -520,18 +793,46 @@ class SCIPStore(BaseStore):
     ) -> Optional[Dict[str, Dict[str, Any]]]:
         """
         Get cached resolved symbol names for a commit.
-        
+
         Returns None if not cached.
         """
+        t0 = _time.time()
         names_path = self._get_repo_path(repo_id) / "resolved_names" / f"{commit_hash[:8]}.json.gz"
-        
+
+        store_telem = {
+            "operation": "get_resolved_names",
+            "repo_id": repo_id,
+            "commit_hash_prefix": commit_hash[:8] if commit_hash else "",
+            "names_path": str(names_path),
+            "names_path_exists": names_path.exists(),
+            "names_dir_exists": names_path.parent.exists(),
+            "file_size_bytes": 0,
+            "names_count": 0,
+            "duration_ms": 0.0,
+            "success": False,
+            "error": None,
+            "error_type": None,
+        }
+
         if not names_path.exists():
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
             return None
-        
+
         try:
+            store_telem["file_size_bytes"] = names_path.stat().st_size
             with gzip.open(names_path, 'rt', encoding='utf-8') as f:
-                return json.load(f)
+                data = json.load(f)
+            store_telem["success"] = True
+            store_telem["names_count"] = len(data) if isinstance(data, dict) else 0
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
+            return data
         except Exception as e:
+            store_telem["error"] = str(e)[:200]
+            store_telem["error_type"] = type(e).__name__
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
             print(f"[SCIPStore] Failed to load resolved names: {e}")
             return None
     
@@ -583,11 +884,12 @@ class SCIPStore(BaseStore):
         commit_hash: str,
         index_data: Dict[str, Any],
         resolved_names: Dict[str, Dict[str, Any]],
-        metadata: SCIPIndexMetadata
+        metadata: SCIPIndexMetadata,
+        language: str = None
     ) -> bool:
         """
         Save an enriched index with resolved names embedded.
-        
+
         This creates a single file that contains both the SCIP index
         and the resolved human-friendly names, making it self-contained
         for future lookups.
@@ -597,9 +899,9 @@ class SCIPStore(BaseStore):
             enriched = index_data.copy()
             enriched["_resolved_names"] = resolved_names
             enriched["_enriched_at"] = datetime.now(timezone.utc).isoformat()
-            
+
             # Save the enriched index
-            return await self.save_index(repo_id, commit_hash, enriched, metadata)
+            return await self.save_index(repo_id, commit_hash, enriched, metadata, language=language)
         except Exception as e:
             print(f"[SCIPStore] Failed to save enriched index: {e}")
             return False

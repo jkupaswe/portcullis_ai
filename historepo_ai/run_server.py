@@ -58,11 +58,18 @@ def find_git_root() -> str:
     return os.getcwd()
 
 
-# Auto-detect and set the repo path
-AUTO_DETECTED_REPO = find_git_root()
-os.environ['HISTOREPO_AUTO_REPO'] = AUTO_DETECTED_REPO
-
-print(f"[Historepo.AI] Using repo: {AUTO_DETECTED_REPO}", file=sys.stderr)
+# Resolve the repo path.
+# Respect HISTOREPO_AUTO_REPO if the launcher already set it
+# (e.g. Codex CLI passes the user's workspace root).  Only
+# fall back to find_git_root() when no explicit path is given.
+_env_repo = os.environ.get('HISTOREPO_AUTO_REPO', '').strip()
+if _env_repo and os.path.isdir(_env_repo):
+    AUTO_DETECTED_REPO = _env_repo
+    print(f"[Historepo.AI] Using repo from env: {AUTO_DETECTED_REPO}", file=sys.stderr)
+else:
+    AUTO_DETECTED_REPO = find_git_root()
+    os.environ['HISTOREPO_AUTO_REPO'] = AUTO_DETECTED_REPO
+    print(f"[Historepo.AI] Auto-detected repo: {AUTO_DETECTED_REPO}", file=sys.stderr)
 
 from server.mcp_server import main
 

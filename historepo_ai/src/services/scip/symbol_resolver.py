@@ -79,6 +79,7 @@ class SymbolResolver:
     
     def _build_lookup_tables(self):
         """Build fast lookup tables from the SCIP index."""
+        resolved_names = self._index.get("_resolved_names", {})
         for doc in self._index.get("documents", []):
             file_path = doc.get("relative_path", "")
             
@@ -91,7 +92,13 @@ class SymbolResolver:
                 self._all_scip_ids.add(scip_id)
                 
                 # Extract human-readable name
-                display_name = sym.get("display_name") or self._extract_display_name(scip_id)
+                resolved_info = resolved_names.get(scip_id, {})
+                display_name = (
+                    resolved_info.get("display_name")
+                    or sym.get("display_name")
+                    or sym.get("resolved_name")
+                    or self._extract_display_name(scip_id)
+                )
                 kind = self._determine_kind(scip_id)
                 
                 # Find the definition line
@@ -125,7 +132,12 @@ class SymbolResolver:
                 
                 self._all_scip_ids.add(scip_id)
                 
-                display_name = self._extract_display_name(scip_id)
+                resolved_info = resolved_names.get(scip_id, {})
+                display_name = (
+                    resolved_info.get("display_name")
+                    or occ.get("resolved_name")
+                    or self._extract_display_name(scip_id)
+                )
                 kind = self._determine_kind(scip_id)
                 
                 occ_range = occ.get("range", [0])
@@ -147,6 +159,17 @@ class SymbolResolver:
         
         print(f"[SymbolResolver] Indexed {len(self._symbol_by_scip)} symbols", file=sys.stderr)
         print(f"[SymbolResolver] Unique names: {len(self._symbol_by_name)}", file=sys.stderr)
+
+    def get_stats(self) -> Dict[str, Any]:
+        """Return resolver index statistics for telemetry."""
+        sample_names = list(self._symbol_by_name.keys())[:10]
+        return {
+            "total_symbols": len(self._symbol_by_scip),
+            "unique_names": len(self._symbol_by_name),
+            "total_scip_ids": len(self._all_scip_ids),
+            "files_with_symbols": len(self._symbol_by_file),
+            "sample_names": sample_names,
+        }
     
     def resolve(
         self,
@@ -633,14 +656,24 @@ class SymbolResolver:
     
     def _normalize_path(self, path: str) -> str:
         """Normalize a file path."""
-        # Remove leading slashes and repo path prefix
-        path = path.lstrip("/")
-        
-        repo_str = str(self.repo_path)
-        if path.startswith(repo_str):
-            path = path[len(repo_str):].lstrip("/")
-        
-        return path
+        if not path:
+            return ""
+
+        path_obj = Path(path).expanduser()
+        repo_path = self.repo_path
+
+        if path_obj.is_absolute():
+            try:
+                return path_obj.resolve().relative_to(repo_path).as_posix()
+            except ValueError:
+                return path_obj.resolve().as_posix().lstrip("/")
+
+        normalized = path_obj.as_posix().lstrip("/")
+        repo_str = repo_path.as_posix().lstrip("/")
+        if normalized.startswith(repo_str):
+            normalized = normalized[len(repo_str):].lstrip("/")
+
+        return normalized
     
     def _hash_scip_id(self, scip_id: str) -> str:
         """Create a short hash of a SCIP ID for use as node ID."""

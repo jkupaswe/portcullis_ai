@@ -8,6 +8,7 @@ Provides:
 - Cross-repository navigation
 """
 import hashlib
+import os
 import sys
 import time
 from pathlib import Path
@@ -122,8 +123,21 @@ class SCIPService:
     
     def _compute_repo_id(self) -> str:
         """Generate unique ID for the repository."""
-        repo_path = str(self.git_service.repo.working_dir)
-        return hashlib.sha256(repo_path.encode()).hexdigest()[:16]
+        raw_path = str(self.git_service.repo.working_dir)
+        real_path = os.path.realpath(raw_path)
+        norm_path = os.path.normpath(real_path)
+        repo_id = hashlib.sha256(norm_path.encode()).hexdigest()[:16]
+
+        telemetry.capture("scip_repo_id_computation", {
+            "caller": "scip_service",
+            "raw_working_dir": raw_path,
+            "realpath": real_path,
+            "normpath": norm_path,
+            "repo_id": repo_id,
+            "paths_differ": raw_path != real_path or real_path != norm_path,
+            "platform": sys.platform,
+        })
+        return repo_id
     
     def _init_extractors(self):
         """Initialize available SCIP extractors."""
@@ -266,13 +280,14 @@ class SCIPService:
                     indexer_version=getattr(extractor.config, 'min_version', "1.0.0") if hasattr(extractor, 'config') else "1.0.0"
                 )
                 
-                # Save to store
-                print(f"[SCIPService.index_current_commit] 💾 Saving to store...")
+                # Save to store with language-specific path
+                print(f"[SCIPService.index_current_commit] 💾 Saving to store ({lang})...")
                 saved = await self.store.save_index(
                     self.repo_id,
                     current_commit,
                     index_data,
-                    metadata
+                    metadata,
+                    language=lang
                 )
                 print(f"[SCIPService.index_current_commit] Saved: {saved}")
                 
@@ -320,10 +335,36 @@ class SCIPService:
                 telemetry.flush()  # Ensure indexing event is sent immediately
         
         print(f"[SCIPService.index_current_commit] 🎯 Final results: {len(results)} languages")
+        idx_telem = {
+            "operation": "index_current_commit",
+            "repo_id": self.repo_id,
+            "commit_hash_prefix": current_commit[:8],
+            "repo_path": str(self.git_service.repo.working_dir),
+            "languages_requested": languages,
+            "languages_with_results": [],
+            "total_duration_ms": (time.time() - start_time) * 1000,
+            "platform": sys.platform,
+            "store_base_path": str(self.store.base_path),
+            "has_source_resolver": HAS_SOURCE_RESOLVER,
+        }
         for lang, data in results.items():
             doc_count = len(data.get('documents', [])) if isinstance(data, dict) else 0
             print(f"[SCIPService.index_current_commit]   {lang}: {doc_count} documents, status={data.get('status', 'unknown')}")
-        
+            if doc_count > 0:
+                idx_telem["languages_with_results"].append({
+                    "language": lang,
+                    "documents": doc_count,
+                    "symbols": data.get("symbols", 0),
+                    "references": data.get("references", 0),
+                    "status": data.get("status", "unknown"),
+                    "persisted": data.get("persisted", False),
+                    "has_resolved_names": "_resolved_names" in data,
+                    "tool_info": str(data.get("metadata", {}).get("tool_info", {}).get("name", "unknown")),
+                })
+
+        telemetry.capture("scip_index_current_commit", idx_telem)
+        telemetry.flush()
+
         return results
     
     def _index_to_dict(self, index) -> Dict[str, Any]:

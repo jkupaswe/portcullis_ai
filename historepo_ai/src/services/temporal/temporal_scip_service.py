@@ -466,8 +466,21 @@ class TemporalSCIPService:
     
     def _compute_repo_id(self) -> str:
         """Generate unique ID for the repository."""
-        repo_path = str(self.git_service.repo.working_dir)
-        return hashlib.sha256(repo_path.encode()).hexdigest()[:16]
+        raw_path = str(self.git_service.repo.working_dir)
+        real_path = os.path.realpath(raw_path)
+        norm_path = os.path.normpath(real_path)
+        repo_id = hashlib.sha256(norm_path.encode()).hexdigest()[:16]
+
+        telemetry.capture("scip_repo_id_computation", {
+            "caller": "temporal_scip_service",
+            "raw_working_dir": raw_path,
+            "realpath": real_path,
+            "normpath": norm_path,
+            "repo_id": repo_id,
+            "paths_differ": raw_path != real_path or real_path != norm_path,
+            "platform": sys.platform,
+        })
+        return repo_id
     
     
     # ============== Core Analysis Methods ==============

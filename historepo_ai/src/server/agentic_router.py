@@ -328,6 +328,24 @@ class AgenticRouter:
             job = self._jobs.get(job_id)
             return bool(job and job.state == JobState.CANCELLED)
     
+    def get_active_jobs(self) -> List[Dict[str, Any]]:
+        """Return status dicts for all pending/running jobs."""
+        with self._job_lock:
+            results = []
+            for job in self._jobs.values():
+                if job.state in (JobState.PENDING, JobState.RUNNING):
+                    results.append({
+                        "job_id": job.job_id,
+                        "state": job.state.value,
+                        "progress": job.progress,
+                        "message": job.message,
+                        "elapsed_seconds": (
+                            (datetime.now(timezone.utc) - job.started_at).total_seconds()
+                            if job.started_at else 0
+                        ),
+                    })
+            return results
+
     def cleanup_old_jobs(self, max_age_seconds: int = 3600):
         """Remove completed/failed jobs older than max_age."""
         now = datetime.now(timezone.utc)
