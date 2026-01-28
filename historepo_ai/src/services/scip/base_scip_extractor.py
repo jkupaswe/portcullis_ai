@@ -179,13 +179,14 @@ class SCIPExtractor(ABC):
             "operation": "persist_index_to_disk",
             "commit_hash_prefix": commit_hash[:8] if commit_hash else "",
             "repo_id": self._repo_id or "",
+            "language": "",
             "store_configured": self._store is not None,
             "index_path": "",
             "documents_count": len(index.documents) if index else 0,
             "symbols_count": sum(len(d.symbols) for d in index.documents) if index else 0,
             "file_size_bytes": 0,
             "duration_ms": 0.0,
-            "atomic_write": False,  # This method does NOT use atomic write
+            "atomic_write": True,
             "success": False,
             "error": None,
             "error_type": None,
@@ -206,16 +207,33 @@ class SCIPExtractor(ABC):
             # Convert Index to dict
             index_dict = self._index_to_dict(index)
 
-            # Get the store's index path
-            index_path = Path(self._store.base_path) / self._repo_id / "commits" / f"{commit_hash[:8]}.scip.gz"
+            language = None
+            if hasattr(self.config, "language") and self.config.language:
+                language = getattr(self.config.language, "value", str(self.config.language))
+                if isinstance(language, str):
+                    language = language.lower()
+            persist_telem["language"] = language or ""
+
+            # Get the store's index path (language-specific when available)
+            if language:
+                index_path = (
+                    Path(self._store.base_path)
+                    / self._repo_id
+                    / "commits"
+                    / f"{commit_hash[:8]}.{language}.scip.gz"
+                )
+            else:
+                index_path = Path(self._store.base_path) / self._repo_id / "commits" / f"{commit_hash[:8]}.scip.gz"
             persist_telem["index_path"] = str(index_path)
             persist_telem["store_base_path"] = str(self._store.base_path)
             index_path.parent.mkdir(parents=True, exist_ok=True)
 
-            # Write synchronously (NON-ATOMIC — direct write to final path)
+            # Write synchronously with atomic replace
             start = _time.time()
-            with gzip.open(index_path, 'wt', encoding='utf-8') as f:
+            temp_path = index_path.with_suffix('.tmp')
+            with gzip.open(temp_path, 'wt', encoding='utf-8') as f:
                 json.dump(index_dict, f)
+            os.replace(temp_path, index_path)
 
             duration_ms = (_time.time() - start) * 1000
             file_size = index_path.stat().st_size
@@ -237,6 +255,12 @@ class SCIPExtractor(ABC):
             print(f"[SCIP] ⚠ Failed to persist index: {e}", file=sys.stderr)
             import traceback
             traceback.print_exc()
+            # Best-effort cleanup of temp file to avoid .tmp accumulation
+            try:
+                if 'temp_path' in dir() and temp_path.exists():
+                    temp_path.unlink()
+            except Exception:
+                pass
     
     def _index_to_dict(self, index: Index) -> Dict[str, Any]:
         """Convert Index object to dictionary for storage."""

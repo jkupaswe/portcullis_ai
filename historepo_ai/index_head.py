@@ -66,31 +66,57 @@ async def index_head() -> int:
     print(f"[index-head] Repo ID: {repo_id}", file=sys.stderr)
     print(f"[index-head] Store path: {store.base_path}", file=sys.stderr)
 
-    existing = await store.get_index(repo_id, head_commit)
-    if existing and existing.get("documents"):
-        doc_count = len(existing["documents"])
-        sym_count = sum(len(d.get("symbols", [])) for d in existing["documents"])
-        print(f"[index-head] HEAD already indexed ({doc_count} docs, {sym_count} symbols). Skipping.", file=sys.stderr)
-        print(json.dumps({
-            "status": "already_indexed",
-            "commit": head_commit[:8],
-            "documents": doc_count,
-            "symbols": sym_count,
-        }))
-        return 0
-
-    # --- Index HEAD ---
+    # Detect available languages first so we can check per-language indexes
     available_langs = scip_service.get_available_languages()
     if not available_langs:
         print("[index-head] ERROR: No SCIP indexers available", file=sys.stderr)
         return 1
 
+    # Detect which languages the project actually uses
+    detected_langs = scip_service.detect_project_languages()
+    project_langs = [lang for lang in detected_langs.keys() if lang in available_langs]
+    if not project_langs:
+        project_langs = available_langs
+    print(f"[index-head] Project languages: {project_langs}", file=sys.stderr)
+
+    # Check which languages are already indexed for this commit
+    indexed_langs = await store.get_languages_for_commit(repo_id, head_commit)
+    missing_langs = [lang for lang in project_langs if lang not in indexed_langs]
+
+    if not missing_langs:
+        # All languages already indexed - load merged index for summary
+        merged = await store.get_merged_index(repo_id, head_commit)
+        if merged and merged.get("documents"):
+            doc_count = len(merged["documents"])
+            sym_count = sum(len(d.get("symbols", [])) for d in merged["documents"])
+            langs_str = ", ".join(indexed_langs)
+            print(f"[index-head] HEAD already indexed for all languages [{langs_str}] "
+                  f"({doc_count} docs, {sym_count} symbols). Skipping.", file=sys.stderr)
+            print(json.dumps({
+                "status": "already_indexed",
+                "commit": head_commit[:8],
+                "documents": doc_count,
+                "symbols": sym_count,
+                "languages": indexed_langs,
+            }))
+            return 0
+
+    # Also check legacy single-file index for backward compat
+    if not indexed_langs:
+        existing = await store.get_index(repo_id, head_commit)
+        if existing and existing.get("documents"):
+            doc_count = len(existing["documents"])
+            sym_count = sum(len(d.get("symbols", [])) for d in existing["documents"])
+            print(f"[index-head] HEAD has legacy index ({doc_count} docs, {sym_count} symbols). "
+                  f"Re-indexing per-language for {project_langs}.", file=sys.stderr)
+
     print(f"[index-head] Available indexers: {available_langs}", file=sys.stderr)
-    print(f"[index-head] Indexing HEAD commit...", file=sys.stderr)
+    langs_to_index = missing_langs if missing_langs else project_langs
+    print(f"[index-head] Indexing HEAD commit for languages: {langs_to_index}...", file=sys.stderr)
 
     start_time = time.time()
     try:
-        results = await scip_service.index_current_commit()
+        results = await scip_service.index_current_commit(languages=langs_to_index)
     except Exception as e:
         print(f"[index-head] ERROR: Indexing failed: {e}", file=sys.stderr)
         return 1
@@ -102,6 +128,7 @@ async def index_head() -> int:
     total_syms = 0
     persisted = False
 
+    languages_indexed = []
     for lang, data in results.items():
         if isinstance(data, dict) and data.get("documents"):
             doc_count = len(data["documents"])
@@ -110,7 +137,7 @@ async def index_head() -> int:
             total_syms += sym_count
             print(f"[index-head]   {lang}: {doc_count} docs, {sym_count} symbols", file=sys.stderr)
 
-            # Persist to store so MCP server can find it
+            # Persist to store with language-specific path so MCP server can find it
             try:
                 from storage.scip_store import SCIPIndexMetadata
                 metadata = SCIPIndexMetadata(
@@ -123,16 +150,18 @@ async def index_head() -> int:
                     index_size_bytes=0,
                     indexer_version="index_head",
                 )
-                saved = await store.save_index(repo_id, head_commit, data, metadata)
+                saved = await store.save_index(repo_id, head_commit, data, metadata, language=lang)
                 if saved:
                     persisted = True
+                    languages_indexed.append(lang)
                     print(f"[index-head]   Persisted {lang} index to store", file=sys.stderr)
                 else:
                     print(f"[index-head]   WARNING: Failed to persist {lang} index", file=sys.stderr)
             except Exception as e:
                 print(f"[index-head]   WARNING: Persistence error: {e}", file=sys.stderr)
 
-    print(f"[index-head] Done in {duration_s:.1f}s: {total_docs} docs, {total_syms} symbols", file=sys.stderr)
+    print(f"[index-head] Done in {duration_s:.1f}s: {total_docs} docs, {total_syms} symbols "
+          f"across {len(languages_indexed)} languages: {languages_indexed}", file=sys.stderr)
 
     # Emit JSON summary on stdout for the TypeScript caller to parse
     print(json.dumps({
@@ -142,6 +171,7 @@ async def index_head() -> int:
         "symbols": total_syms,
         "duration_s": round(duration_s, 1),
         "persisted": persisted,
+        "languages": languages_indexed,
     }))
 
     if not persisted and total_docs > 0:

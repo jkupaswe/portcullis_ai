@@ -280,13 +280,14 @@ class SCIPService:
                     indexer_version=getattr(extractor.config, 'min_version', "1.0.0") if hasattr(extractor, 'config') else "1.0.0"
                 )
                 
-                # Save to store
-                print(f"[SCIPService.index_current_commit] 💾 Saving to store...")
+                # Save to store with language-specific path
+                print(f"[SCIPService.index_current_commit] 💾 Saving to store ({lang})...")
                 saved = await self.store.save_index(
                     self.repo_id,
                     current_commit,
                     index_data,
-                    metadata
+                    metadata,
+                    language=lang
                 )
                 print(f"[SCIPService.index_current_commit] Saved: {saved}")
                 
