@@ -340,7 +340,7 @@ class AgenticRouter:
                         "progress": job.progress,
                         "message": job.message,
                         "elapsed_seconds": (
-                            (datetime.now(timezone.utc) - job.created_at).total_seconds()
+                            (datetime.now(timezone.utc) - job.started_at).total_seconds()
                             if job.started_at else 0
                         ),
                     })

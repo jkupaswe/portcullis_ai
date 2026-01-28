@@ -199,6 +199,8 @@ class SCIPExtractor(ABC):
             print(f"[SCIP] ⚠ Cannot persist - store not configured", file=sys.stderr)
             return
 
+        start = _time.time()
+        temp_path = None
         try:
             import gzip
             import json
@@ -229,7 +231,6 @@ class SCIPExtractor(ABC):
             index_path.parent.mkdir(parents=True, exist_ok=True)
 
             # Write synchronously with atomic replace
-            start = _time.time()
             temp_path = index_path.with_suffix('.tmp')
             with gzip.open(temp_path, 'wt', encoding='utf-8') as f:
                 json.dump(index_dict, f)
@@ -250,14 +251,14 @@ class SCIPExtractor(ABC):
         except Exception as e:
             persist_telem["error"] = str(e)[:200]
             persist_telem["error_type"] = type(e).__name__
-            persist_telem["duration_ms"] = (_time.time() - start) * 1000 if 'start' in dir() else 0
+            persist_telem["duration_ms"] = (_time.time() - start) * 1000
             telemetry.capture("scip_persist_index", persist_telem)
             print(f"[SCIP] ⚠ Failed to persist index: {e}", file=sys.stderr)
             import traceback
             traceback.print_exc()
             # Best-effort cleanup of temp file to avoid .tmp accumulation
             try:
-                if 'temp_path' in dir() and temp_path.exists():
+                if temp_path is not None and temp_path.exists():
                     temp_path.unlink()
             except Exception:
                 pass

@@ -93,10 +93,10 @@ export async function installDependencies(
   // Use --user flag for system Python to avoid permission issues.
   // Bundled Python installs into its own prefix — no --user needed.
   const isBundled = pythonPath.includes(getBundledRuntimeDir());
-  const pipArgs = isBundled ? '--no-cache-dir' : '--user --no-cache-dir';
+  const pipArgs = isBundled ? ['--no-cache-dir'] : ['--user', '--no-cache-dir'];
 
   try {
-    const pipCmdArgs = ['-m', 'pip', 'install', ...pipArgs.split(' '), '-r', requirementsPath];
+    const pipCmdArgs = ['-m', 'pip', 'install', ...pipArgs, '-r', requirementsPath];
     execFileSync(pythonPath, pipCmdArgs, {
       cwd: historepoPath,
       stdio: options.verbose ? 'inherit' : 'pipe',
