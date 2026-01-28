@@ -17,6 +17,7 @@ import os
 import sys
 import time
 import json
+from datetime import datetime, timezone
 
 # --- Path setup (same as run_server.py) ---
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -114,9 +115,13 @@ async def index_head() -> int:
                 from storage.scip_store import SCIPIndexMetadata
                 metadata = SCIPIndexMetadata(
                     commit_hash=head_commit,
-                    languages=[lang],
-                    documents_count=doc_count,
-                    symbols_count=sym_count,
+                    indexed_at=datetime.now(timezone.utc),
+                    language=lang,
+                    file_count=doc_count,
+                    symbol_count=sym_count,
+                    reference_count=0,
+                    index_size_bytes=0,
+                    indexer_version="index_head",
                 )
                 saved = await store.save_index(repo_id, head_commit, data, metadata)
                 if saved:
