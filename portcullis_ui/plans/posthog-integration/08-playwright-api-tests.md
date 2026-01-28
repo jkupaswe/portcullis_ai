@@ -9,6 +9,19 @@ Create Playwright E2E tests that verify the PostHog API integration works correc
 - [07-server-side-pagination.md](07-server-side-pagination.md) completed
 - Understanding of TanStack Start's server function RPC mechanism
 
+## Reference: Transform Test File
+
+A temporary test file exists at `src/lib/posthog/transform.test.ts` that demonstrates:
+
+- How to create mock PostHog event rows (`PostHogEventRow` tuples)
+- Expected input/output structure for transform functions
+- Proper handling of null/undefined values
+- Action type derivation logic
+
+Use this file as a reference when building mock responses for Playwright tests. The mock data structure in `createMockRiskEvent()` should align with the transformed output shown in the test file.
+
+> **Cleanup:** Delete `src/lib/posthog/transform.test.ts` after completing this subplan. It was created for validation during subplan 02 and is no longer needed once Playwright tests cover the integration.
+
 ## Background: How Server Functions Work in TanStack Start
 
 When a client calls a server function, TanStack Start:
