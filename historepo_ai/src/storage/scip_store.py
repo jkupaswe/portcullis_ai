@@ -4,12 +4,14 @@ import os
 import json
 import gzip
 import hashlib
+import time as _time
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Dict, List, Tuple, Optional, Any
 from dataclasses import dataclass, asdict
 
 from .base_store import BaseStore
+from telemetry import telemetry
 
 
 @dataclass
@@ -180,8 +182,25 @@ class SCIPStore(BaseStore):
         metadata: SCIPIndexMetadata
     ) -> bool:
         """Save a SCIP index for a specific commit with atomic write."""
+        t0 = _time.time()
+        store_telem = {
+            "operation": "save_index",
+            "repo_id": repo_id,
+            "commit_hash_prefix": commit_hash[:8] if commit_hash else "",
+            "base_path": str(self.base_path),
+            "index_path": "",
+            "documents_count": len(index_data.get("documents", [])),
+            "symbols_count": sum(len(d.get("symbols", [])) for d in index_data.get("documents", [])),
+            "has_resolved_names": "_resolved_names" in index_data,
+            "file_size_bytes": 0,
+            "duration_ms": 0.0,
+            "success": False,
+            "error": None,
+            "error_type": None,
+        }
         try:
             index_path = self._get_index_path(repo_id, commit_hash)
+            store_telem["index_path"] = str(index_path)
             index_path.parent.mkdir(parents=True, exist_ok=True)
 
             # Write to temporary file first for atomic operation
@@ -191,9 +210,17 @@ class SCIPStore(BaseStore):
 
             # Atomic replace: overwrite existing file atomically on all supported platforms
             os.replace(temp_path, index_path)
+            store_telem["file_size_bytes"] = index_path.stat().st_size
             await self._update_metadata(repo_id, commit_hash, metadata)
+            store_telem["success"] = True
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
             return True
         except Exception as e:
+            store_telem["error"] = str(e)[:200]
+            store_telem["error_type"] = type(e).__name__
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
             print(f"[SCIPStore] Failed to save index: {e}", file=sys.stderr)
             # Clean up temp file if it exists
             temp_path = self._get_index_path(repo_id, commit_hash).with_suffix('.tmp')
@@ -201,29 +228,76 @@ class SCIPStore(BaseStore):
                 try:
                     temp_path.unlink()
                 except Exception as cleanup_err:
-                    # Best-effort cleanup; log but do not raise to avoid masking original error
                     print(f"[SCIPStore] Failed to remove temporary index file {temp_path}: {cleanup_err}", file=sys.stderr)
             return False
     
     async def get_index(self, repo_id: str, commit_hash: str) -> Optional[Dict[str, Any]]:
         """Retrieve a SCIP index for a specific commit."""
+        t0 = _time.time()
+        store_telem = {
+            "operation": "get_index",
+            "repo_id": repo_id,
+            "commit_hash_prefix": commit_hash[:8] if commit_hash else "",
+            "base_path": str(self.base_path),
+            "index_path": "",
+            "index_path_exists": False,
+            "file_size_bytes": 0,
+            "used_glob_fallback": False,
+            "commits_dir_exists": False,
+            "commits_dir_file_count": 0,
+            "commits_dir_files": [],
+            "repo_dir_exists": False,
+            "documents_count": 0,
+            "symbols_count": 0,
+            "has_resolved_names": False,
+            "duration_ms": 0.0,
+            "success": False,
+            "error": None,
+            "error_type": None,
+        }
+
         index_path = self._get_index_path(repo_id, commit_hash)
-        
+        store_telem["index_path"] = str(index_path)
+        store_telem["repo_dir_exists"] = self._get_repo_path(repo_id).exists()
+
         if not index_path.exists():
             # Try short hash
+            store_telem["used_glob_fallback"] = True
             commits_dir = self._get_repo_path(repo_id) / "commits"
+            store_telem["commits_dir_exists"] = commits_dir.exists()
             if commits_dir.exists():
+                all_files = list(commits_dir.glob("*.scip.gz"))
+                store_telem["commits_dir_file_count"] = len(all_files)
+                store_telem["commits_dir_files"] = [f.name for f in all_files[:20]]
                 for f in commits_dir.glob(f"{commit_hash[:8]}*.scip.gz"):
                     index_path = f
+                    store_telem["index_path"] = str(index_path)
                     break
-        
+
+        store_telem["index_path_exists"] = index_path.exists()
+
         if not index_path.exists():
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
             return None
-        
+
         try:
+            store_telem["file_size_bytes"] = index_path.stat().st_size
             with gzip.open(index_path, 'rt', encoding='utf-8') as f:
-                return json.load(f)
+                data = json.load(f)
+            store_telem["success"] = True
+            docs = data.get("documents", [])
+            store_telem["documents_count"] = len(docs)
+            store_telem["symbols_count"] = sum(len(d.get("symbols", [])) for d in docs)
+            store_telem["has_resolved_names"] = "_resolved_names" in data
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
+            return data
         except Exception as e:
+            store_telem["error"] = str(e)[:200]
+            store_telem["error_type"] = type(e).__name__
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
             print(f"[SCIPStore] Failed to load index: {e}")
             return None
     
@@ -520,18 +594,46 @@ class SCIPStore(BaseStore):
     ) -> Optional[Dict[str, Dict[str, Any]]]:
         """
         Get cached resolved symbol names for a commit.
-        
+
         Returns None if not cached.
         """
+        t0 = _time.time()
         names_path = self._get_repo_path(repo_id) / "resolved_names" / f"{commit_hash[:8]}.json.gz"
-        
+
+        store_telem = {
+            "operation": "get_resolved_names",
+            "repo_id": repo_id,
+            "commit_hash_prefix": commit_hash[:8] if commit_hash else "",
+            "names_path": str(names_path),
+            "names_path_exists": names_path.exists(),
+            "names_dir_exists": names_path.parent.exists(),
+            "file_size_bytes": 0,
+            "names_count": 0,
+            "duration_ms": 0.0,
+            "success": False,
+            "error": None,
+            "error_type": None,
+        }
+
         if not names_path.exists():
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
             return None
-        
+
         try:
+            store_telem["file_size_bytes"] = names_path.stat().st_size
             with gzip.open(names_path, 'rt', encoding='utf-8') as f:
-                return json.load(f)
+                data = json.load(f)
+            store_telem["success"] = True
+            store_telem["names_count"] = len(data) if isinstance(data, dict) else 0
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
+            return data
         except Exception as e:
+            store_telem["error"] = str(e)[:200]
+            store_telem["error_type"] = type(e).__name__
+            store_telem["duration_ms"] = (_time.time() - t0) * 1000
+            telemetry.capture("scip_store_operation", store_telem)
             print(f"[SCIPStore] Failed to load resolved names: {e}")
             return None
     

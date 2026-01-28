@@ -14,11 +14,14 @@ import tarfile
 import tempfile
 import hashlib
 import shutil
+import time as _time
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Any
 from dataclasses import dataclass, field
 from datetime import datetime
+
+from telemetry import telemetry
 
 # Use absolute imports instead of relative
 from models.scip_schemas import (
@@ -168,41 +171,69 @@ class SCIPExtractor(ABC):
     def _persist_index_to_disk(self, commit_hash: str, index: Index):
         """
         Persist index to disk synchronously.
-        
+
         This MUST be synchronous so other workers can immediately find it.
         The ~50-100ms overhead is negligible compared to 60-90s indexing time.
         """
+        persist_telem = {
+            "operation": "persist_index_to_disk",
+            "commit_hash_prefix": commit_hash[:8] if commit_hash else "",
+            "repo_id": self._repo_id or "",
+            "store_configured": self._store is not None,
+            "index_path": "",
+            "documents_count": len(index.documents) if index else 0,
+            "symbols_count": sum(len(d.symbols) for d in index.documents) if index else 0,
+            "file_size_bytes": 0,
+            "duration_ms": 0.0,
+            "atomic_write": False,  # This method does NOT use atomic write
+            "success": False,
+            "error": None,
+            "error_type": None,
+            "platform": sys.platform,
+        }
+
         if self._store is None or self._repo_id is None:
+            persist_telem["error"] = "store_not_configured"
+            telemetry.capture("scip_persist_index", persist_telem)
             print(f"[SCIP] ⚠ Cannot persist - store not configured", file=sys.stderr)
             return
-        
+
         try:
             import gzip
             import json
-            import time
             from pathlib import Path
-            
+
             # Convert Index to dict
             index_dict = self._index_to_dict(index)
-            
+
             # Get the store's index path
-            # SCIPStore uses: base_path / repo_id / "commits" / f"{commit_hash[:8]}.scip.gz"
-            # FIX: Use base_path (public), not _base_path (private)
             index_path = Path(self._store.base_path) / self._repo_id / "commits" / f"{commit_hash[:8]}.scip.gz"
+            persist_telem["index_path"] = str(index_path)
+            persist_telem["store_base_path"] = str(self._store.base_path)
             index_path.parent.mkdir(parents=True, exist_ok=True)
-                        
-            # Write synchronously
-            start = time.time()
+
+            # Write synchronously (NON-ATOMIC — direct write to final path)
+            start = _time.time()
             with gzip.open(index_path, 'wt', encoding='utf-8') as f:
                 json.dump(index_dict, f)
-            
-            duration_ms = (time.time() - start) * 1000
-            file_size_mb = index_path.stat().st_size / (1024 * 1024)
-            
+
+            duration_ms = (_time.time() - start) * 1000
+            file_size = index_path.stat().st_size
+            file_size_mb = file_size / (1024 * 1024)
+
+            persist_telem["duration_ms"] = duration_ms
+            persist_telem["file_size_bytes"] = file_size
+            persist_telem["success"] = True
+            telemetry.capture("scip_persist_index", persist_telem)
+
             print(f"[SCIP] ✓ Persisted to disk: {index_path}", file=sys.stderr)
             print(f"[SCIP]   - Size: {file_size_mb:.1f} MB, Time: {duration_ms:.0f}ms", file=sys.stderr)
-            
+
         except Exception as e:
+            persist_telem["error"] = str(e)[:200]
+            persist_telem["error_type"] = type(e).__name__
+            persist_telem["duration_ms"] = (_time.time() - start) * 1000 if 'start' in dir() else 0
+            telemetry.capture("scip_persist_index", persist_telem)
             print(f"[SCIP] ⚠ Failed to persist index: {e}", file=sys.stderr)
             import traceback
             traceback.print_exc()
