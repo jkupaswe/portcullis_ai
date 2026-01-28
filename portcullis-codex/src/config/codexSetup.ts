@@ -7,8 +7,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import { execFileSync } from 'child_process';
-import { ensureScipIndexers } from '../python/scipInstaller.js';
+import { execFileSync, spawnSync } from 'child_process';
+import { ensureScipIndexers, getEnhancedPath } from '../python/scipInstaller.js';
+import { findSuitablePython } from '../python/detector.js';
 
 interface SetupOptions {
   force?: boolean;
@@ -165,6 +166,116 @@ export async function setupCodexConfig(
 }
 
 /**
+ * Get the path to index_head.py.
+ * Uses the same sibling-first resolution as launcher.ts getServerPath().
+ */
+function getIndexHeadPath(): string | null {
+  const __dirname = path.dirname(new URL(import.meta.url).pathname);
+  const packageRoot = path.resolve(__dirname, '..', '..');
+
+  // 1. Sibling directory (development / npm link)
+  const siblingPath = path.resolve(packageRoot, '..', 'historepo_ai', 'index_head.py');
+  if (fs.existsSync(siblingPath)) return siblingPath;
+
+  // 2. Bundled location (published npm package)
+  const bundledPath = path.join(packageRoot, 'python', 'historepo_ai', 'index_head.py');
+  if (fs.existsSync(bundledPath)) return bundledPath;
+
+  return null;
+}
+
+/**
+ * Pre-index the HEAD commit so semantic tools work immediately.
+ *
+ * Runs index_head.py which indexes the current HEAD and persists
+ * the result to ~/.historepo/scip_indices/<repo_id>/commits/<hash>.scip.gz
+ *
+ * This is non-blocking for setup — if indexing fails, setup still succeeds.
+ */
+async function indexHeadCommit(options: { verbose?: boolean }): Promise<void> {
+  const indexHeadPath = getIndexHeadPath();
+  if (!indexHeadPath) {
+    console.log('   ⚠ index_head.py not found — skipping HEAD pre-indexing');
+    return;
+  }
+
+  const python = await findSuitablePython();
+  if (!python) {
+    console.log('   ⚠ Python not found — skipping HEAD pre-indexing');
+    return;
+  }
+
+  const repoPath = process.cwd();
+  const gitDir = path.join(repoPath, '.git');
+  if (!fs.existsSync(gitDir)) {
+    console.log('   ⚠ No git repository in current directory — skipping HEAD pre-indexing');
+    return;
+  }
+
+  console.log(`   Indexing HEAD commit at ${repoPath}...`);
+
+  const enhancedPath = getEnhancedPath();
+  const env: Record<string, string> = {
+    ...(process.env as Record<string, string>),
+    PATH: enhancedPath,
+    HISTOREPO_AUTO_REPO: repoPath,
+    PYTHONUNBUFFERED: '1',
+  };
+
+  try {
+    const result = spawnSync(python.path, [indexHeadPath], {
+      cwd: repoPath,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 300_000, // 5 minute timeout
+    });
+
+    if (result.error) {
+      console.log(`   ⚠ HEAD indexing failed: ${result.error.message}`);
+      return;
+    }
+
+    // Parse JSON output from stdout
+    const stdout = result.stdout?.toString().trim();
+    if (stdout) {
+      try {
+        const summary = JSON.parse(stdout);
+        if (summary.status === 'already_indexed') {
+          console.log(
+            `   ✓ HEAD already indexed (${summary.documents} docs, ${summary.symbols} symbols)`
+          );
+        } else if (summary.status === 'indexed') {
+          console.log(
+            `   ✓ HEAD indexed in ${summary.duration_s}s (${summary.documents} docs, ${summary.symbols} symbols)`
+          );
+        }
+      } catch {
+        if (options.verbose) {
+          console.log(`   stdout: ${stdout}`);
+        }
+      }
+    }
+
+    if (result.status !== 0) {
+      const stderr = result.stderr?.toString().trim();
+      if (options.verbose && stderr) {
+        // Show last few lines of stderr for debugging
+        const lines = stderr.split('\n');
+        const tail = lines.slice(-5).join('\n');
+        console.log(`   stderr (last 5 lines):\n${tail}`);
+      }
+      if (result.status === 2) {
+        console.log('   ⚠ HEAD indexed but persistence failed (will re-index on first use)');
+      } else {
+        console.log('   ⚠ HEAD indexing failed (semantic tools will index on first use)');
+      }
+    }
+  } catch (e) {
+    console.log(`   ⚠ HEAD indexing error: ${e instanceof Error ? e.message : 'Unknown'}`);
+  }
+}
+
+/**
  * CLI command handler for 'portcullis setup'.
  */
 export async function setupCommand(options: SetupOptions): Promise<void> {
@@ -223,6 +334,10 @@ export async function setupCommand(options: SetupOptions): Promise<void> {
         console.log(`     ${scipStatus.scipTypeScript.error}`);
       }
     }
+
+    // Pre-index HEAD commit for immediate semantic tool availability
+    console.log('\n🔍 Pre-indexing HEAD commit for semantic tools...');
+    await indexHeadCommit({ verbose: options.verbose });
 
     console.log('\n✅ Setup complete!');
     console.log('\n   Start Codex CLI and Portcullis will launch automatically.');
