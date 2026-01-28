@@ -8,7 +8,7 @@
  *   node scripts/bundle-python.js --server-only   # Bundle server code only
  *   node scripts/bundle-python.js                 # Bundle server code + Python runtime
  */
-import { execSync, execFileSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as https from 'https';

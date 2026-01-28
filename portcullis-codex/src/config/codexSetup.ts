@@ -8,6 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { execFileSync, spawnSync } from 'child_process';
+import { fileURLToPath } from 'url';
 import { ensureScipIndexers, getEnhancedPath } from '../python/scipInstaller.js';
 import { findSuitablePython } from '../python/detector.js';
 
@@ -170,7 +171,7 @@ export async function setupCodexConfig(
  * Uses the same sibling-first resolution as launcher.ts getServerPath().
  */
 function getIndexHeadPath(): string | null {
-  const __dirname = path.dirname(new URL(import.meta.url).pathname);
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const packageRoot = path.resolve(__dirname, '..', '..');
 
   // 1. Sibling directory (development / npm link)
