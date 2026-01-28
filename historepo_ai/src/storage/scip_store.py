@@ -208,21 +208,28 @@ class SCIPStore(BaseStore):
     async def get_index(self, repo_id: str, commit_hash: str) -> Optional[Dict[str, Any]]:
         """Retrieve a SCIP index for a specific commit."""
         index_path = self._get_index_path(repo_id, commit_hash)
-        
+
         if not index_path.exists():
-            # Try short hash
+            # Try short-hash glob (compressed first, then uncompressed)
             commits_dir = self._get_repo_path(repo_id) / "commits"
             if commits_dir.exists():
-                for f in commits_dir.glob(f"{commit_hash[:8]}*.scip.gz"):
-                    index_path = f
-                    break
-        
+                for pattern in (f"{commit_hash[:8]}*.scip.gz", f"{commit_hash[:8]}*.scip"):
+                    for f in commits_dir.glob(pattern):
+                        index_path = f
+                        break
+                    if index_path.exists():
+                        break
+
         if not index_path.exists():
             return None
-        
+
         try:
-            with gzip.open(index_path, 'rt', encoding='utf-8') as f:
-                return json.load(f)
+            if index_path.suffix == '.gz' or str(index_path).endswith('.scip.gz'):
+                with gzip.open(index_path, 'rt', encoding='utf-8') as f:
+                    return json.load(f)
+            else:
+                with open(index_path, 'r', encoding='utf-8') as f:
+                    return json.load(f)
         except Exception as e:
             print(f"[SCIPStore] Failed to load index: {e}")
             return None
@@ -266,8 +273,22 @@ class SCIPStore(BaseStore):
         commits_dir = self._get_repo_path(repo_id) / "commits"
         if not commits_dir.exists():
             return []
-        
-        return [f.stem.replace(".scip", "") for f in commits_dir.glob("*.scip.gz")]
+
+        seen: set[str] = set()
+        commits: List[str] = []
+        # Match compressed (.scip.gz) and uncompressed (.scip) files
+        for f in commits_dir.iterdir():
+            name = f.name
+            if name.endswith('.scip.gz'):
+                h = name[:-len('.scip.gz')]
+            elif name.endswith('.scip'):
+                h = name[:-len('.scip')]
+            else:
+                continue
+            if h not in seen:
+                seen.add(h)
+                commits.append(h)
+        return commits
     
     # ============== Temporal Data Storage (NEW) ==============
     
@@ -467,17 +488,21 @@ class SCIPStore(BaseStore):
         return None
     
     async def cleanup_old_indices(
-        self, 
-        repo_id: str, 
+        self,
+        repo_id: str,
         keep_count: int = 50
     ):
         """Remove old indices to save space."""
         commits_dir = self._get_repo_path(repo_id) / "commits"
         if not commits_dir.exists():
             return
-        
-        files = sorted(commits_dir.glob("*.scip.gz"), key=lambda f: f.stat().st_mtime)
-        
+
+        files = sorted(
+            [f for f in commits_dir.iterdir()
+             if f.name.endswith('.scip.gz') or f.name.endswith('.scip')],
+            key=lambda f: f.stat().st_mtime
+        )
+
         if len(files) > keep_count:
             for f in files[:-keep_count]:
                 try:
@@ -520,20 +545,31 @@ class SCIPStore(BaseStore):
     ) -> Optional[Dict[str, Dict[str, Any]]]:
         """
         Get cached resolved symbol names for a commit.
-        
+
         Returns None if not cached.
         """
-        names_path = self._get_repo_path(repo_id) / "resolved_names" / f"{commit_hash[:8]}.json.gz"
-        
-        if not names_path.exists():
-            return None
-        
-        try:
-            with gzip.open(names_path, 'rt', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception as e:
-            print(f"[SCIPStore] Failed to load resolved names: {e}")
-            return None
+        names_dir = self._get_repo_path(repo_id) / "resolved_names"
+        short = commit_hash[:8]
+
+        # Try compressed first, then uncompressed
+        gz_path = names_dir / f"{short}.json.gz"
+        plain_path = names_dir / f"{short}.json"
+
+        if gz_path.exists():
+            try:
+                with gzip.open(gz_path, 'rt', encoding='utf-8') as f:
+                    return json.load(f)
+            except Exception as e:
+                print(f"[SCIPStore] Failed to load resolved names (gz): {e}")
+
+        if plain_path.exists():
+            try:
+                with open(plain_path, 'r', encoding='utf-8') as f:
+                    return json.load(f)
+            except Exception as e:
+                print(f"[SCIPStore] Failed to load resolved names (plain): {e}")
+
+        return None
     
     async def merge_resolved_names(
         self,
@@ -558,23 +594,30 @@ class SCIPStore(BaseStore):
     async def get_all_resolved_names(self, repo_id: str) -> Dict[str, Dict[str, Any]]:
         """
         Get all resolved names across all commits.
-        
+
         Useful for building a comprehensive symbol name cache.
         """
         all_names: Dict[str, Dict[str, Any]] = {}
         names_dir = self._get_repo_path(repo_id) / "resolved_names"
-        
+
         if not names_dir.exists():
             return all_names
-        
-        for names_file in names_dir.glob("*.json.gz"):
+
+        for names_file in names_dir.iterdir():
+            name = names_file.name
+            if name.endswith('.json.gz'):
+                opener = lambda p: gzip.open(p, 'rt', encoding='utf-8')
+            elif name.endswith('.json'):
+                opener = lambda p: open(p, 'r', encoding='utf-8')
+            else:
+                continue
             try:
-                with gzip.open(names_file, 'rt', encoding='utf-8') as f:
+                with opener(names_file) as f:
                     commit_names = json.load(f)
                     all_names.update(commit_names)
             except Exception as e:
                 print(f"[SCIPStore] Failed to load {names_file}: {e}")
-        
+
         return all_names
     
     async def save_enriched_index(
