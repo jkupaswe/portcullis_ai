@@ -428,28 +428,63 @@ async def call_tool(name: str, arguments: dict):
     semantic_tool_names = [t.name for t in get_semantic_tools()]
     if name in semantic_tool_names:
         services = get_services(repo_path)
-        
+
         # Get SCIP index for semantic analysis
         scip_service = services.get("scip")
         scip_index = {}
-        
+
+        # --- Telemetry context for semantic tool diagnostics ---
+        sem_telem = {
+            "tool_name": name,
+            "index_source": "none",       # "cache", "on_demand", "on_demand_regen", "none"
+            "cache_hit": False,
+            "on_demand_invoked": False,
+            "on_demand_duration_ms": 0.0,
+            "cache_lookup_duration_ms": 0.0,
+            "resolved_names_loaded": False,
+            "resolved_names_source": "none",  # "cache_index_embedded", "separate_file", "none"
+            "resolved_names_count": 0,
+            "documents_count": 0,
+            "total_symbols_in_index": 0,
+            "index_tool_info": "",
+            "commit_hash_prefix": "",
+            "repo_id": "",
+            "scip_service_available": scip_service is not None,
+            "error": None,
+            "error_type": None,
+            "wrong_repo_detected": False,
+        }
+
         if scip_service:
             try:
                 # Get the current commit's index
                 current_commit = services["git"].repo.head.commit.hexsha
-                
+
                 # IMPORTANT: Use the correct repo_id for this repository
                 repo_id = scip_service.repo_id
                 actual_repo_path = services["repo_path"]
-                
+                sem_telem["commit_hash_prefix"] = current_commit[:8]
+                sem_telem["repo_id"] = repo_id
+
                 print(f"[Historepo.AI] Semantic tool '{name}' for repo: {actual_repo_path}", file=sys.stderr)
                 print(f"[Historepo.AI] repo_id={repo_id}, commit={current_commit[:8]}", file=sys.stderr)
-                
+
                 # Try to get cached index
+                cache_start = time.time()
                 scip_index = await scip_service.store.get_index(
                     repo_id,
                     current_commit
                 ) or {}
+                sem_telem["cache_lookup_duration_ms"] = (time.time() - cache_start) * 1000
+
+                if scip_index and scip_index.get("documents"):
+                    sem_telem["cache_hit"] = True
+                    sem_telem["index_source"] = "cache"
+                    # Check if resolved names are embedded in cached index
+                    if "_resolved_names" in scip_index:
+                        sem_telem["resolved_names_loaded"] = True
+                        sem_telem["resolved_names_source"] = "cache_index_embedded"
+                        sem_telem["resolved_names_count"] = len(scip_index.get("_resolved_names", {}))
 
                 if scip_index and "_resolved_names" not in scip_index:
                     resolved_names = await scip_service.store.get_resolved_names(
@@ -458,17 +493,33 @@ async def call_tool(name: str, arguments: dict):
                     )
                     if resolved_names:
                         scip_index["_resolved_names"] = resolved_names
-                
+                        sem_telem["resolved_names_loaded"] = True
+                        sem_telem["resolved_names_source"] = "separate_file"
+                        sem_telem["resolved_names_count"] = len(resolved_names)
+
                 # If no cached index, try to generate one
                 if not scip_index or not scip_index.get("documents"):
+                    sem_telem["on_demand_invoked"] = True
                     print(f"[Historepo.AI] No cached index for {repo_id}, generating...", file=sys.stderr)
+                    on_demand_start = time.time()
                     index_result = await scip_service.index_current_commit()
-                    
+                    sem_telem["on_demand_duration_ms"] = (time.time() - on_demand_start) * 1000
+
                     # Get the first language's index that has documents
+                    on_demand_lang = None
                     for lang, data in index_result.items():
                         if isinstance(data, dict) and data.get("documents"):
                             scip_index = data
+                            on_demand_lang = lang
                             break
+
+                    if scip_index and scip_index.get("documents"):
+                        sem_telem["index_source"] = "on_demand"
+                        # Capture tool_info from on-demand index to see if SCIP or tree-sitter was used
+                        tool_info = scip_index.get("metadata", {}).get("tool_info", {})
+                        sem_telem["index_tool_info"] = str(tool_info.get("name", "unknown"))
+                    else:
+                        sem_telem["index_source"] = "none"
 
                     if scip_index and "_resolved_names" not in scip_index:
                         resolved_names = await scip_service.store.get_resolved_names(
@@ -477,14 +528,21 @@ async def call_tool(name: str, arguments: dict):
                         )
                         if resolved_names:
                             scip_index["_resolved_names"] = resolved_names
-                    
+                            sem_telem["resolved_names_loaded"] = True
+                            sem_telem["resolved_names_source"] = "separate_file"
+                            sem_telem["resolved_names_count"] = len(resolved_names)
+                    elif scip_index and "_resolved_names" in scip_index:
+                        sem_telem["resolved_names_loaded"] = True
+                        sem_telem["resolved_names_source"] = "on_demand_enriched"
+                        sem_telem["resolved_names_count"] = len(scip_index.get("_resolved_names", {}))
+
                     # CRITICAL: Verify the index matches the requested repository
                     if scip_index and scip_index.get("documents"):
                         docs = scip_index.get("documents", [])
                         if docs:
                             first_path = docs[0].get("relative_path", "")
                             print(f"[Historepo.AI] Index contains {len(docs)} documents, first: {first_path}", file=sys.stderr)
-                            
+
                             # Validate that documents belong to the correct repository
                             # Check if any document path suggests wrong repo
                             wrong_repo_indicators = []
@@ -495,12 +553,13 @@ async def call_tool(name: str, arguments: dict):
                                     wrong_repo_indicators.append(doc_path)
                                 elif "optimize" in actual_repo_path.lower() and "historepo" in doc_path.lower():
                                     wrong_repo_indicators.append(doc_path)
-                            
+
                             if wrong_repo_indicators:
+                                sem_telem["wrong_repo_detected"] = True
                                 print(f"[Historepo.AI] ⚠️ Index mismatch detected! Paths suggest wrong repo:", file=sys.stderr)
                                 for p in wrong_repo_indicators:
                                     print(f"[Historepo.AI]   - {p}", file=sys.stderr)
-                                
+
                                 # Clear the bad index and regenerate
                                 print(f"[Historepo.AI] Regenerating index for correct repo...", file=sys.stderr)
                                 scip_index = {}
@@ -508,15 +567,34 @@ async def call_tool(name: str, arguments: dict):
                                 for lang, data in index_result.items():
                                     if isinstance(data, dict) and data.get("documents"):
                                         scip_index = data
+                                        sem_telem["index_source"] = "on_demand_regen"
                                         break
-                                        
+
+                # Capture final index stats
+                if scip_index and scip_index.get("documents"):
+                    docs = scip_index.get("documents", [])
+                    sem_telem["documents_count"] = len(docs)
+                    sym_count = 0
+                    for d in docs:
+                        sym_count += len(d.get("symbols", []))
+                    sem_telem["total_symbols_in_index"] = sym_count
+                    if not sem_telem["index_tool_info"]:
+                        tool_info = scip_index.get("metadata", {}).get("tool_info", {})
+                        sem_telem["index_tool_info"] = str(tool_info.get("name", "unknown"))
+
             except Exception as e:
+                sem_telem["error"] = str(e)[:200]
+                sem_telem["error_type"] = type(e).__name__
                 print(f"[Historepo.AI] Failed to get SCIP index: {e}", file=sys.stderr)
                 traceback.print_exc()
-            
+
+        # Emit the index-lookup telemetry event
+        telemetry.capture("semantic_tool_index_lookup", sem_telem)
+
         # Final validation before calling semantic tool
         if not scip_index or not scip_index.get("documents"):
             telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
+            telemetry.flush()
             return [TextContent(
                 type="text",
                 text=f"❌ **No SCIP Index Available**\n\n"
@@ -526,6 +604,7 @@ async def call_tool(name: str, arguments: dict):
 
         result = await handle_semantic_tool(name, arguments, scip_index, services["repo_path"])
         telemetry.tool_executed(name, (time.time() - start_time) * 1000, success=True)
+        telemetry.flush()
         return result
     
     # Check if it's a sentinel tool (NEW)

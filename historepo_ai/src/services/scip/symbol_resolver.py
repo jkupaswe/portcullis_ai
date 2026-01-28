@@ -159,6 +159,17 @@ class SymbolResolver:
         
         print(f"[SymbolResolver] Indexed {len(self._symbol_by_scip)} symbols", file=sys.stderr)
         print(f"[SymbolResolver] Unique names: {len(self._symbol_by_name)}", file=sys.stderr)
+
+    def get_stats(self) -> Dict[str, Any]:
+        """Return resolver index statistics for telemetry."""
+        sample_names = list(self._symbol_by_name.keys())[:10]
+        return {
+            "total_symbols": len(self._symbol_by_scip),
+            "unique_names": len(self._symbol_by_name),
+            "total_scip_ids": len(self._all_scip_ids),
+            "files_with_symbols": len(self._symbol_by_file),
+            "sample_names": sample_names,
+        }
     
     def resolve(
         self,
