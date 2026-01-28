@@ -33,8 +33,8 @@ export function OverridesPanel({ filters }: OverridesPanelProps) {
 			{data.length > 0 ? (
 				<CardContent className="overflow-y-auto flex-1 min-h-0">
 					<div className="space-y-3">
-						{data.map((event) => (
-							<OverrideRow key={event.id} event={event} />
+						{data.map((event, index) => (
+							<OverrideRow key={`${event.id}-${index}`} event={event} />
 						))}
 					</div>
 				</CardContent>

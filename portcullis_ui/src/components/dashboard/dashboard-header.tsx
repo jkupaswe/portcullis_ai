@@ -56,11 +56,9 @@ export function DashboardHeader({
 	isLoadingFiles = false,
 }: DashboardHeaderProps) {
 	const isDisabled = isLoadingFiles || files.length === 0;
-	const placeholderText = isLoadingFiles
-		? "Loading..."
-		: files.length === 0
-			? "No files available"
-			: "Filter by File";
+	// Use consistent placeholder to avoid hydration mismatch
+	// The disabled state already indicates loading/empty status
+	const placeholderText = "Filter by File";
 
 	// Validate fileFilter - if it's not in the files list, clear it
 	const validFileFilter =

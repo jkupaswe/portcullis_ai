@@ -222,17 +222,19 @@ export function buildHotspotsQuery(
 	const riskFilter = getRiskLevelFilter(filters.riskLevels);
 	const actionFilter = getActionTypeFilter(filters.actionTypes);
 
-	// Note: file_names is an array for risk_assessed, file_name is string for override
-	// We use arrayJoin to flatten file_names arrays
+	// Note: file_names is a JSON array for risk_assessed, file_name is string for override
+	// We use JSONExtractArrayRaw with null coalescing to safely parse the array
+	// trim(BOTH '"' FROM ...) removes extra quotes from JSON extraction
+	// ifNull(..., 'unknown') handles null/empty filenames
 	return `
     SELECT
       file_name,
       count() as total_events,
-      countIf(properties.risk_level IN ('high', 'critical')) as high_critical_count
+      countIf(risk_level IN ('high', 'critical')) as high_critical_count
     FROM (
       SELECT
-        arrayJoin(properties.file_names) as file_name,
-        properties
+        ifNull(trim(BOTH '"' FROM arrayJoin(JSONExtractArrayRaw(properties.file_names ?? '[]'))), 'unknown') as file_name,
+        properties.risk_level as risk_level
       FROM events
       WHERE event = 'risk_assessed'
         AND ${timeFilter}
@@ -240,8 +242,8 @@ export function buildHotspotsQuery(
         ${actionFilter}
       UNION ALL
       SELECT
-        properties.file_name as file_name,
-        properties
+        ifNull(properties.file_name, 'unknown') as file_name,
+        properties.risk_level as risk_level
       FROM events
       WHERE event = 'clearance_override'
         AND ${timeFilter}

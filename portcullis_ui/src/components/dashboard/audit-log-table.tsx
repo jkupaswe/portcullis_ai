@@ -1,9 +1,10 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
 	Table,
 	TableBody,
@@ -46,6 +47,12 @@ export function AuditLogTable({
 	onClearFileFilter,
 }: AuditLogTableProps) {
 	const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+	// Track hydration to prevent date/time format mismatch between server and client
+	const [isHydrated, setIsHydrated] = useState(false);
+
+	useEffect(() => {
+		setIsHydrated(true);
+	}, []);
 
 	const { data } = useSuspenseQuery(auditLogQueryOptions(filters));
 
@@ -114,10 +121,11 @@ export function AuditLogTable({
 			<CardContent>
 				{events.length > 0 ? (
 					<>
-						<Table>
+						<Table className="table-fixed w-full">
 							<TableHeader>
 								<TableRow>
 									<TableHead className="w-10" />
+									<TableHead className="w-32">Date</TableHead>
 									<TableHead className="w-24">Time</TableHead>
 									<TableHead>File</TableHead>
 									<TableHead className="w-28">Risk</TableHead>
@@ -126,11 +134,12 @@ export function AuditLogTable({
 								</TableRow>
 							</TableHeader>
 							<TableBody>
-								{events.map((event) => (
+								{events.map((event, index) => (
 									<AuditLogRow
-										key={event.id}
+										key={`${event.id}-${index}`}
 										event={event}
 										isExpanded={!!expanded[event.id]}
+										isHydrated={isHydrated}
 										onToggle={() =>
 											setExpanded((prev) => ({
 												...prev,
@@ -196,20 +205,51 @@ export function AuditLogTable({
 interface AuditLogRowProps {
 	event: RiskEvent;
 	isExpanded: boolean;
+	isHydrated: boolean;
 	onToggle: () => void;
 }
 
 /**
  * A single expandable row in the audit log table.
  */
-function AuditLogRow({ event, isExpanded, onToggle }: AuditLogRowProps) {
+function AuditLogRow({
+	event,
+	isExpanded,
+	isHydrated,
+	onToggle,
+}: AuditLogRowProps) {
 	const actionColors = ACTION_TYPE_COLORS[event.actionType];
 
-	/** Format time as HH:MM */
-	const timeStr = event.timestamp.toLocaleTimeString("en-US", {
-		hour: "numeric",
-		minute: "2-digit",
-	});
+	/** Format date as "Tue, Jan 27, 2026" */
+	const dateStr = isHydrated
+		? event.timestamp.toLocaleDateString("en-US", {
+				weekday: "short",
+				month: "short",
+				day: "numeric",
+				year: "numeric",
+			})
+		: null;
+
+	/** Format time as HH:MM AM/PM */
+	const timeStr = isHydrated
+		? event.timestamp.toLocaleTimeString("en-US", {
+				hour: "numeric",
+				minute: "2-digit",
+			})
+		: null;
+
+	/** Format full date and time for expanded view: "Tue, Jan 27, 2026 5:46:55 PM" */
+	const fullDateTimeStr = isHydrated
+		? event.timestamp.toLocaleString("en-US", {
+				weekday: "short",
+				month: "short",
+				day: "numeric",
+				year: "numeric",
+				hour: "numeric",
+				minute: "2-digit",
+				second: "2-digit",
+			})
+		: null;
 
 	/** Extract just the filename for display */
 	const fileName = event.primaryFile.split("/").pop() ?? event.primaryFile;
@@ -236,7 +276,12 @@ function AuditLogRow({ event, isExpanded, onToggle }: AuditLogRowProps) {
 						)}
 					</button>
 				</TableCell>
-				<TableCell className="text-sm">{timeStr}</TableCell>
+				<TableCell className="text-sm whitespace-nowrap">
+					{dateStr ?? <Skeleton className="h-4 w-28" />}
+				</TableCell>
+				<TableCell className="text-sm whitespace-nowrap">
+					{timeStr ?? <Skeleton className="h-4 w-16" />}
+				</TableCell>
 				<TableCell>
 					<span className="font-mono text-sm" title={event.primaryFile}>
 						{fileName}
@@ -255,11 +300,18 @@ function AuditLogRow({ event, isExpanded, onToggle }: AuditLogRowProps) {
 
 			{isExpanded && (
 				<TableRow data-testid={`audit-row-${event.id}-expanded`}>
-					<TableCell colSpan={6} className="bg-muted/50 p-4">
-						<div className="space-y-3">
+					<TableCell colSpan={7} className="bg-muted/50 p-4">
+						<div className="space-y-3 max-w-full overflow-hidden">
 							<div>
-								<h4 className="font-medium text-sm">Full Synthesis</h4>
+								<h4 className="font-medium text-sm">Timestamp</h4>
 								<p className="text-sm text-muted-foreground mt-1">
+									{fullDateTimeStr ?? <Skeleton className="h-4 w-48" />}
+								</p>
+							</div>
+
+							<div className="max-w-full">
+								<h4 className="font-medium text-sm">Full Synthesis</h4>
+								<p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap wrap-break-word">
 									{event.synthesis}
 								</p>
 							</div>
@@ -287,9 +339,9 @@ function AuditLogRow({ event, isExpanded, onToggle }: AuditLogRowProps) {
 							</div>
 
 							{event.isOverride && event.overrideReason && (
-								<div>
+								<div className="max-w-full">
 									<h4 className="font-medium text-sm">Override Reason</h4>
-									<p className="text-sm text-muted-foreground mt-1">
+									<p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap wrap-break-word">
 										{event.overrideReason}
 									</p>
 								</div>
