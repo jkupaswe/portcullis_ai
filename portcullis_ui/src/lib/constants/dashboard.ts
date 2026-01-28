@@ -82,6 +82,9 @@ export const HOTSPOT_STATUS = {
 /** Number of items to display per page in the audit log */
 export const AUDIT_LOG_PAGE_SIZE = 25;
 
+/** Maximum number of hotspot files to display */
+export const HOTSPOTS_LIMIT = 10;
+
 /** Maximum number of recent overrides to show in the panel */
 export const RECENT_OVERRIDES_LIMIT = 5;
 

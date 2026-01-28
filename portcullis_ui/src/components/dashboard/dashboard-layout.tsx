@@ -1,11 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
+import { QueryErrorResetBoundary, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Suspense } from "react";
+import { ErrorBoundary } from "react-error-boundary";
 import { hotspotsQueryOptions } from "@/lib/queries/dashboard-queries";
 import type { DashboardSearch } from "@/routes/index";
 import type { DashboardFilters } from "@/types/dashboard";
 import { AuditLogTable } from "./audit-log-table";
 import { DashboardHeader } from "./dashboard-header";
+import { ErrorFallback } from "./error-fallback";
 import { HotspotsPanel } from "./hotspots-panel";
 import { OverridesPanel } from "./overrides-panel";
 import { RiskDistributionBar } from "./risk-distribution-bar";
@@ -112,43 +114,121 @@ export function DashboardLayout() {
 			<main className="container mx-auto px-4 py-6 space-y-6">
 				{/* Risk Distribution Bar */}
 				<section data-testid="risk-distribution-section">
-					<Suspense fallback={<RiskDistributionSkeleton />}>
-						<RiskDistributionBar filters={filters} />
-					</Suspense>
+					<QueryErrorResetBoundary>
+						{({ reset }) => (
+							<ErrorBoundary
+								onReset={reset}
+								fallbackRender={({ error, resetErrorBoundary }) => (
+									<ErrorFallback
+										error={error}
+										resetErrorBoundary={resetErrorBoundary}
+										sectionName="Risk Distribution"
+									/>
+								)}
+							>
+								<Suspense fallback={<RiskDistributionSkeleton />}>
+									<RiskDistributionBar filters={filters} />
+								</Suspense>
+							</ErrorBoundary>
+						)}
+					</QueryErrorResetBoundary>
 				</section>
 
 				{/* Summary Stats Cards */}
 				<section data-testid="stats-section">
-					<Suspense fallback={<StatsRowSkeleton />}>
-						<StatsRow filters={filters} />
-					</Suspense>
+					<QueryErrorResetBoundary>
+						{({ reset }) => (
+							<ErrorBoundary
+								onReset={reset}
+								fallbackRender={({ error, resetErrorBoundary }) => (
+									<ErrorFallback
+										error={error}
+										resetErrorBoundary={resetErrorBoundary}
+										sectionName="Stats"
+									/>
+								)}
+							>
+								<Suspense fallback={<StatsRowSkeleton />}>
+									<StatsRow filters={filters} />
+								</Suspense>
+							</ErrorBoundary>
+						)}
+					</QueryErrorResetBoundary>
 				</section>
 
 				{/* Two-column layout: Hotspots and Overrides */}
 				<div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 					<section data-testid="hotspots-section">
-						<Suspense fallback={<HotspotsPanelSkeleton />}>
-							<HotspotsPanel filters={filters} onFileClick={handleFileClick} />
-						</Suspense>
+						<QueryErrorResetBoundary>
+							{({ reset }) => (
+								<ErrorBoundary
+									onReset={reset}
+									fallbackRender={({ error, resetErrorBoundary }) => (
+										<ErrorFallback
+											error={error}
+											resetErrorBoundary={resetErrorBoundary}
+											sectionName="File Hotspots"
+										/>
+									)}
+								>
+									<Suspense fallback={<HotspotsPanelSkeleton />}>
+										<HotspotsPanel
+											filters={filters}
+											onFileClick={handleFileClick}
+										/>
+									</Suspense>
+								</ErrorBoundary>
+							)}
+						</QueryErrorResetBoundary>
 					</section>
 
 					<section data-testid="overrides-section">
-						<Suspense fallback={<OverridesPanelSkeleton />}>
-							<OverridesPanel filters={filters} />
-						</Suspense>
+						<QueryErrorResetBoundary>
+							{({ reset }) => (
+								<ErrorBoundary
+									onReset={reset}
+									fallbackRender={({ error, resetErrorBoundary }) => (
+										<ErrorFallback
+											error={error}
+											resetErrorBoundary={resetErrorBoundary}
+											sectionName="Recent Overrides"
+										/>
+									)}
+								>
+									<Suspense fallback={<OverridesPanelSkeleton />}>
+										<OverridesPanel filters={filters} />
+									</Suspense>
+								</ErrorBoundary>
+							)}
+						</QueryErrorResetBoundary>
 					</section>
 				</div>
 
 				{/* Audit Log Table */}
 				<section data-testid="audit-log-section">
-					<Suspense fallback={<AuditLogTableSkeleton />}>
-						<AuditLogTable
-							filters={filters}
-							onFiltersChange={updateFilters}
-							fileFilter={filters.fileFilter}
-							onClearFileFilter={clearFileFilter}
-						/>
-					</Suspense>
+					<QueryErrorResetBoundary>
+						{({ reset }) => (
+							<ErrorBoundary
+								onReset={reset}
+								fallbackRender={({ error, resetErrorBoundary }) => (
+									<ErrorFallback
+										error={error}
+										resetErrorBoundary={resetErrorBoundary}
+										sectionName="Audit Log"
+									/>
+								)}
+							>
+								<Suspense fallback={<AuditLogTableSkeleton />}>
+									<AuditLogTable
+										filters={filters}
+										onFiltersChange={updateFilters}
+										fileFilter={filters.fileFilter}
+										onClearFileFilter={clearFileFilter}
+									/>
+								</Suspense>
+							</ErrorBoundary>
+						)}
+					</QueryErrorResetBoundary>
 				</section>
 			</main>
 		</div>

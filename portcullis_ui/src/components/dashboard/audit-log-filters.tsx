@@ -1,3 +1,4 @@
+import { Filter } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -7,9 +8,8 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Filter } from "lucide-react";
 import { RISK_LEVEL_COLORS } from "@/lib/constants/dashboard";
-import type { RiskLevel, ActionType } from "@/types/dashboard";
+import type { ActionType, RiskLevel } from "@/types/dashboard";
 
 interface AuditLogFiltersProps {
 	/** Currently selected risk levels */

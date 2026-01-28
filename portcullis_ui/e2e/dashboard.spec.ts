@@ -208,8 +208,8 @@ test.describe("Dashboard Components", () => {
       const pagination = page.getByTestId("audit-log-pagination");
       await expect(pagination).toBeVisible();
 
-      const prevButton = page.getByTestId("audit-log-prev");
-      const nextButton = page.getByTestId("audit-log-next");
+      const prevButton = page.getByTestId("pagination-previous");
+      const nextButton = page.getByTestId("pagination-next");
       await expect(prevButton).toBeVisible();
       await expect(nextButton).toBeVisible();
     });

@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { ACTION_TYPE_COLORS } from "@/lib/constants/dashboard";
-import type { ActionType } from "@/types/dashboard";
 import { cn } from "@/lib/utils";
+import type { ActionType } from "@/types/dashboard";
 
 interface ActionBadgeProps {
 	/** The action type to display */

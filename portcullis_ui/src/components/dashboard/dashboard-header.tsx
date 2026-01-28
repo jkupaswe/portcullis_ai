@@ -88,9 +88,7 @@ export function DashboardHeader({
 				<div className="flex items-center gap-4">
 					<Combobox
 						value={validFileFilter ?? null}
-						onValueChange={(value) =>
-							onFileFilterChange(value ?? undefined)
-						}
+						onValueChange={(value) => onFileFilterChange(value ?? undefined)}
 						items={files}
 						itemToStringValue={(file) => file}
 						disabled={isDisabled}

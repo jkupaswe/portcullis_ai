@@ -25,7 +25,10 @@ export function StatCard({
 	testId,
 }: StatCardProps) {
 	return (
-		<Card data-testid={testId} className="h-[160px] flex flex-col gap-0 justify-between">
+		<Card
+			data-testid={testId}
+			className="h-[160px] flex flex-col gap-0 justify-between"
+		>
 			<CardHeader className="pb-0 text-center flex-shrink-0 pt-4">
 				<CardTitle className="text-sm font-medium text-muted-foreground">
 					{title}

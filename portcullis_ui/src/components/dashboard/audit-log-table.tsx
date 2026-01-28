@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,26 @@ export function AuditLogTable({
 	const events = data.events;
 	const totalCount = data.totalCount;
 	const totalPages = Math.ceil(totalCount / AUDIT_LOG_PAGE_SIZE);
+	const currentPage = filters.page;
+
+	const canPreviousPage = currentPage > 1;
+	const canNextPage = currentPage < totalPages;
+
+	const goToPage = (page: number) => {
+		onFiltersChange({ page });
+	};
+
+	const previousPage = () => {
+		if (canPreviousPage) {
+			goToPage(currentPage - 1);
+		}
+	};
+
+	const nextPage = () => {
+		if (canNextPage) {
+			goToPage(currentPage + 1);
+		}
+	};
 
 	return (
 		<Card data-testid="audit-log-table">
@@ -122,34 +142,40 @@ export function AuditLogTable({
 							</TableBody>
 						</Table>
 
-						{/* Pagination */}
+						{/* Pagination Controls */}
 						<div
-							className="flex items-center justify-between mt-4"
+							className="flex items-center justify-between px-4 py-4 border-t mt-4"
 							data-testid="audit-log-pagination"
 						>
-							<p className="text-sm text-muted-foreground">
-								Showing {(filters.page - 1) * AUDIT_LOG_PAGE_SIZE + 1} to{" "}
-								{Math.min(filters.page * AUDIT_LOG_PAGE_SIZE, totalCount)} of{" "}
-								{totalCount}
-							</p>
-							<div className="flex gap-2">
+							<div className="text-sm text-muted-foreground">
+								Showing {events.length} of {totalCount} events
+							</div>
+
+							<div className="flex items-center gap-2">
 								<Button
 									variant="outline"
 									size="sm"
-									disabled={filters.page <= 1}
-									onClick={() => onFiltersChange({ page: filters.page - 1 })}
-									data-testid="audit-log-prev"
+									onClick={previousPage}
+									disabled={!canPreviousPage}
+									data-testid="pagination-previous"
 								>
+									<ChevronLeft className="h-4 w-4 mr-1" />
 									Previous
 								</Button>
+
+								<span className="text-sm text-muted-foreground px-2">
+									Page {currentPage} of {totalPages || 1}
+								</span>
+
 								<Button
 									variant="outline"
 									size="sm"
-									disabled={filters.page >= totalPages}
-									onClick={() => onFiltersChange({ page: filters.page + 1 })}
-									data-testid="audit-log-next"
+									onClick={nextPage}
+									disabled={!canNextPage}
+									data-testid="pagination-next"
 								>
 									Next
+									<ChevronRight className="h-4 w-4 ml-1" />
 								</Button>
 							</div>
 						</div>

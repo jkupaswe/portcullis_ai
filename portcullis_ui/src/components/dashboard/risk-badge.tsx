@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { RISK_LEVEL_COLORS } from "@/lib/constants/dashboard";
-import type { RiskLevel } from "@/types/dashboard";
 import { cn } from "@/lib/utils";
+import type { RiskLevel } from "@/types/dashboard";
 
 interface RiskBadgeProps {
 	/** The risk level to display */
