@@ -306,12 +306,24 @@ export async function setupCommand(options: SetupOptions): Promise<void> {
     if (options.skipAgent) {
       console.log('   ⚠️  Skipping Portcullis agent setup (per --skip-agent).');
     } else {
-      const { setupCodexAgent } = await import('./agentSetup.js');
+      const { setupCodexAgent, setupProjectAgent } = await import('./agentSetup.js');
+
+      // Global agent: ~/.codex/AGENTS.md
       const agentResult = setupCodexAgent(options);
       if (agentResult.installed) {
         console.log(`   ✓ Installed Portcullis agent at ${agentResult.path}`);
       } else {
         console.log(`   ✓ Portcullis agent already present at ${agentResult.path}`);
+      }
+
+      // Project-root agent: <project-root>/AGENTS.md
+      const projectResult = setupProjectAgent(options);
+      if (projectResult.path === null) {
+        console.log('   ⚠ No git repository found — skipping project-root AGENTS.md');
+      } else if (projectResult.installed) {
+        console.log(`   ✓ Installed Portcullis agent at ${projectResult.path}`);
+      } else {
+        console.log(`   ✓ Portcullis agent already present at ${projectResult.path}`);
       }
     }
 
