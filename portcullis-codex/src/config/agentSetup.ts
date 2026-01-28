@@ -91,30 +91,6 @@ Before finalizing, ask:
 
 If any answer is yes: stop and revise.
 
-## Progress Reporting
-
-Whenever a long-running job is active you MUST report its progress:
-
-### On session start (auto-indexing)
-\`historepo_status\` returns an **Active Jobs** section listing every
-running job with its \`job_id\`. For each active job:
-1. Call \`historepo_check_job_status\` with the \`job_id\`
-2. Report the **percentage** and **phase message** to the user
-   - Example: "Indexing 45% — Indexing commit 50/100: abc1234"
-3. Continue polling every few seconds until \`state\` is \`completed\`, \`failed\`, or \`cancelled\`
-4. On completion, summarize results; on failure, show the error
-
-### On manual analysis
-1. Call \`historepo_start_full_analysis\` → receive a \`job_id\`
-2. Immediately begin polling \`historepo_check_job_status\` with that \`job_id\`
-3. After each poll, report the **percentage** and **phase message** to the user
-4. Poll until \`state\` is \`completed\`, \`failed\`, or \`cancelled\`
-5. On completion, summarize results (commits analyzed, symbols tracked)
-6. On failure, show the error and suggest next steps
-
-**Do NOT** fire-and-forget. The user expects to see live progress.
-If the user asks to stop, call \`historepo_cancel_job\` with the \`job_id\`.
-
 ## Safety Gates
 
 | Signal | Action |
