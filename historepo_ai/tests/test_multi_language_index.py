@@ -739,3 +739,170 @@ class TestMultiLanguageEndToEnd:
         assert "_legacy" not in merged  # Should not contain legacy marker
         assert len(merged["documents"]) == 3
         assert sorted(merged["_languages"]) == ["python", "typescript"]
+
+
+# ============== PR Comment Fix Tests ==============
+
+class TestGetLanguagesValidatesDocuments:
+    """Tests for comment 1 & 5: get_languages_for_commit must validate documents."""
+
+    @pytest.mark.asyncio
+    async def test_excludes_empty_document_language_files(self, store):
+        """A language file with zero documents should NOT count as indexed."""
+        repo_id = "repo1"
+        commit = "aabbccdd11223344"
+
+        # Save Python with docs
+        await store.save_index(repo_id, commit, _make_index("python"), _make_metadata(commit, "python"), language="python")
+
+        # Save TypeScript with empty docs
+        empty_ts = {"metadata": {}, "documents": [], "external_symbols": []}
+        await store.save_index(repo_id, commit, empty_ts, _make_metadata(commit, "typescript", file_count=0, symbol_count=0), language="typescript")
+
+        # TypeScript file exists on disk but has 0 documents
+        ts_path = store._get_index_path(repo_id, commit, language="typescript")
+        assert ts_path.exists()
+
+        # get_languages_for_commit should only return python
+        langs = await store.get_languages_for_commit(repo_id, commit)
+        assert langs == ["python"]
+
+    @pytest.mark.asyncio
+    async def test_excludes_malformed_language_files(self, store):
+        """A corrupt/unreadable language file should not count as indexed."""
+        repo_id = "repo1"
+        commit = "aabbccdd11223344"
+
+        # Save a valid Python index
+        await store.save_index(repo_id, commit, _make_index("python"), _make_metadata(commit, "python"), language="python")
+
+        # Write a corrupt TypeScript file (invalid gzip)
+        ts_path = store._get_index_path(repo_id, commit, language="typescript")
+        ts_path.parent.mkdir(parents=True, exist_ok=True)
+        ts_path.write_bytes(b"this is not valid gzip data")
+
+        langs = await store.get_languages_for_commit(repo_id, commit)
+        assert langs == ["python"]
+
+    @pytest.mark.asyncio
+    async def test_consistent_with_get_merged_index(self, store):
+        """get_languages_for_commit and get_merged_index._languages should agree."""
+        repo_id = "repo1"
+        commit = "aabbccdd11223344"
+
+        # Save Python with docs, TypeScript empty, JavaScript with docs
+        await store.save_index(repo_id, commit, _make_index("python"), _make_metadata(commit, "python"), language="python")
+        empty_ts = {"metadata": {}, "documents": [], "external_symbols": []}
+        await store.save_index(repo_id, commit, empty_ts, _make_metadata(commit, "typescript", file_count=0, symbol_count=0), language="typescript")
+        await store.save_index(repo_id, commit, _make_index("javascript"), _make_metadata(commit, "javascript"), language="javascript")
+
+        langs = await store.get_languages_for_commit(repo_id, commit)
+        merged = await store.get_merged_index(repo_id, commit)
+
+        assert sorted(langs) == sorted(merged["_languages"])
+
+    @pytest.mark.asyncio
+    async def test_returns_sorted_list(self, store):
+        """Languages should be returned in sorted order."""
+        repo_id = "repo1"
+        commit = "aabbccdd11223344"
+
+        # Save in non-alphabetical order
+        for lang in ["typescript", "python", "javascript"]:
+            await store.save_index(repo_id, commit, _make_index(lang), _make_metadata(commit, lang), language=lang)
+
+        langs = await store.get_languages_for_commit(repo_id, commit)
+        assert langs == sorted(langs)
+
+
+class TestMergedIndexExternalSymbols:
+    """Tests for comment 4: external_symbols should be merged and deduplicated."""
+
+    @pytest.mark.asyncio
+    async def test_merges_external_symbols_from_multiple_languages(self, store):
+        """external_symbols from each language should all appear in merged index."""
+        repo_id = "repo1"
+        commit = "aabbccdd11223344"
+
+        py_index = _make_index("python")
+        py_index["external_symbols"] = [
+            {"symbol": "scip-python python os/path/join().", "display_name": "join"},
+        ]
+
+        ts_index = _make_index("typescript")
+        ts_index["external_symbols"] = [
+            {"symbol": "scip-typescript npm react App#.", "display_name": "App"},
+        ]
+
+        await store.save_index(repo_id, commit, py_index, _make_metadata(commit, "python"), language="python")
+        await store.save_index(repo_id, commit, ts_index, _make_metadata(commit, "typescript"), language="typescript")
+
+        merged = await store.get_merged_index(repo_id, commit)
+        ext_syms = merged["external_symbols"]
+        assert len(ext_syms) == 2
+        ext_sym_ids = {s["symbol"] for s in ext_syms}
+        assert "scip-python python os/path/join()." in ext_sym_ids
+        assert "scip-typescript npm react App#." in ext_sym_ids
+
+    @pytest.mark.asyncio
+    async def test_deduplicates_external_symbols(self, store):
+        """If two languages reference the same external symbol, it appears once."""
+        repo_id = "repo1"
+        commit = "aabbccdd11223344"
+
+        shared_ext = {"symbol": "scip-shared shared/util().", "display_name": "util"}
+
+        py_index = _make_index("python")
+        py_index["external_symbols"] = [shared_ext]
+
+        ts_index = _make_index("typescript")
+        ts_index["external_symbols"] = [shared_ext]
+
+        await store.save_index(repo_id, commit, py_index, _make_metadata(commit, "python"), language="python")
+        await store.save_index(repo_id, commit, ts_index, _make_metadata(commit, "typescript"), language="typescript")
+
+        merged = await store.get_merged_index(repo_id, commit)
+        ext_syms = merged["external_symbols"]
+        assert len(ext_syms) == 1
+        assert ext_syms[0]["symbol"] == "scip-shared shared/util()."
+
+    @pytest.mark.asyncio
+    async def test_empty_external_symbols_when_none_present(self, store):
+        """If no language has external_symbols, the merged list should be empty."""
+        repo_id = "repo1"
+        commit = "aabbccdd11223344"
+
+        await store.save_index(repo_id, commit, _make_index("python"), _make_metadata(commit, "python"), language="python")
+        await store.save_index(repo_id, commit, _make_index("typescript"), _make_metadata(commit, "typescript"), language="typescript")
+
+        merged = await store.get_merged_index(repo_id, commit)
+        assert merged["external_symbols"] == []
+
+
+class TestMergedIndexLogGating:
+    """Tests for comment 3: stderr merge log should only fire for multi-language."""
+
+    @pytest.mark.asyncio
+    async def test_no_log_for_single_language(self, store, capsys):
+        """Single-language merge should not print to stderr."""
+        repo_id = "repo1"
+        commit = "aabbccdd11223344"
+
+        await store.save_index(repo_id, commit, _make_index("python"), _make_metadata(commit, "python"), language="python")
+
+        await store.get_merged_index(repo_id, commit)
+        captured = capsys.readouterr()
+        assert "[SCIPStore] Merged" not in captured.err
+
+    @pytest.mark.asyncio
+    async def test_log_for_multi_language(self, store, capsys):
+        """Multi-language merge should print summary to stderr."""
+        repo_id = "repo1"
+        commit = "aabbccdd11223344"
+
+        await store.save_index(repo_id, commit, _make_index("python"), _make_metadata(commit, "python"), language="python")
+        await store.save_index(repo_id, commit, _make_index("typescript"), _make_metadata(commit, "typescript"), language="typescript")
+
+        await store.get_merged_index(repo_id, commit)
+        captured = capsys.readouterr()
+        assert "[SCIPStore] Merged 2 language indexes" in captured.err

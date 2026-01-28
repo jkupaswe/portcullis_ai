@@ -255,6 +255,12 @@ class SCIPExtractor(ABC):
             print(f"[SCIP] ⚠ Failed to persist index: {e}", file=sys.stderr)
             import traceback
             traceback.print_exc()
+            # Best-effort cleanup of temp file to avoid .tmp accumulation
+            try:
+                if 'temp_path' in dir() and temp_path.exists():
+                    temp_path.unlink()
+            except Exception:
+                pass
     
     def _index_to_dict(self, index: Index) -> Dict[str, Any]:
         """Convert Index object to dictionary for storage."""

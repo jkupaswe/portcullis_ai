@@ -395,6 +395,7 @@ class SCIPStore(BaseStore):
 
         merged_docs: List[Dict[str, Any]] = []
         merged_resolved: Dict[str, Any] = {}
+        merged_external: Dict[str, Dict[str, Any]] = {}  # keyed by symbol for dedup
         merged_metadata: Dict[str, Any] = {}
         languages_found: List[str] = []
 
@@ -416,6 +417,12 @@ class SCIPStore(BaseStore):
                 if "_resolved_names" in data:
                     merged_resolved.update(data["_resolved_names"])
 
+                # Merge external_symbols, deduplicating by symbol id
+                for ext_sym in data.get("external_symbols", []):
+                    sym_id = ext_sym.get("symbol", "")
+                    if sym_id and sym_id not in merged_external:
+                        merged_external[sym_id] = ext_sym
+
                 # Keep metadata from the first language, merge tool_info
                 if not merged_metadata:
                     merged_metadata = data.get("metadata", {})
@@ -430,7 +437,7 @@ class SCIPStore(BaseStore):
         merged_index: Dict[str, Any] = {
             "metadata": merged_metadata,
             "documents": merged_docs,
-            "external_symbols": [],
+            "external_symbols": list(merged_external.values()),
             "_languages": languages_found,
         }
         if merged_resolved:
@@ -448,23 +455,43 @@ class SCIPStore(BaseStore):
             "success": True,
         })
 
-        print(f"[SCIPStore] Merged {len(languages_found)} language indexes: {languages_found} "
-              f"({len(merged_docs)} docs, {len(merged_resolved)} resolved names)",
-              file=sys.stderr)
+        if len(languages_found) > 1:
+            print(f"[SCIPStore] Merged {len(languages_found)} language indexes: {languages_found} "
+                  f"({len(merged_docs)} docs, {len(merged_resolved)} resolved names)",
+                  file=sys.stderr)
         return merged_index
 
     async def get_languages_for_commit(self, repo_id: str, commit_hash: str) -> List[str]:
-        """Get list of languages that have been indexed for a commit."""
+        """Get list of languages that have been indexed for a commit.
+
+        A language is considered indexed only if its per-language index file
+        exists **and** contains at least one document.  This keeps behaviour
+        consistent with ``get_merged_index()``, which skips empty per-language
+        indexes.
+        """
         commits_dir = self._get_repo_path(repo_id) / "commits"
         if not commits_dir.exists():
             return []
 
         prefix = commit_hash[:8]
-        languages = []
-        for f in commits_dir.glob(f"{prefix}.*.scip.gz"):
+        languages: List[str] = []
+        for f in sorted(commits_dir.glob(f"{prefix}.*.scip.gz")):
             if f.name == f"{prefix}.scip.gz":
                 continue  # Skip legacy non-language file
             lang = f.name.replace(f"{prefix}.", "").replace(".scip.gz", "")
+            # Validate the file actually contains documents so callers
+            # (e.g. index_head.py) don't skip re-indexing an empty file.
+            try:
+                with gzip.open(f, 'rt', encoding='utf-8') as fh:
+                    index_data = json.load(fh)
+                if not isinstance(index_data, dict):
+                    continue
+                docs = index_data.get("documents")
+                if not docs:
+                    continue
+            except Exception:
+                # Unreadable / malformed — don't claim this language is indexed
+                continue
             languages.append(lang)
         return languages
     
