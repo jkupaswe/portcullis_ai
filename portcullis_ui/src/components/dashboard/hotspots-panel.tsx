@@ -94,6 +94,7 @@ function HotspotRow({ hotspot, onClick, isSelected }: HotspotRowProps) {
 				isSelected && "bg-accent",
 			)}
 			data-testid={`hotspot-row-${fileName}`}
+			data-selected={isSelected}
 		>
 			<span
 				className="font-mono text-sm truncate flex-1"

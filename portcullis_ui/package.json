@@ -2,6 +2,10 @@
   "name": "portcullis",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite dev --port 3000",
     "build": "vite build",
@@ -20,6 +24,7 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
+    "@base-ui/react": "^1.1.0",
     "@faker-js/faker": "^10.0.0",
     "@neondatabase/serverless": "^1.0.2",
     "@radix-ui/react-checkbox": "^1.2.2",
