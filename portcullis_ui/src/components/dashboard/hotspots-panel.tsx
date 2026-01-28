@@ -39,8 +39,8 @@ export function HotspotsPanel({ filters, onFileClick }: HotspotsPanelProps) {
 			<CardHeader className="pb-3 flex-shrink-0">
 				<CardTitle className="text-lg">Hotspots</CardTitle>
 			</CardHeader>
-			<CardContent className="overflow-y-auto flex-1 min-h-0 pt-0">
-				{isLoading ? (
+			{isLoading ? (
+				<CardContent className="overflow-y-auto flex-1 min-h-0 pt-0">
 					<div className="space-y-3">
 						{Array.from({ length: 5 }).map((_, i) => (
 							<Skeleton
@@ -50,7 +50,9 @@ export function HotspotsPanel({ filters, onFileClick }: HotspotsPanelProps) {
 							/>
 						))}
 					</div>
-				) : data && data.length > 0 ? (
+				</CardContent>
+			) : data && data.length > 0 ? (
+				<CardContent className="overflow-y-auto flex-1 min-h-0 pt-0">
 					<div className="space-y-2">
 						{data.map((hotspot) => (
 							<HotspotRow
@@ -61,15 +63,17 @@ export function HotspotsPanel({ filters, onFileClick }: HotspotsPanelProps) {
 							/>
 						))}
 					</div>
-				) : (
+				</CardContent>
+			) : (
+				<div className="flex-1 flex items-center justify-center">
 					<p
 						className="text-muted-foreground text-sm"
 						data-testid="hotspots-empty"
 					>
 						No files with events in this time range
 					</p>
-				)}
-			</CardContent>
+				</div>
+			)}
 		</Card>
 	);
 }
