@@ -50,6 +50,8 @@ interface ServeOptions {
   repo?: string;
   verbose?: boolean;
   autoIndex?: boolean;
+  /** Run in full mode (disables lite mode). Default: false (lite mode on). */
+  fullMode?: boolean;
 }
 
 /**
@@ -163,6 +165,11 @@ export class PortcullisMCPServer {
       // Auto-start incremental indexing on server startup
       PORTCULLIS_AUTO_INDEX: options.autoIndex !== false ? 'true' : 'false',
 
+      // Lite mode: expose only lightweight tools (HEAD SCIP + Sentinel).
+      // Defaults to true for Codex CLI — skips the full temporal analysis
+      // pipeline to avoid long-running tool calls and cascading timeouts.
+      PORTCULLIS_LITE_MODE: options.liteMode !== false ? 'true' : 'false',
+
       // Telemetry context
       PORTCULLIS_SESSION_ID: telemetryContext.sessionId,
       PORTCULLIS_USER_ID: telemetryContext.userId,
@@ -185,6 +192,7 @@ export class PortcullisMCPServer {
       console.error(`[portcullis] Python: ${python.path}`);
       console.error(`[portcullis] Server: ${serverPath}`);
       console.error(`[portcullis] Workspace: ${options.workspaceRoot}`);
+      console.error(`[portcullis] Lite mode: ${options.liteMode !== false ? 'enabled' : 'disabled'}`);
     }
 
     // Spawn Python process
@@ -274,6 +282,7 @@ export async function serveCommand(options: ServeOptions): Promise<void> {
       workspaceRoot,
       verbose: options.verbose,
       autoIndex: options.autoIndex,
+      liteMode: !options.fullMode,
     });
 
     // Keep the process alive

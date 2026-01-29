@@ -49,6 +49,55 @@ from server.agentic_router import get_agentic_router
 # Original core tools (extracted for discoverability)
 from server.original_tools import get_original_tools
 
+
+# ---------------------------------------------------------------------------
+# Lite Mode Configuration
+# ---------------------------------------------------------------------------
+# When PORTCULLIS_LITE_MODE=true, the server exposes only the lightweight
+# tools that work with a HEAD-only SCIP index + Sentinel service.  This
+# avoids the full 8-phase temporal analysis pipeline, giving a faster,
+# more reliable experience for CLI integrations (e.g. Codex CLI) where
+# long-running MCP tool calls cause cascading timeout issues.
+# ---------------------------------------------------------------------------
+def _is_lite_mode() -> bool:
+    """Check whether the server should run in lite mode."""
+    return os.environ.get('PORTCULLIS_LITE_MODE', '').lower() in ('true', '1', 'yes')
+
+
+# Tools allowed in lite mode — these only need HEAD SCIP index + Sentinel
+# and never require the full temporal analysis pipeline.
+LITE_MODE_TOOLS: set = {
+    # Agentic tools (composite, but backed by Sentinel + SCIP HEAD)
+    "historepo_quick_safety_check",
+    "historepo_why_does_this_exist",
+    "historepo_search_then_impact",
+    "portcullis_request_clearance",
+    "portcullis_report_risk",
+    # Semantic tools (HEAD-only SCIP index)
+    "analyze_symbol_impact",
+    "find_symbol",
+    "get_dependents",
+    "search_symbols",
+    # Sentinel tools (git heuristics, no temporal pipeline)
+    "analyze_patch_risk",
+    "get_symbol_risk_profile",
+    "check_zombie_pattern",
+    "get_revert_history",
+    "get_chestertons_fences",
+    # SCIP tools (lightweight subset — index + status for current HEAD)
+    "index_repository",
+    "get_scip_status",
+    # Installer tools
+    "setup_indexers",
+    # Original tools (basic git operations)
+    "historepo_status",
+    "get_file_history",
+    "get_commit_intent",
+    "get_recent_changes",
+    "get_file_blame",
+    "search_commits_by_author",
+}
+
 # Initialize MCP Server
 server = Server("historepo-ai")
 
@@ -146,16 +195,23 @@ async def _run_startup_cleanup():
         print(f"[Historepo.AI] Startup cleanup error (non-fatal): {e}", file=sys.stderr)
 
 def get_services(repo_path: str = None):
-    """Get or create service instances for a repository."""
+    """Get or create service instances for a repository.
+
+    In lite mode, skips initialization of heavy services (temporal, coupling,
+    legend) that are not needed by the lite tool set.  This significantly
+    reduces startup time and memory usage.
+    """
     resolved_path = _resolve_repo_path(repo_path)
     cache_key = os.path.normpath(resolved_path)
-    
+    lite_mode = _is_lite_mode()
+
     if cache_key not in _services:
-        print(f"[Historepo.AI] Initializing services for: {resolved_path}", file=sys.stderr)
-        
+        mode_label = "lite" if lite_mode else "full"
+        print(f"[Historepo.AI] Initializing services ({mode_label} mode) for: {resolved_path}", file=sys.stderr)
+
         git_service = None
         actual_repo_path = None
-        
+
         try:
             git_service = GitService(resolved_path)
             actual_repo_path = resolved_path
@@ -172,15 +228,15 @@ def get_services(repo_path: str = None):
                     break
                 except Exception:
                     current = parent
-        
+
         if not git_service:
             raise ValueError(f"No git repository found at {resolved_path}")
-        
+
         print(f"[Historepo.AI] Using git repo: {actual_repo_path}", file=sys.stderr)
-        
+
         store = JSONStore()
-        
-        # LLM service
+
+        # LLM service — needed in both modes (for why_does_this_exist narrative)
         llm_service = None
         llm_error = None
         try:
@@ -200,25 +256,32 @@ def get_services(repo_path: str = None):
                 error_message=str(e),
                 error_traceback=traceback.format_exc(),
             )
-        
-        # Coupling service
+
+        # Coupling service — skipped in lite mode (not used by lite tools)
         coupling_service = None
-        try:
-            coupling_service = CouplingService(git_service, store)
-        except ImportError:
-            pass
-        
-        # Legend service
+        if not lite_mode:
+            try:
+                coupling_service = CouplingService(git_service, store)
+            except ImportError:
+                pass
+        else:
+            print(f"[MCP] Lite mode: skipping coupling service", file=sys.stderr)
+
+        # Legend service — skipped in lite mode (not used by lite tools)
         legend_service = None
         legend_error = None
-        if llm_service:
-            try:
-                legend_service = LegendService(git_service, llm_service, store)
-            except Exception as e:
-                legend_error = str(e)
+        if not lite_mode:
+            if llm_service:
+                try:
+                    legend_service = LegendService(git_service, llm_service, store)
+                except Exception as e:
+                    legend_error = str(e)
+            else:
+                legend_error = llm_error
         else:
-            legend_error = llm_error
-        
+            legend_error = "Skipped in lite mode"
+            print(f"[MCP] Lite mode: skipping legend service", file=sys.stderr)
+
         # Build services dict
         services_dict = {
             "git": git_service,
@@ -230,10 +293,10 @@ def get_services(repo_path: str = None):
             "llm_error": llm_error,
             "legend_error": legend_error,
             "scip": None,
-            "temporal": None  # NEW: Temporal service
+            "temporal": None,
         }
-        
-        # Add SCIP service
+
+        # Add SCIP service — needed in both modes (HEAD-only indexing)
         try:
             scip_service = SCIPService(git_service)
             services_dict["scip"] = scip_service
@@ -246,32 +309,35 @@ def get_services(repo_path: str = None):
                 error_message=str(e),
                 error_traceback=traceback.format_exc(),
             )
-        
-        # Add Temporal SCIP service (NEW)
-        try:
-            from services.temporal import create_temporal_service
-            from storage.scip_store import SCIPStore
 
-            scip_store = SCIPStore()
-            temporal_service = create_temporal_service(
-                repo_path=actual_repo_path,
-                git_service=git_service,
-                scip_service=services_dict.get("scip"),
-                llm_service=llm_service,
-                store=scip_store
-            )
-            services_dict["temporal"] = temporal_service
-            print(f"[MCP] Temporal SCIP service initialized", file=sys.stderr)
-        except Exception as e:
-            print(f"[MCP] Temporal SCIP service not available: {e}", file=sys.stderr)
-            telemetry.service_init_failed(
-                service_name="temporal",
-                error_type=type(e).__name__,
-                error_message=str(e),
-                error_traceback=traceback.format_exc(),
-            )
-        
-        # Add Sentinel service (NEW)
+        # Add Temporal SCIP service — skipped in lite mode (full analysis pipeline)
+        if not lite_mode:
+            try:
+                from services.temporal import create_temporal_service
+                from storage.scip_store import SCIPStore
+
+                scip_store = SCIPStore()
+                temporal_service = create_temporal_service(
+                    repo_path=actual_repo_path,
+                    git_service=git_service,
+                    scip_service=services_dict.get("scip"),
+                    llm_service=llm_service,
+                    store=scip_store
+                )
+                services_dict["temporal"] = temporal_service
+                print(f"[MCP] Temporal SCIP service initialized", file=sys.stderr)
+            except Exception as e:
+                print(f"[MCP] Temporal SCIP service not available: {e}", file=sys.stderr)
+                telemetry.service_init_failed(
+                    service_name="temporal",
+                    error_type=type(e).__name__,
+                    error_message=str(e),
+                    error_traceback=traceback.format_exc(),
+                )
+        else:
+            print(f"[MCP] Lite mode: skipping temporal service", file=sys.stderr)
+
+        # Add Sentinel service — needed in both modes (git heuristic-based)
         try:
             from storage.sentinel_store import SentinelStore
             from services.sentinel import create_sentinel_service
@@ -299,36 +365,46 @@ def get_services(repo_path: str = None):
                 error_traceback=traceback.format_exc(),
             )
             services_dict["sentinel"] = None
-        
+
         _services[cache_key] = services_dict
-    
+
     return _services[cache_key]
 
 
 @server.list_tools()
 async def list_tools():
     """Expose available tools to GitHub Copilot."""
+    lite_mode = _is_lite_mode()
+
     # Start with original core tools (extracted to original_tools.py for discoverability)
     tools = list(get_original_tools())
 
     # Add SCIP tools
     tools.extend(get_scip_tools())
-    
+
     # Add installer tools
     tools.extend(get_installer_tools())
-    
-    # Add temporal tools
-    tools.extend(get_temporal_tools())
-    
+
+    # Add temporal tools (skipped in lite mode — require full analysis pipeline)
+    if not lite_mode:
+        tools.extend(get_temporal_tools())
+
     # Add semantic tools
     tools.extend(get_semantic_tools())
-    
+
     # Add sentinel tools
     tools.extend(get_sentinel_tools())
-    
-    # NEW: Add agentic tools for one-click workflows
+
+    # Add agentic tools for one-click workflows
     tools.extend(get_agentic_tools())
-    
+
+    # In lite mode, filter down to the allowed tool set
+    if lite_mode:
+        tools = [t for t in tools if t.name in LITE_MODE_TOOLS]
+        print(f"[Historepo.AI] Lite mode: exposing {len(tools)} tools "
+              f"(full mode has {len(list(get_original_tools())) + len(get_scip_tools()) + len(get_installer_tools()) + len(get_temporal_tools()) + len(get_semantic_tools()) + len(get_sentinel_tools()) + len(get_agentic_tools())})",
+              file=sys.stderr)
+
     return tools
 
 
@@ -676,7 +752,10 @@ async def call_tool(name: str, arguments: dict):
     if name == "historepo_status":
         status = "# 🔍 Historepo.AI Status\n\n"
         status += f"**Repository:** {services['repo_path']}\n"
-        status += f"**Branch:** {git_service.get_current_branch()}\n\n"
+        status += f"**Branch:** {git_service.get_current_branch()}\n"
+        if _is_lite_mode():
+            status += f"**Mode:** Lite (CLI-optimized — lightweight tools only)\n"
+        status += "\n"
 
         status += "## Services\n\n"
         status += f"- Git Service: ✅ Active\n"
@@ -1067,6 +1146,7 @@ async def _auto_start_indexing():
     Guardrails:
     - Only runs when PORTCULLIS_AUTO_INDEX=true
     - Only runs when a git repo is detected
+    - Skipped entirely in lite mode (no temporal analysis needed)
     - Backs off on repeated failures (waits 5 minutes after last failure)
     - Non-blocking: failures are logged but never surface to the user
     - Cancellable via historepo_cancel_job MCP tool
@@ -1075,6 +1155,12 @@ async def _auto_start_indexing():
     import json
     import tempfile
     from pathlib import Path
+
+    # Lite mode: skip auto-indexing entirely — lite tools don't need the
+    # full temporal analysis pipeline, only HEAD SCIP + Sentinel.
+    if _is_lite_mode():
+        print("[portcullis] Lite mode: skipping auto-index (not needed)", file=sys.stderr)
+        return
 
     # Check opt-in
     auto_index = os.environ.get('PORTCULLIS_AUTO_INDEX', '').lower()
@@ -1177,6 +1263,11 @@ async def _auto_start_indexing():
 
 async def main():
     """Run the MCP server with stdio transport."""
+    if _is_lite_mode():
+        print("[Historepo.AI] Starting in LITE mode (CLI-optimized)", file=sys.stderr)
+    else:
+        print("[Historepo.AI] Starting in FULL mode", file=sys.stderr)
+
     await _run_startup_cleanup()
 
     async with stdio_server() as (read_stream, write_stream):
