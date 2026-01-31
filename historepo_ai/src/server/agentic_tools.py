@@ -77,7 +77,7 @@ file-level risk signals (reverts, oscillation) are weighted:
                         "default": "."
                     }
                 },
-                "required": ["file_path"]
+                "required": ["file_path", "change_type"]
             }
         ),
         
@@ -1655,11 +1655,14 @@ async def _handle_quick_safety_check(
     if not sentinel:
         return "⚠️ Sentinel service not available"
 
-    # Normalise / validate: if the LLM didn't provide a change_type or
-    # sent something unexpected, fall back to empty string (treated as
-    # unknown — no risk adjustment applied).
+    # Validate change_type — it's a required parameter, but defend against
+    # unexpected values from older clients or malformed calls.
     if change_type not in VALID_CHANGE_TYPES:
-        change_type = ""
+        return (
+            f"⚠️ Invalid or missing change_type: '{change_type}'. "
+            f"Must be one of: {', '.join(sorted(VALID_CHANGE_TYPES))}. "
+            f"Please re-call with a valid change_type."
+        )
 
     output = f"# 🔍 Quick Safety Check: `{file_path}`\n\n"
     if symbol_name:
