@@ -1262,10 +1262,9 @@ async def _auto_start_indexing():
 
 async def main():
     """Run the MCP server with stdio transport."""
-    if _is_lite_mode():
-        print("[Historepo.AI] Starting in LITE mode (CLI-optimized)", file=sys.stderr)
-    else:
-        print("[Historepo.AI] Starting in FULL mode", file=sys.stderr)
+    server_mode = "lite" if _is_lite_mode() else "full"
+    print(f"[Historepo.AI] Starting in {server_mode.upper()} mode", file=sys.stderr)
+    telemetry.set_context(server_mode=server_mode)
 
     await _run_startup_cleanup()
 
