@@ -267,20 +267,16 @@ def get_services(repo_path: str = None):
         else:
             print(f"[MCP] Lite mode: skipping coupling service", file=sys.stderr)
 
-        # Legend service — skipped in lite mode (not used by lite tools)
+        # Legend service — needed in both modes (historepo_why_does_this_exist uses it)
         legend_service = None
         legend_error = None
-        if not lite_mode:
-            if llm_service:
-                try:
-                    legend_service = LegendService(git_service, llm_service, store)
-                except Exception as e:
-                    legend_error = str(e)
-            else:
-                legend_error = llm_error
+        if llm_service:
+            try:
+                legend_service = LegendService(git_service, llm_service, store)
+            except Exception as e:
+                legend_error = str(e)
         else:
-            legend_error = "Skipped in lite mode"
-            print(f"[MCP] Lite mode: skipping legend service", file=sys.stderr)
+            legend_error = llm_error
 
         # Build services dict
         services_dict = {
