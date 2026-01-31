@@ -13,6 +13,13 @@ export interface ServerOptions {
   verbose?: boolean;
   /** Auto-start incremental indexing on server startup (default: true). */
   autoIndex?: boolean;
+  /**
+   * Enable lite mode — exposes only lightweight tools that work with a
+   * HEAD-only SCIP index + Sentinel service.  Skips the full temporal
+   * analysis pipeline for faster startup and more reliable tool calls.
+   * Default: true for Codex CLI integration.
+   */
+  liteMode?: boolean;
 }
 
 export interface TelemetryContext {

@@ -46,6 +46,7 @@ class TelemetryCollector:
         self._user_id: Optional[str] = None  # From extension: github_username or machine_id
         self._github_username: Optional[str] = None
         self._ide_type: Optional[str] = None  # 'vscode' or 'cursor'
+        self._server_mode: Optional[str] = None  # 'lite' or 'full'
         self._enabled = TELEMETRY_ENABLED and bool(POSTHOG_API_KEY) and POSTHOG_API_KEY != "phc_your_project_key_here"
 
         if self._enabled:
@@ -128,7 +129,8 @@ class TelemetryCollector:
         user_id: Optional[str] = None,
         github_username: Optional[str] = None,
         repo_name: Optional[str] = None,
-        ide_type: Optional[str] = None
+        ide_type: Optional[str] = None,
+        server_mode: Optional[str] = None,
     ) -> None:
         """
         Set context from extension for telemetry correlation.
@@ -141,6 +143,7 @@ class TelemetryCollector:
             github_username: GitHub username if user is authenticated
             repo_name: Repository name (basename only, not full path)
             ide_type: IDE type ('vscode' or 'cursor')
+            server_mode: Server mode ('lite' or 'full')
         """
         if repo_path:
             self._repo_hash = hashlib.sha256(repo_path.encode()).hexdigest()[:12]
@@ -156,6 +159,8 @@ class TelemetryCollector:
             self._repo_name = repo_name
         if ide_type:
             self._ide_type = ide_type
+        if server_mode:
+            self._server_mode = server_mode
 
     @property
     def session_id(self) -> str:
@@ -207,6 +212,7 @@ class TelemetryCollector:
                 "repo_hash": self._repo_hash,
                 # Environment
                 "ide_type": self._ide_type,
+                "server_mode": self._server_mode,
                 "source": "mcp_server",
             }
             # Remove None values
@@ -612,7 +618,10 @@ class TelemetryCollector:
         files_affected: int = 0,
         fences_detected: int = 0,
         alternative_provided: bool = False,
-        blocked: bool = False
+        blocked: bool = False,
+        change_type: str = "",
+        raw_risk_level: str = "",
+        change_type_downgraded: bool = False,
     ) -> None:
         """
         Track safety check/risk recommendation outcome.
@@ -626,8 +635,11 @@ class TelemetryCollector:
             fences_detected: Number of Chesterton's Fences found
             alternative_provided: Whether an alternative approach was suggested
             blocked: Whether the action was blocked/discouraged
+            change_type: LLM-declared change type (additive, modification, deletion, refactor, query)
+            raw_risk_level: File-level risk before change-type adjustment
+            change_type_downgraded: Whether risk was downgraded due to additive change type
         """
-        self.capture("safety_check_completed", {
+        event = {
             "tool_name": tool_name,
             "risk_level": risk_level,
             "recommendation": recommendation,
@@ -636,8 +648,15 @@ class TelemetryCollector:
             "fences_detected": fences_detected,
             "alternative_provided": alternative_provided,
             "blocked": blocked,
-            "is_high_risk": risk_level in ("high", "critical")
-        })
+            "is_high_risk": risk_level in ("high", "critical"),
+        }
+        if change_type:
+            event["change_type"] = change_type
+        if raw_risk_level:
+            event["raw_risk_level"] = raw_risk_level
+        if change_type_downgraded:
+            event["change_type_downgraded"] = True
+        self.capture("safety_check_completed", event)
 
     def impact_analysis_completed(
         self,

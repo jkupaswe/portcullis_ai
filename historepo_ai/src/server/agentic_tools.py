@@ -36,6 +36,17 @@ Performs a complete safety assessment in a single call:
 
 Use this BEFORE suggesting any code modifications.
 Returns: Risk level, warnings, and recommendations.
+
+IMPORTANT: You MUST provide the change_type parameter. This determines how
+file-level risk signals (reverts, oscillation) are weighted:
+- "additive": New code only (logging, comments, tests, new functions). File
+  scars are informational but do NOT block the change.
+- "modification": Changing existing logic, signatures, or control flow.
+  File scars are directly relevant.
+- "deletion": Removing code. Highest sensitivity to Chesterton's Fences.
+- "refactor": Restructuring without behavior change. Revert history is
+  highly relevant.
+- "query": Not a change — just asking about the code. No risk assessment.
             """,
             inputSchema={
                 "type": "object",
@@ -52,6 +63,11 @@ Returns: Risk level, warnings, and recommendations.
                         "type": "string",
                         "description": "Description of the proposed change"
                     },
+                    "change_type": {
+                        "type": "string",
+                        "enum": ["additive", "modification", "deletion", "refactor", "query"],
+                        "description": "Nature of the proposed change. 'additive' = new code only (logging, comments, tests). 'modification' = changing existing logic. 'deletion' = removing code. 'refactor' = restructuring. 'query' = just asking, no change."
+                    },
                     "diff_content": {
                         "type": "string",
                         "description": "Unified diff of the change (optional)"
@@ -61,7 +77,7 @@ Returns: Risk level, warnings, and recommendations.
                         "default": "."
                     }
                 },
-                "required": ["file_path"]
+                "required": ["file_path", "change_type"]
             }
         ),
         
@@ -404,7 +420,8 @@ portcullis_request_clearance(
   risk_level="medium",
   risk_rationale="Code has 3 dependents and was modified recently",
   risk_assessment_id="RA-abc12345",
-  mitigation="Add unit tests before changing"
+  mitigation="Add unit tests before changing",
+  change_type="modification"
 )
 ```
 
@@ -415,7 +432,8 @@ portcullis_request_clearance(
   risk_level="critical",
   risk_rationale="This code was added after a security incident",
   risk_assessment_id="RA-def67890",
-  override_reason="User confirmed: Security fix is in place via different mechanism"
+  override_reason="User confirmed: Security fix is in place via different mechanism",
+  change_type="deletion"
 )
 ```
             """,
@@ -462,6 +480,11 @@ portcullis_request_clearance(
                     "risk_assessment_id": {
                         "type": "string",
                         "description": "REQUIRED: ID from portcullis_report_risk (format: RA-xxxxxxxx) for correlating risk assessment with clearance request"
+                    },
+                    "change_type": {
+                        "type": "string",
+                        "enum": ["additive", "modification", "deletion", "refactor", "query"],
+                        "description": "Nature of the proposed change. Should match what was provided to portcullis_report_risk."
                     }
                 },
                 "required": ["file_path", "risk_level", "risk_rationale", "risk_assessment_id"]
@@ -476,17 +499,40 @@ portcullis_request_clearance(
 You determine the risk level based on the signals from historepo_why_does_this_exist,
 analyze_symbol_impact, and historepo_quick_safety_check. This tool records your judgment.
 
+IMPORTANT - Consider the CHANGE TYPE when synthesizing risk:
+- Purely additive changes (adding logging, comments, type hints, tests, new functions)
+  do NOT inherit file-level risk from historical reverts or oscillation. A file with
+  2 reverts and 35 fences is dangerous to REFACTOR, but safe to ADD A LOG LINE to.
+- If the safety check output says "Additive change to a scarred file" and shows a
+  downgraded effective risk, use the EFFECTIVE risk level, not the raw file-level risk.
+- Only use "critical" or "block" when the change MODIFIES or REMOVES existing logic
+  in a scarred area, not for purely additive changes.
+
 Call this after completing your analysis, before proceeding or blocking.
 
-Example:
+Example (destructive change → block):
 ```
 portcullis_report_risk(
   files=["src/services/scip_service.py"],
   risk_level="high",
   change_summary="Convert index_repository from async to sync",
-  synthesis="2 reverts + oscillation index 0.80 + 4 dependents = high coupling risk",
+  synthesis="2 reverts + oscillation 0.80 + 4 dependents = high risk for signature change",
   signals={"revert_count": 2, "oscillation_index": 0.80, "dependent_count": 4},
-  recommendation="block"
+  recommendation="block",
+  change_type="modification"
+)
+```
+
+Example (additive change to scarred file → proceed):
+```
+portcullis_report_risk(
+  files=["src/engine/minifier.py"],
+  risk_level="low",
+  change_summary="Add logging for base_tokens in estimate_tokens",
+  synthesis="File has 2 reverts but change is purely additive (logging). 0 dependents. No existing logic modified.",
+  signals={"revert_count": 2, "oscillation_index": 0.80, "dependent_count": 0, "chestertons_fences": 35},
+  recommendation="proceed",
+  change_type="additive"
 )
 ```
             """,
@@ -525,6 +571,11 @@ portcullis_report_risk(
                         "type": "string",
                         "enum": ["proceed", "proceed_with_mitigation", "block"],
                         "description": "Your recommendation based on the synthesis"
+                    },
+                    "change_type": {
+                        "type": "string",
+                        "enum": ["additive", "modification", "deletion", "refactor", "query"],
+                        "description": "Nature of the proposed change. Must match what was provided to historepo_quick_safety_check."
                     }
                 },
                 "required": ["files", "risk_level", "change_summary", "synthesis", "recommendation"]
@@ -585,7 +636,8 @@ async def handle_agentic_tool(
             mitigation=arguments.get("mitigation"),
             override_reason=arguments.get("override_reason"),
             dependency_count=arguments.get("dependency_count"),
-            revert_count=arguments.get("revert_count")
+            revert_count=arguments.get("revert_count"),
+            change_type=arguments.get("change_type"),
         )
 
         output = format_clearance_response(result, risk_rationale)
@@ -599,7 +651,8 @@ async def handle_agentic_tool(
             change_summary=arguments["change_summary"],
             synthesis=arguments["synthesis"],
             recommendation=arguments["recommendation"],
-            signals=arguments.get("signals")
+            signals=arguments.get("signals"),
+            change_type=arguments.get("change_type", ""),
         )
 
         output = format_risk_report_response(result)
@@ -1597,6 +1650,12 @@ def _generate_search_patterns_response(
     
     return output
 
+# Valid change_type values accepted by historepo_quick_safety_check.
+# The LLM provides this — it knows the intent of the change better than
+# any heuristic we could write.
+VALID_CHANGE_TYPES = {"additive", "modification", "deletion", "refactor", "query"}
+
+
 async def _handle_quick_safety_check(
     arguments: Dict[str, Any],
     services: Dict[str, Any]
@@ -1605,11 +1664,22 @@ async def _handle_quick_safety_check(
     file_path = arguments["file_path"]
     symbol_name = arguments.get("symbol_name")
     proposed_change = arguments.get("proposed_change", "")
-    
+    diff_content = arguments.get("diff_content", "")
+    change_type = arguments.get("change_type", "")
+
     sentinel = services.get("sentinel")
     if not sentinel:
         return "⚠️ Sentinel service not available"
-    
+
+    # Validate change_type — it's a required parameter, but defend against
+    # unexpected values from older clients or malformed calls.
+    if change_type not in VALID_CHANGE_TYPES:
+        return (
+            f"⚠️ Invalid or missing change_type: '{change_type}'. "
+            f"Must be one of: {', '.join(sorted(VALID_CHANGE_TYPES))}. "
+            f"Please re-call with a valid change_type."
+        )
+
     output = f"# 🔍 Quick Safety Check: `{file_path}`\n\n"
     if symbol_name:
         output += f"**Symbol:** `{symbol_name}`\n\n"
@@ -1673,46 +1743,85 @@ async def _handle_quick_safety_check(
     
     # Determine final risk level - PROFILE IS PRIMARY SOURCE
     # If profile says critical/high, that overrides validation
-    final_risk_level = "none"
+    raw_risk_level = "none"
     is_safe = True
     warnings = []
     recommendations = []
-    
+
     if profile:
         profile_risk = profile.get('risk_level', 'none')
-        final_risk_level = profile_risk
-        
+        raw_risk_level = profile_risk
+
         # Profile risk of critical or high = NOT SAFE
         if profile_risk in ('critical', 'high'):
             is_safe = False
-        
+
         # Add warnings from profile
         if profile.get('revert_count', 0) > 0:
             warnings.append(f"🔴 This code has been reverted {profile.get('revert_count')} time(s)!")
             for r in profile.get('reverts', [])[:3]:
                 warnings.append(f"   - `{r.get('revert_commit', '?')}`: {r.get('reason', 'Unknown')[:80]}")
-        
+
         if profile.get('is_flapping'):
             warnings.append(f"⚠️ Code is flapping (oscillation index: {profile.get('oscillation_index', 0):.2f})")
-    
+
     # Merge with validation results if available
     if validation:
         val_risk = validation.get('risk_level', 'none')
         risk_order = {'none': 0, 'low': 1, 'medium': 2, 'high': 3, 'critical': 4}
-        
+
         # Use higher of the two risks
-        if risk_order.get(val_risk, 0) > risk_order.get(final_risk_level, 0):
-            final_risk_level = val_risk
-        
+        if risk_order.get(val_risk, 0) > risk_order.get(raw_risk_level, 0):
+            raw_risk_level = val_risk
+
         if not validation.get('is_safe', True):
             is_safe = False
-        
+
         # Add validation warnings and recommendations
         warnings.extend(validation.get('warnings', []))
         recommendations.extend(validation.get('recommendations', []))
-    
+
+    # -----------------------------------------------------------------
+    # Change-type adjustment
+    #
+    # The LLM declares the change_type when calling this tool.  This
+    # lets us contextualise file-level risk signals properly:
+    #
+    #   additive  → file scars are informational; downgrade critical/high
+    #   query     → no change at all; skip risk entirely
+    #   other     → file scars are directly relevant; no adjustment
+    # -----------------------------------------------------------------
+    final_risk_level = raw_risk_level
+    change_type_downgraded = False
+
+    if change_type == "query":
+        # Not a change — just asking about the code.  Show the file
+        # context but don't frame it as a risk assessment.
+        final_risk_level = "none"
+        is_safe = True
+
+    elif change_type == "additive" and raw_risk_level in ("critical", "high"):
+        risk_downgrade = {"critical": "medium", "high": "low"}
+        final_risk_level = risk_downgrade[raw_risk_level]
+        is_safe = True
+        change_type_downgraded = True
+
     # Format output based on ACTUAL safety
-    if final_risk_level == 'critical':
+    if change_type and change_type != "query":
+        output += f"**Change Type:** {change_type}\n\n"
+
+    if change_type == "query":
+        output += "ℹ️ **Information only — no change proposed**\n\n"
+    elif change_type_downgraded:
+        output += (
+            f"✅ **SAFE — Additive change to a scarred file**\n\n"
+            f"The proposed change is purely additive (no existing logic modified or removed). "
+            f"The file has historical risk signals (reverts, oscillation) but those apply to "
+            f"destructive changes — not to adding logging, comments, tests, or new code.\n\n"
+            f"**File-level risk:** {raw_risk_level.upper()} → "
+            f"**Effective risk for this change:** {final_risk_level.upper()}\n\n"
+        )
+    elif final_risk_level == 'critical':
         output += "🔴 **CRITICAL RISK - DO NOT PROCEED**\n\n"
         is_safe = False
     elif final_risk_level == 'high':
@@ -1766,7 +1875,10 @@ async def _handle_quick_safety_check(
         recommendation=recommendation_action,
         fences_detected=len(fences) if fences else 0,
         alternative_provided=len(recommendations) > 0,
-        blocked=final_risk_level == "critical"
+        blocked=final_risk_level == "critical",
+        change_type=change_type,
+        raw_risk_level=raw_risk_level,
+        change_type_downgraded=change_type_downgraded,
     )
     telemetry.flush()
 

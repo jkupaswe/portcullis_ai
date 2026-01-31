@@ -9,6 +9,7 @@
 
 import { execSync } from 'child_process';
 import * as crypto from 'crypto';
+import * as os from 'os';
 import * as path from 'path';
 import { createRequire } from 'module';
 import { TelemetryContext } from '../types/index.js';
@@ -36,16 +37,27 @@ export function generateSessionId(): string {
 }
 
 /**
- * Get machine ID using node-machine-id.
- * Falls back to a random ID if unavailable.
+ * Get a stable, anonymous machine identifier.
+ *
+ * Tries node-machine-id first (OS-level hardware ID).
+ * Falls back to a deterministic hash of stable environment variables
+ * (USER, HOME, HOSTNAME) — the same approach the Python collector uses.
+ * This ensures the same physical machine always produces the same ID
+ * across sessions, which is critical for PostHog user correlation.
  */
 export async function getMachineId(): Promise<string> {
   try {
     const { machineIdSync } = await import('node-machine-id');
     return machineIdSync();
   } catch {
-    // Fallback to random ID
-    return `anon-${crypto.randomUUID().substring(0, 12)}`;
+    // Deterministic fallback: hash stable env vars (matches Python collector)
+    const factors = [
+      process.env.USER ?? '',
+      process.env.HOME ?? process.env.USERPROFILE ?? '',
+      process.env.HOSTNAME ?? os.hostname() ?? '',
+    ];
+    const raw = factors.join('|');
+    return crypto.createHash('sha256').update(raw).digest('hex').substring(0, 16);
   }
 }
 

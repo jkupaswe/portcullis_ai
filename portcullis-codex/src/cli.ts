@@ -34,6 +34,7 @@ program
   .description('Start MCP server (used by Codex CLI)')
   .option('--repo <path>', 'Override repository path (default: auto-detect from cwd)')
   .option('--no-auto-index', 'Disable auto-start incremental indexing on startup')
+  .option('--full-mode', 'Disable lite mode and expose all tools (including temporal analysis)')
   .option('--verbose', 'Enable verbose logging')
   .action(async (options) => {
     await serveCommand(options);
