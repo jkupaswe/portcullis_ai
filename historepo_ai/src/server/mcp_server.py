@@ -263,6 +263,7 @@ def get_services(repo_path: str = None):
             try:
                 coupling_service = CouplingService(git_service, store)
             except ImportError:
+                # CouplingService is optional; continue without it if dependency missing
                 pass
         else:
             print(f"[MCP] Lite mode: skipping coupling service", file=sys.stderr)
