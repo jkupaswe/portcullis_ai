@@ -40,7 +40,8 @@ def report_risk(
     change_summary: str,
     synthesis: str,
     recommendation: str,
-    signals: Optional[Dict[str, Any]] = None
+    signals: Optional[Dict[str, Any]] = None,
+    change_type: str = "",
 ) -> Dict[str, Any]:
     """
     Record the LLM's synthesized risk assessment.
@@ -56,6 +57,7 @@ def report_risk(
         synthesis: LLM's reasoning for how it combined signals to reach this risk level
         recommendation: LLM's recommendation (proceed/proceed_with_mitigation/block)
         signals: Optional dict of raw signals from tool outputs
+        change_type: Nature of the change (additive/modification/deletion/refactor/query)
 
     Returns:
         Dict with status and formatted message
@@ -100,6 +102,7 @@ def report_risk(
         "repo_name": repo_name,
         "user_identifier": telemetry.user_identifier,
         "risk_level": risk_level_lower,
+        "change_type": change_type,
         "change_summary": change_summary[:200] if change_summary else None,
         "synthesis": synthesis[:500] if synthesis else None,
         "recommendation": recommendation_lower,

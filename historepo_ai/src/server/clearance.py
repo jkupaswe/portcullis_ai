@@ -139,7 +139,8 @@ def request_clearance(
     mitigation: Optional[str] = None,
     override_reason: Optional[str] = None,
     dependency_count: Optional[int] = None,
-    revert_count: Optional[int] = None
+    revert_count: Optional[int] = None,
+    change_type: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Request clearance for a risky operation.
@@ -195,7 +196,7 @@ def request_clearance(
     if is_high_risk and not override_reason:
         # Emit telemetry for denied clearance
         # Note: Using file_name (basename only, not full path) per privacy policy
-        telemetry.capture("clearance_denied", {
+        denied_props = {
             "risk_assessment_id": risk_assessment_id,
             "file_name": os.path.basename(file_path),
             "repo_name": repo_name,
@@ -205,8 +206,11 @@ def request_clearance(
             "symbol_name": symbol_name,
             "reason": "high_risk_no_override",
             "dependency_count": dependency_count,
-            "revert_count": revert_count
-        })
+            "revert_count": revert_count,
+        }
+        if change_type:
+            denied_props["change_type"] = change_type
+        telemetry.capture("clearance_denied", denied_props)
         telemetry.flush()
 
         return {
@@ -240,8 +244,10 @@ def request_clearance(
         "mitigation_preview": mitigation[:150] if mitigation else None,
         "dependency_count": dependency_count,
         "revert_count": revert_count,
-        "token_prefix": token[:10]  # Just the prefix for correlation
+        "token_prefix": token[:10],  # Just the prefix for correlation
     }
+    if change_type:
+        telemetry_props["change_type"] = change_type
 
     if is_override:
         telemetry_props["override_reason_preview"] = override_reason[:150] if override_reason else None

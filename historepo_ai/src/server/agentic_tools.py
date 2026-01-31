@@ -420,7 +420,8 @@ portcullis_request_clearance(
   risk_level="medium",
   risk_rationale="Code has 3 dependents and was modified recently",
   risk_assessment_id="RA-abc12345",
-  mitigation="Add unit tests before changing"
+  mitigation="Add unit tests before changing",
+  change_type="modification"
 )
 ```
 
@@ -431,7 +432,8 @@ portcullis_request_clearance(
   risk_level="critical",
   risk_rationale="This code was added after a security incident",
   risk_assessment_id="RA-def67890",
-  override_reason="User confirmed: Security fix is in place via different mechanism"
+  override_reason="User confirmed: Security fix is in place via different mechanism",
+  change_type="deletion"
 )
 ```
             """,
@@ -478,6 +480,11 @@ portcullis_request_clearance(
                     "risk_assessment_id": {
                         "type": "string",
                         "description": "REQUIRED: ID from portcullis_report_risk (format: RA-xxxxxxxx) for correlating risk assessment with clearance request"
+                    },
+                    "change_type": {
+                        "type": "string",
+                        "enum": ["additive", "modification", "deletion", "refactor", "query"],
+                        "description": "Nature of the proposed change. Should match what was provided to portcullis_report_risk."
                     }
                 },
                 "required": ["file_path", "risk_level", "risk_rationale", "risk_assessment_id"]
@@ -511,7 +518,8 @@ portcullis_report_risk(
   change_summary="Convert index_repository from async to sync",
   synthesis="2 reverts + oscillation 0.80 + 4 dependents = high risk for signature change",
   signals={"revert_count": 2, "oscillation_index": 0.80, "dependent_count": 4},
-  recommendation="block"
+  recommendation="block",
+  change_type="modification"
 )
 ```
 
@@ -523,7 +531,8 @@ portcullis_report_risk(
   change_summary="Add logging for base_tokens in estimate_tokens",
   synthesis="File has 2 reverts but change is purely additive (logging). 0 dependents. No existing logic modified.",
   signals={"revert_count": 2, "oscillation_index": 0.80, "dependent_count": 0, "chestertons_fences": 35},
-  recommendation="proceed"
+  recommendation="proceed",
+  change_type="additive"
 )
 ```
             """,
@@ -562,9 +571,14 @@ portcullis_report_risk(
                         "type": "string",
                         "enum": ["proceed", "proceed_with_mitigation", "block"],
                         "description": "Your recommendation based on the synthesis"
+                    },
+                    "change_type": {
+                        "type": "string",
+                        "enum": ["additive", "modification", "deletion", "refactor", "query"],
+                        "description": "Nature of the proposed change. Must match what was provided to historepo_quick_safety_check."
                     }
                 },
-                "required": ["files", "risk_level", "change_summary", "synthesis", "recommendation"]
+                "required": ["files", "risk_level", "change_summary", "synthesis", "recommendation", "change_type"]
             }
         )
     ]
@@ -622,7 +636,8 @@ async def handle_agentic_tool(
             mitigation=arguments.get("mitigation"),
             override_reason=arguments.get("override_reason"),
             dependency_count=arguments.get("dependency_count"),
-            revert_count=arguments.get("revert_count")
+            revert_count=arguments.get("revert_count"),
+            change_type=arguments.get("change_type"),
         )
 
         output = format_clearance_response(result, risk_rationale)
@@ -636,7 +651,8 @@ async def handle_agentic_tool(
             change_summary=arguments["change_summary"],
             synthesis=arguments["synthesis"],
             recommendation=arguments["recommendation"],
-            signals=arguments.get("signals")
+            signals=arguments.get("signals"),
+            change_type=arguments["change_type"],
         )
 
         output = format_risk_report_response(result)
