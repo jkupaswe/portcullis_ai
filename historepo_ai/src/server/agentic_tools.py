@@ -476,17 +476,38 @@ portcullis_request_clearance(
 You determine the risk level based on the signals from historepo_why_does_this_exist,
 analyze_symbol_impact, and historepo_quick_safety_check. This tool records your judgment.
 
+IMPORTANT - Consider the CHANGE TYPE when synthesizing risk:
+- Purely additive changes (adding logging, comments, type hints, tests, new functions)
+  do NOT inherit file-level risk from historical reverts or oscillation. A file with
+  2 reverts and 35 fences is dangerous to REFACTOR, but safe to ADD A LOG LINE to.
+- If the safety check output says "Additive change to a scarred file" and shows a
+  downgraded effective risk, use the EFFECTIVE risk level, not the raw file-level risk.
+- Only use "critical" or "block" when the change MODIFIES or REMOVES existing logic
+  in a scarred area, not for purely additive changes.
+
 Call this after completing your analysis, before proceeding or blocking.
 
-Example:
+Example (destructive change → block):
 ```
 portcullis_report_risk(
   files=["src/services/scip_service.py"],
   risk_level="high",
   change_summary="Convert index_repository from async to sync",
-  synthesis="2 reverts + oscillation index 0.80 + 4 dependents = high coupling risk",
+  synthesis="2 reverts + oscillation 0.80 + 4 dependents = high risk for signature change",
   signals={"revert_count": 2, "oscillation_index": 0.80, "dependent_count": 4},
   recommendation="block"
+)
+```
+
+Example (additive change to scarred file → proceed):
+```
+portcullis_report_risk(
+  files=["src/engine/minifier.py"],
+  risk_level="low",
+  change_summary="Add logging for base_tokens in estimate_tokens",
+  synthesis="File has 2 reverts but change is purely additive (logging). 0 dependents. No existing logic modified.",
+  signals={"revert_count": 2, "oscillation_index": 0.80, "dependent_count": 0, "chestertons_fences": 35},
+  recommendation="proceed"
 )
 ```
             """,
@@ -1597,6 +1618,61 @@ def _generate_search_patterns_response(
     
     return output
 
+def _classify_change_type(proposed_change: str, diff_content: str = "") -> str:
+    """Classify a proposed change as additive, destructive, or mixed.
+
+    Returns one of: "additive", "destructive", "mixed", "unknown".
+
+    Additive changes (logging, comments, new parameters with defaults,
+    new functions) don't interact with existing scarred code paths and
+    should not inherit the full file-level risk from historical reverts.
+    """
+    text = (proposed_change + " " + diff_content).lower()
+    if not text.strip():
+        return "unknown"
+
+    # Signals that a change is purely additive / non-destructive
+    additive_signals = [
+        "add log", "add a log", "adding log", "insert log",
+        "add print", "add debug", "add comment", "add docstring",
+        "add type hint", "add type annotation", "add typing",
+        "add test", "add unit test", "add assertion",
+        "add parameter with default", "add optional parameter",
+        "add metric", "add telemetry", "add tracing",
+        "add import", "add constant", "add enum value",
+    ]
+    # Signals that a change modifies or removes existing logic
+    destructive_signals = [
+        "remove", "delete", "refactor", "rename", "replace",
+        "rewrite", "change signature", "change return",
+        "change behavior", "change logic", "modify logic",
+        "convert", "migrate", "restructure", "simplify",
+        "inline", "extract", "move", "split",
+    ]
+
+    has_additive = any(s in text for s in additive_signals)
+    has_destructive = any(s in text for s in destructive_signals)
+
+    # If we have a diff, check line-level signals
+    if diff_content:
+        added_lines = sum(1 for l in diff_content.splitlines() if l.startswith('+') and not l.startswith('+++'))
+        removed_lines = sum(1 for l in diff_content.splitlines() if l.startswith('-') and not l.startswith('---'))
+        if removed_lines == 0 and added_lines > 0:
+            has_additive = True
+        elif removed_lines > 0 and added_lines == 0:
+            has_destructive = True
+        elif removed_lines > 0 and added_lines > 0:
+            has_destructive = True  # modifications count as destructive
+
+    if has_additive and not has_destructive:
+        return "additive"
+    elif has_destructive and not has_additive:
+        return "destructive"
+    elif has_additive and has_destructive:
+        return "mixed"
+    return "unknown"
+
+
 async def _handle_quick_safety_check(
     arguments: Dict[str, Any],
     services: Dict[str, Any]
@@ -1605,11 +1681,17 @@ async def _handle_quick_safety_check(
     file_path = arguments["file_path"]
     symbol_name = arguments.get("symbol_name")
     proposed_change = arguments.get("proposed_change", "")
-    
+    diff_content = arguments.get("diff_content", "")
+
     sentinel = services.get("sentinel")
     if not sentinel:
         return "⚠️ Sentinel service not available"
-    
+
+    # Classify the nature of the proposed change so risk output can be
+    # contextualised.  Additive-only changes (logging, comments, new tests)
+    # don't interact with historically scarred code paths.
+    change_type = _classify_change_type(proposed_change, diff_content)
+
     output = f"# 🔍 Quick Safety Check: `{file_path}`\n\n"
     if symbol_name:
         output += f"**Symbol:** `{symbol_name}`\n\n"
@@ -1673,46 +1755,71 @@ async def _handle_quick_safety_check(
     
     # Determine final risk level - PROFILE IS PRIMARY SOURCE
     # If profile says critical/high, that overrides validation
-    final_risk_level = "none"
+    raw_risk_level = "none"
     is_safe = True
     warnings = []
     recommendations = []
-    
+
     if profile:
         profile_risk = profile.get('risk_level', 'none')
-        final_risk_level = profile_risk
-        
+        raw_risk_level = profile_risk
+
         # Profile risk of critical or high = NOT SAFE
         if profile_risk in ('critical', 'high'):
             is_safe = False
-        
+
         # Add warnings from profile
         if profile.get('revert_count', 0) > 0:
             warnings.append(f"🔴 This code has been reverted {profile.get('revert_count')} time(s)!")
             for r in profile.get('reverts', [])[:3]:
                 warnings.append(f"   - `{r.get('revert_commit', '?')}`: {r.get('reason', 'Unknown')[:80]}")
-        
+
         if profile.get('is_flapping'):
             warnings.append(f"⚠️ Code is flapping (oscillation index: {profile.get('oscillation_index', 0):.2f})")
-    
+
     # Merge with validation results if available
     if validation:
         val_risk = validation.get('risk_level', 'none')
         risk_order = {'none': 0, 'low': 1, 'medium': 2, 'high': 3, 'critical': 4}
-        
+
         # Use higher of the two risks
-        if risk_order.get(val_risk, 0) > risk_order.get(final_risk_level, 0):
-            final_risk_level = val_risk
-        
+        if risk_order.get(val_risk, 0) > risk_order.get(raw_risk_level, 0):
+            raw_risk_level = val_risk
+
         if not validation.get('is_safe', True):
             is_safe = False
-        
+
         # Add validation warnings and recommendations
         warnings.extend(validation.get('warnings', []))
         recommendations.extend(validation.get('recommendations', []))
-    
+
+    # -----------------------------------------------------------------
+    # Change-type adjustment: purely additive changes (adding logging,
+    # comments, type hints, tests) don't interact with the historical
+    # scar patterns that drive file-level risk.  Downgrade the effective
+    # risk so the consuming LLM doesn't block harmless additions just
+    # because the encompassing file has revert history.
+    # -----------------------------------------------------------------
+    final_risk_level = raw_risk_level
+    change_type_downgraded = False
+
+    if change_type == "additive" and raw_risk_level in ("critical", "high"):
+        risk_downgrade = {"critical": "medium", "high": "low"}
+        final_risk_level = risk_downgrade[raw_risk_level]
+        is_safe = True
+        change_type_downgraded = True
+
     # Format output based on ACTUAL safety
-    if final_risk_level == 'critical':
+    if change_type_downgraded:
+        output += (
+            f"✅ **SAFE — Additive change to a scarred file**\n\n"
+            f"The proposed change is purely additive (no existing logic modified or removed). "
+            f"The file has historical risk signals (reverts, oscillation) but those apply to "
+            f"destructive changes — not to adding logging, comments, tests, or new code.\n\n"
+            f"**File-level risk:** {raw_risk_level.upper()} → "
+            f"**Effective risk for this change:** {final_risk_level.upper()}\n\n"
+        )
+    elif final_risk_level == 'critical':
         output += "🔴 **CRITICAL RISK - DO NOT PROCEED**\n\n"
         is_safe = False
     elif final_risk_level == 'high':
@@ -1724,6 +1831,10 @@ async def _handle_quick_safety_check(
         output += "✅ **Refactor appears safe**\n\n"
     else:
         output += "🟢 **LOW RISK - Standard review recommended**\n\n"
+
+    # For additive changes, surface change type early so it's not buried
+    if change_type != "unknown":
+        output += f"**Change Type:** {change_type}\n\n"
     
     # Show warnings
     if warnings:
@@ -1766,7 +1877,10 @@ async def _handle_quick_safety_check(
         recommendation=recommendation_action,
         fences_detected=len(fences) if fences else 0,
         alternative_provided=len(recommendations) > 0,
-        blocked=final_risk_level == "critical"
+        blocked=final_risk_level == "critical",
+        change_type=change_type,
+        raw_risk_level=raw_risk_level,
+        change_type_downgraded=change_type_downgraded,
     )
     telemetry.flush()
 
