@@ -578,7 +578,7 @@ portcullis_report_risk(
                         "description": "Nature of the proposed change. Must match what was provided to historepo_quick_safety_check."
                     }
                 },
-                "required": ["files", "risk_level", "change_summary", "synthesis", "recommendation", "change_type"]
+                "required": ["files", "risk_level", "change_summary", "synthesis", "recommendation"]
             }
         )
     ]
@@ -652,7 +652,7 @@ async def handle_agentic_tool(
             synthesis=arguments["synthesis"],
             recommendation=arguments["recommendation"],
             signals=arguments.get("signals"),
-            change_type=arguments["change_type"],
+            change_type=arguments.get("change_type", ""),
         )
 
         output = format_risk_report_response(result)
