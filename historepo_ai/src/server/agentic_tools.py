@@ -36,6 +36,17 @@ Performs a complete safety assessment in a single call:
 
 Use this BEFORE suggesting any code modifications.
 Returns: Risk level, warnings, and recommendations.
+
+IMPORTANT: You MUST provide the change_type parameter. This determines how
+file-level risk signals (reverts, oscillation) are weighted:
+- "additive": New code only (logging, comments, tests, new functions). File
+  scars are informational but do NOT block the change.
+- "modification": Changing existing logic, signatures, or control flow.
+  File scars are directly relevant.
+- "deletion": Removing code. Highest sensitivity to Chesterton's Fences.
+- "refactor": Restructuring without behavior change. Revert history is
+  highly relevant.
+- "query": Not a change — just asking about the code. No risk assessment.
             """,
             inputSchema={
                 "type": "object",
@@ -51,6 +62,11 @@ Returns: Risk level, warnings, and recommendations.
                     "proposed_change": {
                         "type": "string",
                         "description": "Description of the proposed change"
+                    },
+                    "change_type": {
+                        "type": "string",
+                        "enum": ["additive", "modification", "deletion", "refactor", "query"],
+                        "description": "Nature of the proposed change. 'additive' = new code only (logging, comments, tests). 'modification' = changing existing logic. 'deletion' = removing code. 'refactor' = restructuring. 'query' = just asking, no change."
                     },
                     "diff_content": {
                         "type": "string",
@@ -1618,59 +1634,10 @@ def _generate_search_patterns_response(
     
     return output
 
-def _classify_change_type(proposed_change: str, diff_content: str = "") -> str:
-    """Classify a proposed change as additive, destructive, or mixed.
-
-    Returns one of: "additive", "destructive", "mixed", "unknown".
-
-    Additive changes (logging, comments, new parameters with defaults,
-    new functions) don't interact with existing scarred code paths and
-    should not inherit the full file-level risk from historical reverts.
-    """
-    text = (proposed_change + " " + diff_content).lower()
-    if not text.strip():
-        return "unknown"
-
-    # Signals that a change is purely additive / non-destructive
-    additive_signals = [
-        "add log", "add a log", "adding log", "insert log",
-        "add print", "add debug", "add comment", "add docstring",
-        "add type hint", "add type annotation", "add typing",
-        "add test", "add unit test", "add assertion",
-        "add parameter with default", "add optional parameter",
-        "add metric", "add telemetry", "add tracing",
-        "add import", "add constant", "add enum value",
-    ]
-    # Signals that a change modifies or removes existing logic
-    destructive_signals = [
-        "remove", "delete", "refactor", "rename", "replace",
-        "rewrite", "change signature", "change return",
-        "change behavior", "change logic", "modify logic",
-        "convert", "migrate", "restructure", "simplify",
-        "inline", "extract", "move", "split",
-    ]
-
-    has_additive = any(s in text for s in additive_signals)
-    has_destructive = any(s in text for s in destructive_signals)
-
-    # If we have a diff, check line-level signals
-    if diff_content:
-        added_lines = sum(1 for l in diff_content.splitlines() if l.startswith('+') and not l.startswith('+++'))
-        removed_lines = sum(1 for l in diff_content.splitlines() if l.startswith('-') and not l.startswith('---'))
-        if removed_lines == 0 and added_lines > 0:
-            has_additive = True
-        elif removed_lines > 0 and added_lines == 0:
-            has_destructive = True
-        elif removed_lines > 0 and added_lines > 0:
-            has_destructive = True  # modifications count as destructive
-
-    if has_additive and not has_destructive:
-        return "additive"
-    elif has_destructive and not has_additive:
-        return "destructive"
-    elif has_additive and has_destructive:
-        return "mixed"
-    return "unknown"
+# Valid change_type values accepted by historepo_quick_safety_check.
+# The LLM provides this — it knows the intent of the change better than
+# any heuristic we could write.
+VALID_CHANGE_TYPES = {"additive", "modification", "deletion", "refactor", "query"}
 
 
 async def _handle_quick_safety_check(
@@ -1682,15 +1649,17 @@ async def _handle_quick_safety_check(
     symbol_name = arguments.get("symbol_name")
     proposed_change = arguments.get("proposed_change", "")
     diff_content = arguments.get("diff_content", "")
+    change_type = arguments.get("change_type", "")
 
     sentinel = services.get("sentinel")
     if not sentinel:
         return "⚠️ Sentinel service not available"
 
-    # Classify the nature of the proposed change so risk output can be
-    # contextualised.  Additive-only changes (logging, comments, new tests)
-    # don't interact with historically scarred code paths.
-    change_type = _classify_change_type(proposed_change, diff_content)
+    # Normalise / validate: if the LLM didn't provide a change_type or
+    # sent something unexpected, fall back to empty string (treated as
+    # unknown — no risk adjustment applied).
+    if change_type not in VALID_CHANGE_TYPES:
+        change_type = ""
 
     output = f"# 🔍 Quick Safety Check: `{file_path}`\n\n"
     if symbol_name:
@@ -1794,23 +1763,37 @@ async def _handle_quick_safety_check(
         recommendations.extend(validation.get('recommendations', []))
 
     # -----------------------------------------------------------------
-    # Change-type adjustment: purely additive changes (adding logging,
-    # comments, type hints, tests) don't interact with the historical
-    # scar patterns that drive file-level risk.  Downgrade the effective
-    # risk so the consuming LLM doesn't block harmless additions just
-    # because the encompassing file has revert history.
+    # Change-type adjustment
+    #
+    # The LLM declares the change_type when calling this tool.  This
+    # lets us contextualise file-level risk signals properly:
+    #
+    #   additive  → file scars are informational; downgrade critical/high
+    #   query     → no change at all; skip risk entirely
+    #   other     → file scars are directly relevant; no adjustment
     # -----------------------------------------------------------------
     final_risk_level = raw_risk_level
     change_type_downgraded = False
 
-    if change_type == "additive" and raw_risk_level in ("critical", "high"):
+    if change_type == "query":
+        # Not a change — just asking about the code.  Show the file
+        # context but don't frame it as a risk assessment.
+        final_risk_level = "none"
+        is_safe = True
+
+    elif change_type == "additive" and raw_risk_level in ("critical", "high"):
         risk_downgrade = {"critical": "medium", "high": "low"}
         final_risk_level = risk_downgrade[raw_risk_level]
         is_safe = True
         change_type_downgraded = True
 
     # Format output based on ACTUAL safety
-    if change_type_downgraded:
+    if change_type and change_type != "query":
+        output += f"**Change Type:** {change_type}\n\n"
+
+    if change_type == "query":
+        output += "ℹ️ **Information only — no change proposed**\n\n"
+    elif change_type_downgraded:
         output += (
             f"✅ **SAFE — Additive change to a scarred file**\n\n"
             f"The proposed change is purely additive (no existing logic modified or removed). "
@@ -1831,10 +1814,6 @@ async def _handle_quick_safety_check(
         output += "✅ **Refactor appears safe**\n\n"
     else:
         output += "🟢 **LOW RISK - Standard review recommended**\n\n"
-
-    # For additive changes, surface change type early so it's not buried
-    if change_type != "unknown":
-        output += f"**Change Type:** {change_type}\n\n"
     
     # Show warnings
     if warnings:
