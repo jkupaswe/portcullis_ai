@@ -752,6 +752,8 @@ async def call_tool(name: str, arguments: dict):
         status += f"**Branch:** {git_service.get_current_branch()}\n"
         if _is_lite_mode():
             status += f"**Mode:** Lite (CLI-optimized — lightweight tools only)\n"
+        else:
+            status += f"**Mode:** Full\n"
         status += "\n"
 
         status += "## Services\n\n"
