@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Bundle Python server code (and optionally runtime) for @portcullis/codex-cli.
+ * Bundle Python server code (and optionally runtime) for @portcullis-ai/codex-cli.
  *
  * Mirrors historepo-vscode/scripts/bundle-python.js
  *

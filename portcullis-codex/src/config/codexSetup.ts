@@ -67,7 +67,7 @@ function isPortcullisBinaryInPath(): boolean {
  * Generate the Portcullis MCP server configuration for config.toml.
  *
  * Uses the `portcullis` binary directly when available (npm link or
- * global install).  Falls back to `npx -y @portcullis/codex-cli` for
+ * global install).  Falls back to `npx -y @portcullis-ai/codex-cli` for
  * on-demand resolution from the npm registry.
  */
 function generatePortcullisConfig(): string {
@@ -76,11 +76,11 @@ function generatePortcullisConfig(): string {
   const command = useBinary ? 'portcullis' : 'npx';
   const args = useBinary
     ? '["serve"]'
-    : '["-y", "@portcullis/codex-cli", "serve"]';
+    : '["-y", "@portcullis-ai/codex-cli", "serve"]';
 
   return `
 # Portcullis AI Code Guardian
-# Added by @portcullis/codex-cli
+# Added by @portcullis-ai/codex-cli
 [mcp_servers.portcullis-ai-guardrails]
 command = "${command}"
 args = ${args}
@@ -294,6 +294,11 @@ export async function setupCommand(options: SetupOptions): Promise<void> {
     console.log(`✓ Portcullis is already configured in Codex.`);
     console.log(`  Config: ${configPath}`);
     console.log('\n  Use --force to overwrite the existing configuration.');
+
+    // Even if config exists, pre-index HEAD for the current repo —
+    // config is global (~/.codex/config.toml) but indexing is per-repo.
+    console.log('\n🔍 Pre-indexing HEAD commit for semantic tools...');
+    await indexHeadCommit({ verbose: options.verbose });
     return;
   }
 
@@ -304,7 +309,7 @@ export async function setupCommand(options: SetupOptions): Promise<void> {
 
     const useBinary = isPortcullisBinaryInPath();
     console.log(`   ✓ Added [mcp_servers.portcullis-ai-guardrails] to config.toml`);
-    console.log(`   ✓ Launch strategy: ${useBinary ? 'portcullis serve (binary)' : 'npx @portcullis/codex-cli serve (registry)'}`);
+    console.log(`   ✓ Launch strategy: ${useBinary ? 'portcullis serve (binary)' : 'npx @portcullis-ai/codex-cli serve (registry)'}`);
     console.log(`   ✓ Config path: ${configPath}`);
 
     if (options.skipAgent) {
