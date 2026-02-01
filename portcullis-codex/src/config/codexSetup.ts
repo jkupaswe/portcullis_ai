@@ -294,6 +294,11 @@ export async function setupCommand(options: SetupOptions): Promise<void> {
     console.log(`✓ Portcullis is already configured in Codex.`);
     console.log(`  Config: ${configPath}`);
     console.log('\n  Use --force to overwrite the existing configuration.');
+
+    // Even if config exists, pre-index HEAD for the current repo —
+    // config is global (~/.codex/config.toml) but indexing is per-repo.
+    console.log('\n🔍 Pre-indexing HEAD commit for semantic tools...');
+    await indexHeadCommit({ verbose: options.verbose });
     return;
   }
 
