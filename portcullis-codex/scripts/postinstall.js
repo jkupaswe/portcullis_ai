@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Post-install script for @portcullis/codex-cli
+ * Post-install script for @portcullis-ai/codex-cli
  *
  * Displays helpful information after npm install.
  * Only shows the message for top-level (intentional) installs,
@@ -20,18 +20,18 @@ if (!isTopLevel) {
 console.log(`
 ╔══════════════════════════════════════════════════════════════════════╗
 ║                                                                      ║
-║   @portcullis/codex-cli installed successfully!                      ║
+║   @portcullis-ai/codex-cli installed successfully!                      ║
 ║                                                                      ║
 ║   Next steps:                                                        ║
 ║                                                                      ║
 ║   1. Install Python dependencies:                                    ║
-║      npx @portcullis/codex-cli install                               ║
+║      npx @portcullis-ai/codex-cli install                               ║
 ║                                                                      ║
 ║   2. Configure Codex CLI:                                            ║
-║      npx @portcullis/codex-cli setup                                 ║
+║      npx @portcullis-ai/codex-cli setup                                 ║
 ║                                                                      ║
 ║   3. Verify installation:                                            ║
-║      npx @portcullis/codex-cli doctor                                ║
+║      npx @portcullis-ai/codex-cli doctor                                ║
 ║                                                                      ║
 ║   Once configured, start Codex CLI and Portcullis will               ║
 ║   launch automatically as an MCP server.                             ║

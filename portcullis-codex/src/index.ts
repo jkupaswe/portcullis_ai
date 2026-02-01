@@ -1,5 +1,5 @@
 /**
- * @portcullis/codex-cli
+ * @portcullis-ai/codex-cli
  *
  * Portcullis AI Code Guardian integration for OpenAI Codex CLI
  *

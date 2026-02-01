@@ -1,5 +1,5 @@
 {
-  "name": "@portcullis/codex-cli",
+  "name": "@portcullis-ai/codex-cli",
   "version": "0.1.0",
   "description": "Portcullis AI Code Guardian integration for OpenAI Codex CLI",
   "author": "Portcullis AI",

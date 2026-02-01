@@ -1,4 +1,4 @@
-# @portcullis/codex-cli
+# @portcullis-ai/codex-cli
 
 Portcullis AI Code Guardian integration for OpenAI Codex CLI.
 
@@ -9,7 +9,7 @@ This package provides an MCP (Model Context Protocol) server that integrates Por
 ## Installation
 
 ```bash
-npm install -g @portcullis/codex-cli
+npm install -g @portcullis-ai/codex-cli
 ```
 
 ## Setup
@@ -35,7 +35,7 @@ This adds the following to `~/.codex/config.toml` and installs the Portcullis ag
 ```toml
 [mcp_servers.portcullis-ai-guardrails]
 command = "npx"
-args = ["-y", "@portcullis/codex-cli", "serve"]
+args = ["-y", "@portcullis-ai/codex-cli", "serve"]
 startup_timeout_sec = 60
 tool_timeout_sec = 120
 ```

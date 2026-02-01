@@ -71,7 +71,7 @@ program
   .command('version')
   .description('Show version information')
   .action(() => {
-    console.log(`@portcullis/codex-cli v${packageJson.version}`);
+    console.log(`@portcullis-ai/codex-cli v${packageJson.version}`);
   });
 
 export async function run(args: string[]): Promise<void> {
