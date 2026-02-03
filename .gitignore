@@ -235,3 +235,7 @@ Thumbs.db
 historepo-vscode/bundled/
 historepo-vscode/node_modules/
 historepo-vscode/out/
+
+# Portcullis generated hook files (created by `portcullis hook install`)
+.claude/hooks/portcullis-pre-edit.py
+.claude/settings.json
