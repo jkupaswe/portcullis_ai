@@ -383,6 +383,32 @@ async def get_why_does_this_exist(file_path: str) -> str:
 - `LLM_PROXY_URL` - Override proxy URL if needed
 - Direct API keys (`GROQ_API_KEY`, `OPENAI_API_KEY`) also supported but not required
 
+### LLM Signal Availability (Critical for Three-Signal Product)
+
+**Phase 1 ships as a three-signal product only if the LLM proxy is fast enough.**
+
+The existing `get_or_create_legend()` implementation checks the store for a cached legend first. If no cached legend exists (which will be the case for every file on first use with no prior VS Code analysis), it falls to the lightweight path: get 5 recent commits, make a single LLM call with ~300 tokens.
+
+With a fast backend (Groq/Llama), that lightweight call should complete in **200-500ms**—well within the 1s budget. But if the proxy adds latency or the model is slow, the timeout fires and you get Tier 2 (Sentinel + SCIP only).
+
+**Pre-ship requirement: Test proxy round-trip latency**
+
+```
+Developer machine → Cloudflare Worker → Model backend → response
+
+Target: < 500ms round-trip for ~300 token request
+Acceptable: < 800ms (leaves margin for network variance)
+Unacceptable: > 1000ms (timeout fires, LLM signal lost)
+```
+
+| Proxy Latency | Result | User Experience |
+|---------------|--------|-----------------|
+| 200-500ms | ✅ Tier 1 (all 3 signals) | Three-signal product |
+| 500-800ms | ⚠️ Tier 1, marginal | Sometimes hits timeout |
+| 800ms+ | ❌ Tier 2 (no LLM) | Two-signal product, LLM decorative |
+
+**If proxy latency is consistently > 800ms**, the LLM signal becomes effectively decorative until Phase 2 adds proper caching. Test this before shipping.
+
 ### Cache Refresh Strategy
 
 ```
@@ -865,7 +891,7 @@ portcullis hook install
 # context on every edit. Mode: advisory (non-blocking)
 #
 # Cache status: Building (use 'portcullis cache status' to check progress)
-# LLM synthesis: On-demand for HIGH/CRITICAL risk files (requires API key)
+# LLM synthesis: Enabled via Portcullis proxy (disable with PORTCULLIS_SKIP_LLM=true)
 #
 # To verify: claude "edit any file" and check for Portcullis context
 ```
@@ -888,7 +914,7 @@ portcullis hook install
                └── ~/.portcullis/<repo_hash>/sentinel_cache.json
 
 Note: LLM synthesis (historepo_why_does_this_exist) happens on-demand
-at runtime for HIGH/CRITICAL risk files, not pre-computed at install.
+at runtime for every edit, not pre-computed at install.
 ```
 
 ### Hook Script: Graceful Degradation
