@@ -15,6 +15,7 @@ flask = "^2.0"
 requests = "^2.25"
 pydantic = "^1.8"
 gitpython = "^3.1"
+click = "^8.0"
 
 [tool.poetry.dev-dependencies]
 pytest = "^6.2"
@@ -24,6 +25,7 @@ flake8 = "^3.9"
 
 [tool.poetry.scripts]
 historepository-ai = "src.main:main"
+portcullis = "src.cli.main:main"
 
 [tool.pyright]
 include = ["src"]
