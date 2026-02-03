@@ -268,25 +268,29 @@ These signals require git history parsing (reverts, oscillation) and LLM synthes
 
 ### On-Demand LLM Synthesis (historepo_why_does_this_exist)
 
-For HIGH/CRITICAL risk files, the hook makes an on-demand LLM call to synthesize historical intent:
+For HIGH/CRITICAL risk files (as determined by the pre-computed Sentinel cache), the hook makes an on-demand LLM call to synthesize historical intent:
 
 ```python
 async def get_why_does_this_exist(file_path: str, symbol_name: str, sentinel_signals: dict) -> str:
-    """Call historepo_why_does_this_exist for historical context."""
+    """Call historepo_why_does_this_exist for historical context.
 
-    # Skip conditions
+    Note: Risk level is ALREADY determined by Sentinel cache (from git history).
+    The LLM adds narrative context, it doesn't classify risk.
+    """
+
+    # Skip if explicitly disabled
     if os.environ.get("PORTCULLIS_SKIP_LLM", "").lower() in ("true", "1"):
-        return None
-    if not os.environ.get("ANTHROPIC_API_KEY") and not os.environ.get("OPENAI_API_KEY"):
         return None
 
     # Only call for high-risk files (saves API costs + latency)
+    # Risk level comes from Sentinel cache, NOT from LLM
     risk_level = sentinel_signals.get("risk_level", "low")
     if risk_level not in ("high", "critical"):
         return None
 
     try:
-        # Time-budgeted LLM call
+        # LLM service uses proxy with baked-in API key by default
+        # No user configuration required
         result = await asyncio.wait_for(
             legend_service.get_or_create_legend(file_path, symbol_name),
             timeout=1.0  # 1 second budget
@@ -296,18 +300,37 @@ async def get_why_does_this_exist(file_path: str, symbol_name: str, sentinel_sig
         return None  # Graceful degradation
 ```
 
-**Expected LLM Response:**
+**How Risk Classification Works (NOT from LLM):**
+
 ```
-"This file implements the core authentication system. The validate_token
-function has been particularly contentious—two previous attempts to add
-a 'strict' parameter were reverted because downstream callers weren't
-updated. The null check on line 47 was added after a production incident."
+┌─────────────────────────────────────────────────────────────────────┐
+│  Sentinel Cache (pre-computed at install from git history):         │
+│                                                                     │
+│  risk_level = compute_risk(                                         │
+│      revert_count=2,           # git log parsing                    │
+│      oscillation_score=0.7,    # commit pattern analysis            │
+│      chestertons_fences=1,     # git blame + heuristics             │
+│  )                                                                  │
+│  → risk_level = "high"  ← ALREADY KNOWN BEFORE LLM CALL             │
+└─────────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│  LLM Synthesis (on-demand, only if risk_level is HIGH/CRITICAL):    │
+│                                                                     │
+│  "This file implements core auth. The validate_token function       │
+│   has been contentious—two attempts to add 'strict' parameter       │
+│   were reverted because downstream callers weren't updated."        │
+│                                                                     │
+│  ← ADDS NARRATIVE CONTEXT, DOES NOT DETERMINE RISK                  │
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
-**Configuration:**
-- `PORTCULLIS_SKIP_LLM=true` - Disable LLM calls entirely (template-only mode)
-- `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` required for LLM features
-- Without API key: graceful degradation to Sentinel-only context
+**LLM Service Configuration:**
+- **Default**: Uses Cloudflare Worker proxy with baked-in API key (zero config)
+- `PORTCULLIS_SKIP_LLM=true` - Disable LLM calls entirely (Sentinel-only mode)
+- `LLM_PROXY_URL` - Override proxy URL if needed
+- Direct API keys (`GROQ_API_KEY`, `OPENAI_API_KEY`) also supported but not required
 
 ### Cache Refresh Strategy
 
@@ -1040,7 +1063,7 @@ def main_with_timeout():
 | Question | Resolution |
 |----------|------------|
 | Learning mode vs blocking? | **Advisory mode is primary.** Not weaker—superior. Intelligence augmentation > gates. |
-| LLM in hook? | **On-demand for HIGH/CRITICAL only.** historepo_why_does_this_exist called at runtime with 1s budget. Can disable with PORTCULLIS_SKIP_LLM=true. |
+| LLM in hook? | **On-demand for HIGH/CRITICAL only.** Risk level from Sentinel cache (git heuristics), LLM adds narrative. Uses proxy with baked-in key (zero config). Disable with PORTCULLIS_SKIP_LLM=true. |
 | Historical SCIP? | **No.** HEAD-only. Temporal pipeline too slow for hook latency. |
 | Sentinel signals at runtime? | **Pre-compute + time-budgeted supplement.** Cache reverts/oscillation/fences at install. Runtime Sentinel only for cache misses with 300ms budget. |
 | historepo_why_does_this_exist? | **On-demand at runtime.** Call for HIGH/CRITICAL risk files only, < 1s budget. Can switch to pre-computed later if latency unacceptable. |
