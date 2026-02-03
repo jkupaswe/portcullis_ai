@@ -1,0 +1,68 @@
+{
+  "name": "@portcullis-ai/claude-code-cli",
+  "version": "0.1.0",
+  "description": "Portcullis AI Code Guardian - Claude Code CLI Integration with Hybrid Mode",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "portcullis-claude": "./bin/portcullis-claude.js",
+    "portcullis-cc": "./bin/portcullis-claude.js"
+  },
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "files": [
+    "bin/",
+    "dist/",
+    "python/",
+    "scripts/"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist/",
+    "bundle:server": "node scripts/bundle-python.js --server-only",
+    "bundle:full": "node scripts/bundle-python.js",
+    "prepublishOnly": "npm run clean && npm run build && npm run bundle:server",
+    "test": "node --test tests/*.test.js",
+    "test:integration": "node --test tests/integration/*.test.js",
+    "lint": "eslint src/",
+    "postinstall": "node scripts/postinstall.js"
+  },
+  "keywords": [
+    "claude-code",
+    "claude",
+    "anthropic",
+    "mcp",
+    "model-context-protocol",
+    "ai-safety",
+    "code-guardian",
+    "temporal-analysis",
+    "portcullis"
+  ],
+  "author": "Portcullis AI",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/portcullis-ai/portcullis-claude-code.git"
+  },
+  "bugs": {
+    "url": "https://github.com/portcullis-ai/portcullis-claude-code/issues"
+  },
+  "homepage": "https://portcullis.ai",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "commander": "^12.1.0",
+    "node-machine-id": "^1.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "typescript": "^5.3.0"
+  }
+}
