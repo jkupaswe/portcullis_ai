@@ -33,15 +33,19 @@ Claude proposes edit to auth.py (changing function signature)
 │              PreToolUse Hook (Edit|Write)                   │
 │                                                             │
 │  1. Parse tool_input (file_path, old_string, new_string)    │
-│  2. Load pre-computed Sentinel cache:                       │
-│     └── sentinel_cache.json: reverts, oscillation, fences   │
-│  3. HEAD-only SCIP lookup: dependents, call sites           │
-│  4. Time-budgeted Sentinel (if cache miss, < 300ms)         │
-│  5. On-demand LLM: historepo_why_does_this_exist            │
-│     └── Only for HIGH/CRITICAL risk, < 1s budget            │
-│  6. Template synthesis: combine signals into context        │
-│  7. Log telemetry (async, fire-and-forget)                  │
-│  8. Return additionalContext → Claude sees it               │
+│                                                             │
+│  2-4. Three signal sources IN PARALLEL (concurrent):        │
+│     ┌──────────────┬───────────────┬──────────────┐         │
+│     │ Sentinel     │ SCIP          │ LLM          │         │
+│     │ (cache/rt)   │ (HEAD lookup) │ (on-demand)  │         │
+│     │ reverts,     │ dependents,   │ why_does_    │         │
+│     │ oscillation, │ call sites    │ this_exist   │         │
+│     │ fences       │               │              │         │
+│     └──────────────┴───────────────┴──────────────┘         │
+│                                                             │
+│  5. Template synthesis: combine all signals into context    │
+│  6. Log telemetry (async, fire-and-forget)                  │
+│  7. Return additionalContext → Claude sees it               │
 └─────────────────────────────────────────────────────────────┘
                     │
                     ▼
@@ -181,7 +185,7 @@ These signals require git history parsing (reverts, oscillation) and LLM synthes
 
 **Without pre-computation, Portcullis degrades to dependent counting—just a fancy grep.**
 
-### Solution: Pre-Computed Sentinel + On-Demand LLM
+### Solution: Three Parallel Signal Sources → Claude Classifies
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
@@ -198,23 +202,48 @@ These signals require git history parsing (reverts, oscillation) and LLM synthes
                               │
                               ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│                      Hook Runtime (< 2s target)                      │
+│                Hook Runtime: Three Signal Sources                    │
 │                                                                     │
-│  1. Read sentinel_cache.json for file (< 10ms)                      │
-│  2. SCIP lookup for dependents (< 100ms)                            │
-│  3. Time-budgeted Sentinel supplement (< 300ms, if cache miss)      │
-│  4. On-demand LLM synthesis (< 1s, if HIGH/CRITICAL risk)           │
-│     └── historepo_why_does_this_exist for context                   │
-│     └── Skip if PORTCULLIS_SKIP_LLM=true or no API key              │
-│  5. Template synthesis (< 10ms)                                     │
+│  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐      │
+│  │ 1. SENTINEL     │  │ 2. SCIP         │  │ 3. LLM          │      │
+│  │ quick_safety_   │  │ analyze_symbol_ │  │ why_does_this_  │      │
+│  │ check           │  │ impact          │  │ exist           │      │
+│  │                 │  │                 │  │                 │      │
+│  │ • Reverts       │  │ • Dependents    │  │ • Historical    │      │
+│  │ • Oscillation   │  │ • Call sites    │  │   narrative     │      │
+│  │ • Fences        │  │ • Blast radius  │  │ • Intent        │      │
+│  │                 │  │                 │  │ • Context       │      │
+│  │ (from cache)    │  │ (SCIP lookup)   │  │ (LLM call)      │      │
+│  └────────┬────────┘  └────────┬────────┘  └────────┬────────┘      │
+│           │                    │                    │               │
+│           └────────────────────┼────────────────────┘               │
+│                                ▼                                    │
+│                    ┌───────────────────────┐                        │
+│                    │  Template Synthesis   │                        │
+│                    │  Combine all signals  │                        │
+│                    └───────────┬───────────┘                        │
+│                                │                                    │
+│                                ▼                                    │
+│                    Return additionalContext                         │
+└─────────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│                    Claude Code (The Classifier)                      │
+│                                                                     │
+│  Receives all three signals → reasons about risk → self-corrects    │
+│                                                                     │
+│  "Based on the 47 dependents, 2 historical reverts, and the         │
+│   context that this was added after a production incident,          │
+│   I should add a default parameter for backward compatibility."     │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-**Why On-Demand LLM Instead of Pre-Computed:**
-- Simpler install (no 2-min legend generation wait)
-- Fresh context (not stale from install time)
-- Only invoked for HIGH/CRITICAL risk files (most edits are LOW/MEDIUM)
-- Can easily switch to pre-computed later if latency is unacceptable
+**Key Principle: LLM (Claude Code) is the Classifier**
+- Portcullis provides signals, not verdicts
+- All three signal sources run (with time budgets)
+- Claude synthesizes and decides how to proceed
+- No gating of LLM based on Sentinel risk level
 
 ### Sentinel Cache Schema
 
@@ -268,24 +297,18 @@ These signals require git history parsing (reverts, oscillation) and LLM synthes
 
 ### On-Demand LLM Synthesis (historepo_why_does_this_exist)
 
-For HIGH/CRITICAL risk files (as determined by the pre-computed Sentinel cache), the hook makes an on-demand LLM call to synthesize historical intent:
+The hook makes an on-demand LLM call for **every edit** to synthesize historical intent. The LLM provides one of the three parallel signals that Claude Code uses to classify risk.
 
 ```python
-async def get_why_does_this_exist(file_path: str, symbol_name: str, sentinel_signals: dict) -> str:
+async def get_why_does_this_exist(file_path: str, symbol_name: str) -> str:
     """Call historepo_why_does_this_exist for historical context.
 
-    Note: Risk level is ALREADY determined by Sentinel cache (from git history).
-    The LLM adds narrative context, it doesn't classify risk.
+    This is one of three parallel signals provided to Claude Code.
+    Claude Code (the receiving LLM) is the classifier—we just provide signals.
     """
 
     # Skip if explicitly disabled
     if os.environ.get("PORTCULLIS_SKIP_LLM", "").lower() in ("true", "1"):
-        return None
-
-    # Only call for high-risk files (saves API costs + latency)
-    # Risk level comes from Sentinel cache, NOT from LLM
-    risk_level = sentinel_signals.get("risk_level", "low")
-    if risk_level not in ("high", "critical"):
         return None
 
     try:
@@ -300,35 +323,40 @@ async def get_why_does_this_exist(file_path: str, symbol_name: str, sentinel_sig
         return None  # Graceful degradation
 ```
 
-**How Risk Classification Works (NOT from LLM):**
+**Three Parallel Signals → Claude Classifies:**
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│  Sentinel Cache (pre-computed at install from git history):         │
+│  All three signals run in parallel for every edit:                   │
 │                                                                     │
-│  risk_level = compute_risk(                                         │
-│      revert_count=2,           # git log parsing                    │
-│      oscillation_score=0.7,    # commit pattern analysis            │
-│      chestertons_fences=1,     # git blame + heuristics             │
-│  )                                                                  │
-│  → risk_level = "high"  ← ALREADY KNOWN BEFORE LLM CALL             │
-└─────────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│  LLM Synthesis (on-demand, only if risk_level is HIGH/CRITICAL):    │
+│  ┌─────────────────────────────────────────────────────────────────┐│
+│  │ 1. Sentinel (from cache)                                        ││
+│  │    • Reverts: 2 times (commits a1b2c3d, e5f6g7h)                ││
+│  │    • Oscillation: 0.7 (high)                                    ││
+│  │    • Fences: 1 defensive check at line 47                       ││
+│  └─────────────────────────────────────────────────────────────────┘│
+│  ┌─────────────────────────────────────────────────────────────────┐│
+│  │ 2. SCIP (runtime lookup)                                        ││
+│  │    • Dependents: 47 across 12 files                             ││
+│  │    • Call sites: 23 direct references                           ││
+│  └─────────────────────────────────────────────────────────────────┘│
+│  ┌─────────────────────────────────────────────────────────────────┐│
+│  │ 3. LLM (on-demand)                                              ││
+│  │    "This file implements core auth. The validate_token function ││
+│  │     has been contentious—two attempts to add 'strict' param     ││
+│  │     were reverted because downstream callers weren't updated."  ││
+│  └─────────────────────────────────────────────────────────────────┘│
 │                                                                     │
-│  "This file implements core auth. The validate_token function       │
-│   has been contentious—two attempts to add 'strict' parameter       │
-│   were reverted because downstream callers weren't updated."        │
-│                                                                     │
-│  ← ADDS NARRATIVE CONTEXT, DOES NOT DETERMINE RISK                  │
+│                              ↓                                      │
+│            Combined into additionalContext for Claude Code          │
+│                              ↓                                      │
+│         Claude Code reasons about ALL signals → self-corrects       │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
 **LLM Service Configuration:**
 - **Default**: Uses Cloudflare Worker proxy with baked-in API key (zero config)
-- `PORTCULLIS_SKIP_LLM=true` - Disable LLM calls entirely (Sentinel-only mode)
+- `PORTCULLIS_SKIP_LLM=true` - Disable LLM calls entirely (Sentinel + SCIP only mode)
 - `LLM_PROXY_URL` - Override proxy URL if needed
 - Direct API keys (`GROQ_API_KEY`, `OPENAI_API_KEY`) also supported but not required
 
@@ -400,29 +428,31 @@ async def analyze_with_budget(file_path: str, budget_ms: int = 300) -> dict:
 | Revert history | ✅ Full | ⏱️ Budget | Requires git log parsing |
 | Oscillation score | ✅ Full | ❌ Skip | Expensive, cache-only |
 | Chesterton's fences | ✅ Full | ⏱️ Budget | Git blame + heuristics |
-| LLM synthesis | ❌ | ⏱️ On-demand | Only for HIGH/CRITICAL, < 1s budget |
+| LLM synthesis | ❌ | ✅ Every edit | < 1s budget, skip if PORTCULLIS_SKIP_LLM=true |
 | Dependent count | ❌ | ✅ Fast | SCIP lookup < 100ms |
 | Symbol references | ❌ | ✅ Fast | SCIP lookup < 100ms |
 
 ### Graceful Degradation Tiers
 
+Tiers are based on **signal availability** (which signals completed within budget), not risk level:
+
 ```
-Tier 1 (Full context - cache hit + LLM):
+Tier 1 (Full - All 3 signals: Sentinel + SCIP + LLM):
   "⚠️ validate_token() has 47 dependents across 12 files. This function
    was reverted twice (a1b2c3d, e5f6g7h). Previous reverts caused by
    callers not handling new parameter. This file is load-bearing legacy
    code—the null check on line 47 was added after a production incident."
 
-Tier 2 (Sentinel-only - cache hit, no LLM or LLM timeout):
+Tier 2 (No LLM - Sentinel + SCIP, LLM timeout/disabled):
   "⚠️ validate_token() has 47 dependents across 12 files. This function
    was reverted twice (a1b2c3d, e5f6g7h). Previous reverts caused by
    callers not handling new parameter. Consider backward compatibility."
 
-Tier 3 (Runtime Sentinel - cache miss, partial analysis):
+Tier 3 (Runtime - SCIP + runtime Sentinel, cache miss):
   "⚠️ validate_token() has 47 dependents across 12 files. Risk profile
    indicates HIGH volatility. [Run 'portcullis cache refresh' for full history]"
 
-Tier 4 (Minimal - no cache, runtime timeout):
+Tier 4 (Minimal - SCIP only, Sentinel + LLM timeout):
   "⚠️ validate_token() has 47 dependents across 12 files. Consider
    impact on callers before modifying signature."
 
@@ -434,11 +464,11 @@ Tier 5 (Degraded - no SCIP index):
 
 ## Template-Based Synthesis
 
-### Why Templates, Not LLM Calls
+### Why Templates for Final Output
 
-In the VS Code extension, LLM synthesis happens as part of MCP tool response—the agent has time. In the hook, we have < 3s total budget. No room for LLM round-trips.
+The hook receives signals from three sources (Sentinel, SCIP, LLM). Template synthesis combines these into a single, actionable `additionalContext` string that Claude Code can reason about.
 
-**Solution**: Structured templates that format raw signals into actionable context. Claude does the sophisticated reasoning once it has the data.
+**Key insight**: The LLM call (`historepo_why_does_this_exist`) provides one signal. Template synthesis formats ALL signals into the final context. Claude Code then reasons about the combined context.
 
 ### Template Examples
 
@@ -573,42 +603,41 @@ save_session_state(session_edits + [current_edit])
 4. `portcullis cache build` command - Manual cache generation
 5. Sentinel cache schema and generator
 
-**Hook Runtime Workflow (< 2s budget, < 500ms typical):**
+**Hook Runtime Workflow (< 2s budget, ~1.5s typical with LLM):**
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │  1. Parse input + dependency check (< 20ms)                         │
 │     └── If missing deps: graceful exit with install instructions    │
 ├─────────────────────────────────────────────────────────────────────┤
-│  2. Load pre-computed Sentinel cache (< 10ms)                       │
-│     └── sentinel_cache.json: reverts, oscillation, fences           │
-│     └── If cache miss: proceed to runtime Sentinel                  │
+│                                                                     │
+│  2-4. Three parallel signal sources (concurrent, < 1.3s total):     │
+│                                                                     │
+│  ┌────────────────────┬────────────────────┬────────────────────┐   │
+│  │ 2. SENTINEL        │ 3. SCIP            │ 4. LLM             │   │
+│  │ (< 10ms cache,     │ (< 100ms lookup)   │ (< 1s budget)      │   │
+│  │  < 300ms runtime)  │                    │                    │   │
+│  │                    │                    │                    │   │
+│  │ • Load cache       │ • get_dependents   │ • why_does_this_   │   │
+│  │ • Reverts          │ • get_references   │   exist            │   │
+│  │ • Oscillation      │ • Blast radius     │ • Historical       │   │
+│  │ • Fences           │                    │   narrative        │   │
+│  │                    │ Skip if SCIP cold  │ Skip if disabled   │   │
+│  │ Runtime Sentinel   │                    │                    │   │
+│  │ if cache miss      │                    │                    │   │
+│  └────────────────────┴────────────────────┴────────────────────┘   │
+│                                                                     │
 ├─────────────────────────────────────────────────────────────────────┤
-│  3. SCIP lookup for runtime signals (< 100ms)                       │
-│     └── get_dependents(symbol): blast radius                        │
-│     └── get_references(symbol): call sites                          │
-│     └── Skip if SCIP index cold                                     │
-├─────────────────────────────────────────────────────────────────────┤
-│  4. Time-budgeted Sentinel supplement (< 300ms, if cache miss)      │
-│     └── For new files not in cache                                  │
-│     └── Priority: reverts → fences → profile                        │
-│     └── Return whatever completes within budget                     │
-├─────────────────────────────────────────────────────────────────────┤
-│  5. On-demand LLM synthesis (< 1s, if HIGH/CRITICAL risk)           │
-│     └── historepo_why_does_this_exist for historical context        │
-│     └── Skip if PORTCULLIS_SKIP_LLM=true or no API key              │
-│     └── Only for HIGH/CRITICAL risk (most edits skip this)          │
-├─────────────────────────────────────────────────────────────────────┤
-│  6. Template synthesis (< 10ms)                                     │
-│     └── Combine: cache signals + runtime SCIP + LLM (if avail)      │
+│  5. Template synthesis (< 10ms)                                     │
+│     └── Combine: all three signal sources                           │
 │     └── Select template tier based on signal completeness           │
 │     └── Format actionable context with specific numbers             │
 ├─────────────────────────────────────────────────────────────────────┤
-│  7. Telemetry (async, 0ms blocking)                                 │
+│  6. Telemetry (async, 0ms blocking)                                 │
 │     └── portcullis_report_risk event                                │
 │     └── Cache hit/miss, LLM invoked, tier used                      │
 ├─────────────────────────────────────────────────────────────────────┤
-│  8. Return additionalContext, exit 0                                │
+│  7. Return additionalContext, exit 0                                │
 │     └── Never block in advisory mode                                │
 │     └── Context quality reflects available signals                  │
 └─────────────────────────────────────────────────────────────────────┘
@@ -635,14 +664,14 @@ portcullis hook install
                └── Writes: ~/.portcullis/<repo>/sentinel_cache.json
 ```
 
-**Context Quality Tiers:**
+**Context Quality Tiers (based on signal availability, not risk level):**
 
 | Tier | Condition | Example Output |
 |------|-----------|----------------|
-| **1 (Full)** | Cache hit + SCIP warm + LLM | "47 dependents. Reverted twice (a1b2c3d). This is load-bearing auth code—null check on L47 added after prod incident." |
-| **2 (Sentinel)** | Cache hit + SCIP warm, no LLM | "47 dependents. Reverted twice (a1b2c3d). Previous reverts caused by callers not handling new parameter." |
-| **3 (Runtime)** | Cache miss, runtime Sentinel | "47 dependents. Risk profile: HIGH. [Run 'portcullis cache refresh' for full history]" |
-| **4 (Minimal)** | Cache miss, runtime timeout | "47 dependents. Consider impact on callers before modifying." |
+| **1 (Full)** | All 3 signals: Sentinel + SCIP + LLM | "47 dependents. Reverted twice (a1b2c3d). This is load-bearing auth code—null check on L47 added after prod incident." |
+| **2 (No LLM)** | Sentinel + SCIP, LLM timeout/disabled | "47 dependents. Reverted twice (a1b2c3d). Previous reverts caused by callers not handling new parameter." |
+| **3 (Runtime)** | SCIP + runtime Sentinel (cache miss) | "47 dependents. Risk profile: HIGH. [Run 'portcullis cache refresh' for full history]" |
+| **4 (Minimal)** | SCIP only (Sentinel + LLM timeout) | "47 dependents. Consider impact on callers before modifying." |
 | **5 (Degraded)** | No SCIP index | "Portcullis: ✅ analyzed [Index building in background]" |
 
 **Not Included in Phase 1:**
@@ -969,21 +998,23 @@ HISTOREPO_PATH=/custom/path/to/historepo_ai
 
 ### Runtime Budget (Hook Invocation)
 
+All three signal sources run in parallel for every edit:
+
 | Operation | Target | Fallback | Notes |
 |-----------|--------|----------|-------|
 | JSON parse + setup | < 20ms | - | Includes dependency check |
-| Read sentinel_cache.json | < 10ms | Skip | Pre-computed signals |
-| SCIP lookup (warm) | < 100ms | Skip | Dependent count |
-| Time-budgeted Sentinel | < 300ms | Skip | Only if cache miss |
-| On-demand LLM synthesis | < 1000ms | Skip | Only for HIGH/CRITICAL |
+| **Parallel execution:** | | | |
+| ├─ Sentinel cache read | < 10ms | Runtime | Pre-computed signals |
+| ├─ SCIP lookup (warm) | < 100ms | Skip | Dependent count |
+| └─ LLM synthesis | < 1000ms | Skip | historepo_why_does_this_exist |
 | Template synthesis | < 10ms | - | Format context |
 | Telemetry (async) | 0ms | - | Fire-and-forget |
-| **Total (typical - LOW/MED)** | **< 200ms** | - | No LLM call |
-| **Total (HIGH/CRIT + LLM)** | **< 1500ms** | - | With LLM call |
+| **Total (typical)** | **< 1.3s** | - | LLM dominates (parallel) |
+| **Total (no LLM)** | **< 200ms** | - | If PORTCULLIS_SKIP_LLM=true |
 | **Hard limit** | **< 3000ms** | - | Timeout protection |
 
-**Note:** Most edits are to LOW/MEDIUM risk files, so typical latency is < 200ms.
-LLM synthesis only fires for HIGH/CRITICAL risk files.
+**Note:** LLM synthesis runs for every edit (unless explicitly disabled). Since all three signals
+run in parallel, the total latency is dominated by the slowest signal (usually LLM at ~1s).
 
 ### Install-Time Budget (Background, Non-Blocking)
 
@@ -1063,14 +1094,15 @@ def main_with_timeout():
 | Question | Resolution |
 |----------|------------|
 | Learning mode vs blocking? | **Advisory mode is primary.** Not weaker—superior. Intelligence augmentation > gates. |
-| LLM in hook? | **On-demand for HIGH/CRITICAL only.** Risk level from Sentinel cache (git heuristics), LLM adds narrative. Uses proxy with baked-in key (zero config). Disable with PORTCULLIS_SKIP_LLM=true. |
+| LLM in hook? | **On-demand for EVERY edit.** All three signals (Sentinel, SCIP, LLM) run in parallel. Claude Code is the classifier—we provide signals, not verdicts. Uses proxy with baked-in key (zero config). Disable with PORTCULLIS_SKIP_LLM=true. |
 | Historical SCIP? | **No.** HEAD-only. Temporal pipeline too slow for hook latency. |
 | Sentinel signals at runtime? | **Pre-compute + time-budgeted supplement.** Cache reverts/oscillation/fences at install. Runtime Sentinel only for cache misses with 300ms budget. |
-| historepo_why_does_this_exist? | **On-demand at runtime.** Call for HIGH/CRITICAL risk files only, < 1s budget. Can switch to pre-computed later if latency unacceptable. |
+| historepo_why_does_this_exist? | **On-demand for every edit.** < 1s budget, runs in parallel with Sentinel and SCIP. Can switch to pre-computed later if latency unacceptable. |
 | Multi-file batching? | **Phase 2.** Session state tracking, aggregate context. |
 | File-level vs line-level? | **File-level for MVP.** Line-level adds complexity without clear value. |
 | Manual install security? | **pip install primary.** Curl fallback documented with caveats, pins to version tag, requires pip install first. Hook has graceful degradation. |
 | Cache staleness? | **Stale data > no data.** Use stale cache if HEAD changed, queue background refresh. Incremental refresh for changed files only. |
+| Sentinel gating LLM? | **No gating.** All three signal sources run in parallel for every edit. Claude Code (the receiving LLM) acts as the classifier based on all available signals. |
 
 ---
 
