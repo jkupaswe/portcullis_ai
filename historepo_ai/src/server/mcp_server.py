@@ -64,6 +64,17 @@ def _is_lite_mode() -> bool:
     return os.environ.get('PORTCULLIS_LITE_MODE', '').lower() in ('true', '1', 'yes')
 
 
+def _is_lite_plus_mode() -> bool:
+    """Check whether the server should run in lite+ mode.
+
+    Lite+ mode is an enhanced version of lite mode that adds async job support
+    for long-running temporal analysis. This is ideal for Claude Code CLI where
+    we want fast, reliable tools but also the ability to run full analysis
+    via background jobs that can be polled.
+    """
+    return os.environ.get('PORTCULLIS_LITE_PLUS_MODE', '').lower() in ('true', '1', 'yes')
+
+
 # Tools allowed in lite mode — these only need HEAD SCIP index + Sentinel
 # and never require the full temporal analysis pipeline.
 LITE_MODE_TOOLS: set = {
@@ -96,6 +107,19 @@ LITE_MODE_TOOLS: set = {
     "get_recent_changes",
     "get_file_blame",
     "search_commits_by_author",
+}
+
+# Tools allowed in lite+ mode — extends lite mode with async job support.
+# This enables Claude Code CLI to start full temporal analysis in the background
+# and poll for completion, without blocking the main conversation.
+LITE_PLUS_MODE_TOOLS: set = LITE_MODE_TOOLS | {
+    # Async job tools for background temporal analysis
+    "historepo_start_full_analysis",  # Starts the 8-phase pipeline as a background job
+    "historepo_check_job_status",      # Poll for job completion
+    "historepo_cancel_job",            # Cancel a running job
+    # Additional temporal tools that are fast enough for CLI
+    "get_symbol_evolution",            # Single symbol timeline (bounded)
+    "get_breaking_changes_since",      # Date-bounded breaking change detection
 }
 
 # Initialize MCP Server
@@ -204,9 +228,15 @@ def get_services(repo_path: str = None):
     resolved_path = _resolve_repo_path(repo_path)
     cache_key = os.path.normpath(resolved_path)
     lite_mode = _is_lite_mode()
+    lite_plus_mode = _is_lite_plus_mode()
 
     if cache_key not in _services:
-        mode_label = "lite" if lite_mode else "full"
+        if lite_plus_mode:
+            mode_label = "lite+"
+        elif lite_mode:
+            mode_label = "lite"
+        else:
+            mode_label = "full"
         print(f"[Historepo.AI] Initializing services ({mode_label} mode) for: {resolved_path}", file=sys.stderr)
 
         git_service = None
@@ -257,16 +287,16 @@ def get_services(repo_path: str = None):
                 error_traceback=traceback.format_exc(),
             )
 
-        # Coupling service — skipped in lite mode (not used by lite tools)
+        # Coupling service — skipped in lite/lite+ mode (not used by lite tools)
         coupling_service = None
-        if not lite_mode:
+        if not lite_mode and not lite_plus_mode:
             try:
                 coupling_service = CouplingService(git_service, store)
             except ImportError:
                 # CouplingService is optional; continue without it if dependency missing
                 pass
         else:
-            print(f"[MCP] Lite mode: skipping coupling service", file=sys.stderr)
+            print(f"[MCP] {mode_label.capitalize()} mode: skipping coupling service", file=sys.stderr)
 
         # Legend service — needed in both modes (historepo_why_does_this_exist uses it)
         legend_service = None
@@ -307,8 +337,11 @@ def get_services(repo_path: str = None):
                 error_traceback=traceback.format_exc(),
             )
 
-        # Add Temporal SCIP service — skipped in lite mode (full analysis pipeline)
-        if not lite_mode:
+        # Add Temporal SCIP service
+        # - Full mode: always init (needed for synchronous temporal tools)
+        # - Lite+ mode: init (needed for async job support)
+        # - Lite mode: skip (not needed by lite tools)
+        if not lite_mode or lite_plus_mode:
             try:
                 from services.temporal import create_temporal_service
                 from storage.scip_store import SCIPStore
@@ -372,6 +405,7 @@ def get_services(repo_path: str = None):
 async def list_tools():
     """Expose available tools to GitHub Copilot."""
     lite_mode = _is_lite_mode()
+    lite_plus_mode = _is_lite_plus_mode()
 
     # Start with original core tools (extracted to original_tools.py for discoverability)
     tools = list(get_original_tools())
@@ -382,8 +416,11 @@ async def list_tools():
     # Add installer tools
     tools.extend(get_installer_tools())
 
-    # Add temporal tools (skipped in lite mode — require full analysis pipeline)
-    if not lite_mode:
+    # Add temporal tools
+    # - In lite mode: skip entirely (require full analysis pipeline)
+    # - In lite+ mode: include (needed for async job support + bounded temporal queries)
+    # - In full mode: include all
+    if not lite_mode or lite_plus_mode:
         tools.extend(get_temporal_tools())
 
     # Add semantic tools
@@ -395,8 +432,15 @@ async def list_tools():
     # Add agentic tools for one-click workflows
     tools.extend(get_agentic_tools())
 
-    # In lite mode, filter down to the allowed tool set
-    if lite_mode:
+    # In lite or lite+ mode, filter down to the allowed tool set
+    if lite_plus_mode:
+        # Lite+ mode: lite tools + async job support + bounded temporal queries
+        tools = [t for t in tools if t.name in LITE_PLUS_MODE_TOOLS]
+        print(f"[Historepo.AI] Lite+ mode: exposing {len(tools)} tools "
+              f"(full mode has {len(list(get_original_tools())) + len(get_scip_tools()) + len(get_installer_tools()) + len(get_temporal_tools()) + len(get_semantic_tools()) + len(get_sentinel_tools()) + len(get_agentic_tools())})",
+              file=sys.stderr)
+    elif lite_mode:
+        # Lite mode: lightweight tools only, no temporal pipeline
         tools = [t for t in tools if t.name in LITE_MODE_TOOLS]
         print(f"[Historepo.AI] Lite mode: exposing {len(tools)} tools "
               f"(full mode has {len(list(get_original_tools())) + len(get_scip_tools()) + len(get_installer_tools()) + len(get_temporal_tools()) + len(get_semantic_tools()) + len(get_sentinel_tools()) + len(get_agentic_tools())})",
@@ -750,7 +794,9 @@ async def call_tool(name: str, arguments: dict):
         status = "# 🔍 Historepo.AI Status\n\n"
         status += f"**Repository:** {services['repo_path']}\n"
         status += f"**Branch:** {git_service.get_current_branch()}\n"
-        if _is_lite_mode():
+        if _is_lite_plus_mode():
+            status += f"**Mode:** Lite+ (CLI-optimized — lightweight tools + async job support)\n"
+        elif _is_lite_mode():
             status += f"**Mode:** Lite (CLI-optimized — lightweight tools only)\n"
         else:
             status += f"**Mode:** Full\n"
@@ -1157,7 +1203,8 @@ async def _auto_start_indexing():
 
     # Lite mode: skip auto-indexing entirely — lite tools don't need the
     # full temporal analysis pipeline, only HEAD SCIP + Sentinel.
-    if _is_lite_mode():
+    # Lite+ mode: allow auto-indexing — async jobs can use temporal analysis.
+    if _is_lite_mode() and not _is_lite_plus_mode():
         print("[portcullis] Lite mode: skipping auto-index (not needed)", file=sys.stderr)
         return
 
@@ -1262,7 +1309,12 @@ async def _auto_start_indexing():
 
 async def main():
     """Run the MCP server with stdio transport."""
-    server_mode = "lite" if _is_lite_mode() else "full"
+    if _is_lite_plus_mode():
+        server_mode = "lite+"
+    elif _is_lite_mode():
+        server_mode = "lite"
+    else:
+        server_mode = "full"
     print(f"[Historepo.AI] Starting in {server_mode.upper()} mode", file=sys.stderr)
     telemetry.set_context(server_mode=server_mode)
 

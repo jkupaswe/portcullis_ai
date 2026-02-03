@@ -1,0 +1,66 @@
+{
+  "name": "@portcullis-ai/claude-code-cli",
+  "version": "0.1.0",
+  "description": "Portcullis AI Code Guardian integration for Claude Code CLI",
+  "author": "Portcullis AI",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "portcullis-claude": "./bin/portcullis-claude.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist",
+    "bundle": "node scripts/bundle-python.js",
+    "bundle:server": "node scripts/bundle-python.js --server-only",
+    "bundle:full": "node scripts/bundle-python.js",
+    "prepublishOnly": "npm run clean && npm run build && npm run bundle:server",
+    "test": "npm run build && node --test dist/**/*.test.js",
+    "lint": "eslint src/**/*.ts",
+    "postinstall": "node scripts/postinstall.js"
+  },
+  "dependencies": {
+    "commander": "^12.1.0",
+    "node-machine-id": "^1.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "typescript": "^5.3.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "files": [
+    "bin/",
+    "dist/",
+    "python/",
+    "scripts/"
+  ],
+  "keywords": [
+    "claude",
+    "claude-code",
+    "anthropic",
+    "mcp",
+    "portcullis",
+    "code-safety",
+    "ai-guardrails",
+    "code-intelligence"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/portcullis-ai/portcullis"
+  },
+  "bugs": {
+    "url": "https://github.com/portcullis-ai/portcullis/issues"
+  },
+  "homepage": "https://github.com/portcullis-ai/portcullis#readme"
+}
