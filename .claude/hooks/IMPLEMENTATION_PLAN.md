@@ -132,6 +132,10 @@ The temporal analysis pipeline (8-phase historical indexing) is too slow for hoo
 
 ### Index Strategy
 
+**Key constraint**: SCIP re-indexing is always a **full rebuild** (30s for 100k LOC, up to 3min for large repos). There's no incremental index update—the entire codebase must be re-analyzed.
+
+**Key insight**: HEAD rarely changes during a Claude Code session. The user starts a session, edits files, and commits at the end. The index built at install time (or last session) remains valid for the entire editing session. Stale-by-one-session is acceptable because architectural signals (dependents, call sites) reflect the codebase structure, not in-progress edits.
+
 ```
 ┌─────────────────────────────────────────────────────┐
 │                   Index Lifecycle                    │
@@ -139,19 +143,28 @@ The temporal analysis pipeline (8-phase historical indexing) is too slow for hoo
 │                                                     │
 │  1. On hook install: index HEAD commit              │
 │     └── portcullis index --head-only                │
-│     └── Persists to ~/.historepo/scip_indices/      │
+│     └── Full SCIP rebuild (~30s for 100k LOC)       │
+│     └── Persists to ~/.portcullis/<repo>/scip/      │
 │                                                     │
-│  2. On each hook invocation:                        │
-│     └── Check if HEAD changed since last index      │
-│     └── If same: use cached index (< 10ms)          │
-│     └── If different: queue background re-index     │
+│  2. On each hook invocation (Phase 1):              │
+│     └── Load cached index from disk (< 100ms cold)  │
+│     └── Use cached index even if HEAD changed       │
+│     └── Stale-by-one-session is acceptable          │
+│     └── (No background re-index in Phase 1)         │
 │                                                     │
-│  3. Background daemon (optional, Phase 2):          │
-│     └── Watch for git operations                    │
-│     └── Re-index HEAD on commit/checkout/pull       │
-│     └── Keep index always warm                      │
+│  3. Background daemon (Phase 2, REQUIRED):          │
+│     └── Keep SCIP index loaded in memory            │
+│     └── Watch for git commit/checkout/pull          │
+│     └── Trigger full re-index after session ends    │
+│     └── Primary benefit: warm memory → sub-500ms    │
 └─────────────────────────────────────────────────────┘
 ```
+
+**Why stale-by-one-session is acceptable:**
+- Architectural signals (47 dependents, 12 call sites) don't change dramatically within a single editing session
+- Sentinel signals (reverts, fences) are about historical patterns, not in-progress edits
+- LLM narrative is about file evolution arc, which doesn't change until commit
+- The alternative (re-index on every HEAD change) would add 30s+ latency per commit
 
 ### SCIP Data Available at HEAD
 
@@ -297,14 +310,22 @@ These signals require git history parsing (reverts, oscillation) and LLM synthes
 
 ### On-Demand LLM Synthesis (historepo_why_does_this_exist)
 
-The hook makes an on-demand LLM call for **every edit** to synthesize historical intent. The LLM provides one of the three parallel signals that Claude Code uses to classify risk.
+The hook makes an on-demand LLM call for **every edit** to synthesize historical intent. The LLM provides a **file-level** narrative (not symbol-level) as one of three parallel signals.
+
+**Signal granularity:**
+- **Sentinel**: Symbol-level (reverts for specific function, fences at specific lines)
+- **SCIP**: Symbol-level (dependents of specific symbol being edited)
+- **LLM**: File-level (overall file evolution, key functions, historical arc)
+
+The file-level narrative combined with symbol-level Sentinel/SCIP data gives Claude enough context. The LLM adds the "why this file matters" layer. Sentinel adds "what happened to this symbol before." SCIP adds "what breaks if you change this symbol."
 
 ```python
-async def get_why_does_this_exist(file_path: str, symbol_name: str) -> str:
-    """Call historepo_why_does_this_exist for historical context.
+async def get_why_does_this_exist(file_path: str) -> str:
+    """Call historepo_why_does_this_exist for file-level historical context.
 
-    This is one of three parallel signals provided to Claude Code.
-    Claude Code (the receiving LLM) is the classifier—we just provide signals.
+    Note: get_or_create_legend() takes only file_path, not symbol_name.
+    The legend describes the file's evolution arc, not specific symbols.
+    Symbol-level context comes from Sentinel and SCIP signals.
     """
 
     # Skip if explicitly disabled
@@ -315,10 +336,11 @@ async def get_why_does_this_exist(file_path: str, symbol_name: str) -> str:
         # LLM service uses proxy with baked-in API key by default
         # No user configuration required
         result = await asyncio.wait_for(
-            legend_service.get_or_create_legend(file_path, symbol_name),
+            legend_service.get_or_create_legend(file_path),
             timeout=1.0  # 1 second budget
         )
-        return result.get("legend")
+        # Returns LivingLegend with file narrative, key functions, evolution arc
+        return result.legend if result else None
     except asyncio.TimeoutError:
         return None  # Graceful degradation
 ```
@@ -330,21 +352,22 @@ async def get_why_does_this_exist(file_path: str, symbol_name: str) -> str:
 │  All three signals run in parallel for every edit:                   │
 │                                                                     │
 │  ┌─────────────────────────────────────────────────────────────────┐│
-│  │ 1. Sentinel (from cache)                                        ││
-│  │    • Reverts: 2 times (commits a1b2c3d, e5f6g7h)                ││
+│  │ 1. Sentinel (from cache) — SYMBOL-LEVEL                         ││
+│  │    • Reverts: 2 times for validate_token (a1b2c3d, e5f6g7h)     ││
 │  │    • Oscillation: 0.7 (high)                                    ││
 │  │    • Fences: 1 defensive check at line 47                       ││
 │  └─────────────────────────────────────────────────────────────────┘│
 │  ┌─────────────────────────────────────────────────────────────────┐│
-│  │ 2. SCIP (runtime lookup)                                        ││
-│  │    • Dependents: 47 across 12 files                             ││
+│  │ 2. SCIP (runtime lookup) — SYMBOL-LEVEL                         ││
+│  │    • Dependents: 47 across 12 files for validate_token          ││
 │  │    • Call sites: 23 direct references                           ││
 │  └─────────────────────────────────────────────────────────────────┘│
 │  ┌─────────────────────────────────────────────────────────────────┐│
-│  │ 3. LLM (on-demand)                                              ││
-│  │    "This file implements core auth. The validate_token function ││
-│  │     has been contentious—two attempts to add 'strict' param     ││
-│  │     were reverted because downstream callers weren't updated."  ││
+│  │ 3. LLM (on-demand) — FILE-LEVEL                                 ││
+│  │    "auth.py implements core authentication. Key functions:      ││
+│  │     validate_token (contentious—2 reverts), create_session.     ││
+│  │     The file has strict backward compat requirements due to     ││
+│  │     external API consumers."                                    ││
 │  └─────────────────────────────────────────────────────────────────┘│
 │                                                                     │
 │                              ↓                                      │
@@ -674,6 +697,39 @@ portcullis hook install
 | **4 (Minimal)** | SCIP only (Sentinel + LLM timeout) | "47 dependents. Consider impact on callers before modifying." |
 | **5 (Degraded)** | No SCIP index | "Portcullis: ✅ analyzed [Index building in background]" |
 
+**Phase 1 Parallelism Model (asyncio.gather):**
+
+The hook is a per-invocation Python process. "Parallel" execution uses asyncio:
+
+```python
+import asyncio
+
+async def gather_signals(file_path: str, symbol_name: str, cwd: str):
+    """Run all three signal sources concurrently."""
+    sentinel_task = asyncio.create_task(get_sentinel_signals(file_path, cwd))
+    scip_task = asyncio.create_task(get_scip_signals(file_path, symbol_name, cwd))
+    llm_task = asyncio.create_task(get_llm_signal(file_path))
+
+    results = await asyncio.gather(
+        sentinel_task, scip_task, llm_task,
+        return_exceptions=True  # Don't fail if one signal errors
+    )
+    return results
+
+# In main():
+loop = asyncio.new_event_loop()
+signals = loop.run_until_complete(gather_signals(...))
+```
+
+**What "parallel" means in Phase 1:**
+- Sentinel cache read: < 10ms (synchronous JSON load, completes instantly)
+- SCIP lookup: < 100ms (synchronous, completes quickly)
+- LLM call: ~1s (HTTP request, dominates total time)
+
+In practice, Phase 1 "parallel" is mostly "LLM call runs while Sentinel/SCIP have already finished." The asyncio.gather pattern saves ~100ms of sequential overhead and costs nothing to implement.
+
+**Phase 2 parallelism benefit:** With the daemon keeping SCIP index and Sentinel cache in memory, the LLM call can overlap with index deserialization and cache loading. This drops P95 latency from ~1.3s to < 500ms.
+
 **Not Included in Phase 1:**
 - Enforcement mode (exit 2)
 - Override mechanism
@@ -681,19 +737,40 @@ portcullis hook install
 - Multi-file batching
 - VS Code extension integration
 
-### Phase 2: Observability (Week 2)
+### Phase 2: Production Latency + Observability (Week 2)
 
-**Deliverables:**
-1. Telemetry dashboard integration
-2. "What would have blocked" report
-3. Per-repo risk calibration
-4. Session state for multi-file batching
+**Deliverables (Infrastructure - REQUIRED for production latency):**
+
+1. **Background daemon** (`portcullis daemon`)
+   - Keeps SCIP index loaded in memory (eliminates cold-start)
+   - Keeps Sentinel cache in memory
+   - Per-invocation latency drops from ~1.3s to **< 500ms**
+   - Socket-based IPC from hook script to daemon
+
+2. **Debounced re-index triggers**
+   - Watch for git commit/checkout/pull/rebase
+   - Debounce: wait 5s after last git operation before re-indexing
+   - Full SCIP rebuild runs in background, doesn't block hook
+   - Sentinel cache incremental update (only changed files)
+
+3. **LLM synthesis caching**
+   - Cache `why_does_this_exist` responses per file
+   - Invalidate on file modification (git diff)
+   - Repeated edits to same file reuse cached narrative
+   - Cache TTL: 1 hour or until file changes
+
+**Deliverables (Observability):**
+
+4. Telemetry dashboard integration
+5. "What would have blocked" report
+6. Per-repo risk calibration
+7. Session state for multi-file batching
 
 **Metrics:**
 - Hook invocations per repo/day
 - Risk level distribution
 - Context injection → behavior change correlation (if measurable)
-- Latency P50/P95/P99
+- Latency P50/P95/P99 (target: P95 < 500ms with daemon)
 
 ### Phase 3: Enforcement (Week 3+, After Telemetry Validation)
 
@@ -1112,9 +1189,9 @@ def main_with_timeout():
 |--------|-------------------|------------------|
 | Delivery mechanism | MCP tools (agent calls) | Hook (automatic injection) |
 | Agent compliance | ~70% (instruction following) | 100% (mandatory) |
-| Latency tolerance | Generous (async jobs) | Tight (< 1s) |
-| Analysis depth | Full temporal pipeline | HEAD SCIP + Sentinel |
-| LLM synthesis | In-tool (has time) | Templates (no time) |
+| Latency tolerance | Generous (async jobs) | Tight (< 2s) |
+| Analysis depth | Full temporal pipeline | HEAD SCIP + Sentinel cache |
+| LLM synthesis | In-tool (full temporal context) | On-demand (1s budget, file-level) |
 | Classifier | Copilot | Claude Code |
 | Signal source | Same (Portcullis) | Same (Portcullis) |
 | Governance model | Advisory (tools are optional) | Advisory (injection is mandatory) |
