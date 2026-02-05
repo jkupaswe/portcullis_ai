@@ -113,9 +113,108 @@ if source_is_class and target_is_class:
 
 **Result:** Most edge type classification is **inferred from symbol ID structure**, not from SCIP semantic data. This is a known MVP limitation with future improvement potential.
 
+#### Concrete SCIP Output Examples
+
+**What SCIP actually provides per occurrence** (from `scip_schemas.py:166-177`):
+
+```python
+@dataclass
+class Occurrence:
+    range: Range              # Line/column position only
+    symbol: str               # Opaque SCIP ID (see examples below)
+    symbol_roles: int         # Bitmask: DEFINITION=1, IMPORT=2, WRITE=4, READ=8
+    syntax_kind: SyntaxKind   # IDENTIFIER, KEYWORD, etc. (not semantic)
+```
+
+**SymbolRole bitmask values** (from `scip_schemas.py:13-22`):
+```python
+class SymbolRole(IntEnum):
+    UNSPECIFIED = 0
+    DEFINITION = 1 << 0       # 0x01 - Symbol is defined here
+    IMPORT = 1 << 1           # 0x02 - Symbol is imported (ONLY RELIABLE SIGNAL)
+    WRITE_ACCESS = 1 << 2     # 0x04 - Symbol is written to
+    READ_ACCESS = 1 << 3      # 0x08 - Symbol is read from
+    GENERATED = 1 << 4        # 0x10 - Generated code
+    TEST = 1 << 5             # 0x20 - Test code
+```
+
+**Example: Python source code and resulting SCIP occurrences**
+
+```python
+# Source: app/services/user_service.py
+from app.models import User           # Line 1
+
+class UserService:                     # Line 3
+    def create_user(self, name: str) -> User:   # Line 4
+        user = User(name=name)         # Line 5
+        user.validate()                # Line 6
+        return user                    # Line 7
+```
+
+**SCIP produces these occurrences:**
+
+| Line | Symbol ID | symbol_roles | What We Know | What We DON'T Know |
+|------|-----------|--------------|--------------|-------------------|
+| 1 | `scip-python python . 1.0.0 \`app.models\`/User#` | `0x02` (IMPORT) | **Import** ✓ | - |
+| 3 | `scip-python python . 1.0.0 \`app.services.user_service\`/UserService#` | `0x01` (DEFINITION) | Definition | - |
+| 4 | `scip-python python . 1.0.0 \`app.models\`/User#` | `0x00` (reference) | Target ends with `#` | Is this return type or just reference? |
+| 5 | `scip-python python . 1.0.0 \`app.models\`/User#` | `0x00` (reference) | Target ends with `#` | Is this instantiation or type hint? |
+| 6 | `scip-python python . 1.0.0 \`app.models\`/User#validate().` | `0x00` (reference) | Target has `()` | Call? Or just attribute access of method? |
+
+**Our heuristic classification:**
+
+| Line | Raw SCIP Data | Our Heuristic | Assigned Type | Accuracy |
+|------|--------------|---------------|---------------|----------|
+| 1 | `symbol_roles & 0x02 = true` | IMPORT flag set | `import` | **Correct** ✓ |
+| 4 | `symbol_roles = 0`, target ends `#` | Class reference = instantiation | `instantiation` | **Wrong** ✗ (it's a return type annotation) |
+| 5 | `symbol_roles = 0`, target ends `#` | Class reference = instantiation | `instantiation` | **Correct** ✓ (actually is `User()`) |
+| 6 | `symbol_roles = 0`, target has `()` | Callable = call | `call` | **Correct** ✓ |
+
+**The fundamental problem:**
+- Line 4 and Line 5 both reference `User#` with `symbol_roles=0`
+- SCIP gives us **no context** to distinguish:
+  - Return type annotation (`-> User`)
+  - Instantiation (`User(name=name)`)
+  - Type hint (`name: User`)
+  - Assignment target (`user: User = ...`)
+
+**Symbol ID structure patterns we rely on:**
+
+| Pattern | Example | Our Inference |
+|---------|---------|---------------|
+| Ends with `#` (no `()`) | `\`app.models\`/User#` | Class → assume instantiation |
+| Has `()` after name | `\`app.models\`/User#validate().` | Method/function → assume call |
+| Ends with `/` | `\`app.models\`/` | Module |
+| Has `#` AND `()` | `\`app.models\`/User#save().` | Method |
+| Both source+target end `#` | `AdminUser# → User#` | Inheritance (class→class) |
+
+**Example of inheritance detection:**
+
+```python
+# Source
+class AdminUser(User):    # AdminUser# references User#
+    pass
+```
+
+```
+Occurrence: symbol="...`app.models`/User#", symbol_roles=0
+Source context: "...`app.models`/AdminUser#"
+
+Heuristic: source.endswith("#") AND target.endswith("#") → "inheritance"
+```
+
+This works because in a class definition body, a class referencing another class is almost always inheritance. But this same pattern would **misfire** if a class had a class attribute:
+
+```python
+class UserService:
+    model = User  # UserService# references User# → wrongly classified as inheritance!
+```
+
 #### Definition Locations (Schema)
 - `/historepo_ai/src/models/temporal_schemas.py:31-40` (`DependencyType` enum)
 - `/historepo_ai/src/models/semantic_anchor.py:28-40` (`InteractionType` enum)
+- `/historepo_ai/src/models/scip_schemas.py:13-22` (`SymbolRole` bitmask)
+- `/historepo_ai/src/models/scip_schemas.py:166-177` (`Occurrence` dataclass)
 
 ### 1.3 Schema Formality Assessment
 
