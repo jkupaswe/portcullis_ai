@@ -49,50 +49,88 @@ class SymbolKind(Enum):
 
 ### 1.2 Edge Types (Dependency/Interaction Types)
 
-**Status:** Explicitly defined as enums with formal typing.
+**Status:** Enums defined, but **SCIP does not provide granular semantic data** for most edge types. Current detection relies on symbol ID pattern heuristics.
 
-| Edge Type | Enum Value | Semantic Meaning |
-|-----------|------------|------------------|
-| IMPORT | `"import"` | Module/symbol import |
-| CALL | `"call"` | Function/method invocation |
-| INHERITANCE | `"inheritance"` | Class extends base class |
-| IMPLEMENTATION | `"implementation"` | Class implements interface |
-| INSTANTIATION | `"instantiation"` | Object creation (new/call) |
-| TYPE_REFERENCE | `"type_reference"` | Type annotation usage |
-| ATTRIBUTE_ACCESS | `"attribute_access"` | Property/field access |
-| ASSIGNMENT | `"assignment"` | Variable assignment |
-| ARGUMENT | `"argument"` | Passed as function argument |
-| RETURN_TYPE | `"return_type"` | Used as return type |
+#### Schema vs Reality
 
-**Definition Locations:**
-- `/historepo_ai/src/models/temporal_schemas.py:31-40` (`DependencyType` enum)
-- `/historepo_ai/src/models/semantic_anchor.py:28-40` (`InteractionType` enum)
-- `/historepo_ai/src/services/breaking_change/schemas.py:11-17` (subset)
+| Edge Type | Enum Defined? | Actually Detected? | Detection Method |
+|-----------|---------------|-------------------|------------------|
+| IMPORT | Yes | **Yes** | SCIP `symbol_roles` IMPORT flag (0x02) |
+| CALL | Yes | **Heuristic** | Target symbol contains `()` |
+| INHERITANCE | Yes | **Heuristic** | Source AND target both end with `#` (class→class) |
+| INSTANTIATION | Yes | **Heuristic** | Target ends with `#` (is a class) |
+| IMPLEMENTATION | Yes | **Not detected** | No SCIP signal; would require manual extension |
+| TYPE_REFERENCE | Yes | **Fallback only** | Default when other patterns don't match |
+| ATTRIBUTE_ACCESS | Yes | **Not detected** | SCIP resolves to "variable 1, variable 2" |
+| ASSIGNMENT | Yes | **Not detected** | No SCIP signal for assignment context |
+| ARGUMENT | Yes | **Not detected** | No SCIP signal for argument position |
+| RETURN_TYPE | Yes | **Not detected** | No SCIP signal for return position |
+
+#### Actual Detection Logic
+
+**Location:** `dependency_tracker.py:456-475`
 
 ```python
-# From temporal_schemas.py:31-40
-class DependencyType(Enum):
-    IMPORT = "import"
-    CALL = "call"
-    INHERITANCE = "inheritance"
-    IMPLEMENTATION = "implementation"
-    TYPE_REFERENCE = "type_reference"
-    INSTANTIATION = "instantiation"
-    PARAMETER = "parameter"
-    RETURN_TYPE = "return_type"
+def _determine_dependency_type_from_target(self, target_symbol, symbol_roles):
+    # IMPORT: Only type with reliable SCIP signal
+    if symbol_roles & SCIPSymbolRole.IMPORT:
+        return "import"
+
+    # INSTANTIATION: Heuristic - if target is a class symbol
+    if is_class_symbol(target_symbol):      # pattern: ends with #
+        return "instantiation"
+
+    # CALL: Heuristic - if target is a function/method
+    if is_method_or_function_symbol(target_symbol):  # pattern: contains ()
+        return "call"
+
+    # Everything else becomes generic "reference"
+    return "reference"
 ```
+
+**Enhanced detection (lines 628-670)** adds INHERITANCE via same pattern heuristics:
+```python
+# Both source and target end with # → inheritance
+source_is_class = source_symbol.endswith("#") and "()" not in source_symbol
+target_is_class = target_symbol.endswith("#") and "()" not in target_symbol
+if source_is_class and target_is_class:
+    return "inheritance"
+```
+
+#### Critical Limitation
+
+**SCIP provides:**
+- Symbol IDs (opaque addresses like `scip-python python . 1.0.0 \`myapp\`/User#save().`)
+- Occurrence locations (file, line, column)
+- Role flags (DEFINITION=0x01, IMPORT=0x02, and a few others)
+
+**SCIP does NOT provide:**
+- Call vs instantiation vs attribute access distinction
+- Argument position context
+- Assignment target vs source
+- Return type vs parameter type context
+- Interface implementation relationships
+
+**Result:** Most edge type classification is **inferred from symbol ID structure**, not from SCIP semantic data. This is a known MVP limitation with future improvement potential.
+
+#### Definition Locations (Schema)
+- `/historepo_ai/src/models/temporal_schemas.py:31-40` (`DependencyType` enum)
+- `/historepo_ai/src/models/semantic_anchor.py:28-40` (`InteractionType` enum)
 
 ### 1.3 Schema Formality Assessment
 
 | Aspect | Status | Evidence |
 |--------|--------|----------|
-| Node types | **Formally defined** | `SymbolKind` enum in semantic_anchor.py |
-| Edge types | **Formally defined** | `DependencyType`, `InteractionType` enums |
-| Graph structure | **Semi-formal** | Dataclasses define structure, but graph is dynamic |
-| Ontology document | **Not present** | No standalone schema file or OWL/RDF definition |
-| Validation | **Runtime** | Enum membership checked at ingestion |
+| Node types | **Formally defined** | `SymbolKind` enum; detected via symbol ID patterns |
+| Edge types | **Schema exists** | Enums defined; **only 4 types actually detected** |
+| Graph structure | **Semi-formal** | Dataclasses define structure |
+| Ontology document | **Not present** | No OWL/RDF |
+| Validation | **Partial** | Enum values used but not validated on write |
 
-**Assessment:** The graph schema is emergent from indexing logic but constrained by explicit enums. There is no formal ontology document (OWL, JSON-LD, or similar), but the type system provides equivalent guarantees.
+**Assessment:** The schema aspirationally defines 10 edge types, but current SCIP limitations mean we reliably detect only **4 distinct types**: `import`, `call`, `instantiation`, `inheritance` (all via heuristics except import). Everything else collapses to `reference` or `type_reference`. Extending to granular edge types would require:
+1. Tree-sitter AST analysis to detect context (argument position, assignment, etc.)
+2. Type inference engine beyond SCIP capabilities
+3. Manual classification rules per language
 
 ---
 
@@ -495,19 +533,33 @@ def _is_external_symbol(self, symbol_id: str) -> bool:
 
 ### 6.3 Adding New Relationship Types
 
-**Effort estimate:** LOW (1-2 hours)
+**Schema effort:** LOW (add string to enum)
+**Detection effort:** HIGH (requires new signal source)
 
-The `dependency_type` field accepts any string value:
+The graph infrastructure accepts any string for `dependency_type`:
 ```python
 # From dependency_graph.py:278-321
 def add_dependency(self, ..., dependency_type: str = "reference", ...):
     # No enum validation - accepts any string
 ```
 
-**To add "implements_contract" relationship:**
-1. Add to `DependencyType` enum (optional, for type safety)
-2. Modify `DependencyTracker._determine_dependency_type()` to detect it
-3. No graph code changes required
+**The hard part is detection, not schema:**
+
+| New Edge Type | Detection Difficulty | Required Work |
+|---------------|---------------------|---------------|
+| `implements_interface` | HIGH | Language-specific AST rules (Python has no interfaces) |
+| `attribute_access` | MEDIUM | Tree-sitter AST to find `.` access patterns |
+| `argument_to` | HIGH | Tree-sitter + scope analysis to match arg position |
+| `assigned_to` | MEDIUM | Tree-sitter assignment detection |
+| `return_value` | MEDIUM | Tree-sitter return statement detection |
+
+**Why SCIP doesn't help:** SCIP provides symbol occurrences with minimal role flags. It doesn't tell you "this occurrence is an argument" or "this is on the left side of an assignment." The context is lost.
+
+**To actually add "implements_contract":**
+1. Add to `DependencyType` enum (trivial)
+2. **Build Tree-sitter query** to detect interface/protocol implementation patterns per language
+3. **Extend `_determine_dependency_type()`** with AST context, not just symbol ID patterns
+4. Test across languages (Python ABC, TypeScript interface, Java implements)
 
 ---
 
@@ -517,11 +569,32 @@ def add_dependency(self, ..., dependency_type: str = "reference", ...):
 
 | Limitation | Impact | Workaround |
 |------------|--------|------------|
+| **SCIP lacks semantic edge data** | **Only 4 of 10 edge types detected** (import, call, instantiation, inheritance via heuristics) | Tree-sitter AST + type inference needed |
+| SCIP symbol resolution | Often resolves to "variable 1, variable 2" without context | Pattern-based heuristics on symbol ID |
 | scip-python lacks `--files` flag | Full re-index per commit | Parent index merging |
 | Python dynamic typing | Cross-file resolution incomplete | Confidence scoring + agent search |
 | No betweenness centrality | Load-bearing function detection limited | Use in/out degree as proxy |
 | External symbol boundary | No third-party source analysis | Track as boundary nodes |
 | Single repository scope | No cross-repo dependencies | External flag only |
+
+#### SCIP Edge Type Gap Detail
+
+**Schema defines 10 edge types. Reality:**
+
+| Type | Detection | Reliability |
+|------|-----------|-------------|
+| `import` | SCIP role flag 0x02 | **High** |
+| `call` | Symbol ID contains `()` | **Medium** (false positives for instantiation) |
+| `instantiation` | Target ends with `#` | **Medium** (assumes class ref = instantiation) |
+| `inheritance` | Source + target both end with `#` | **Medium** (class→class = inheritance) |
+| `type_reference` | Fallback | **Low** (catch-all) |
+| `implementation` | Not detected | - |
+| `attribute_access` | Not detected | - |
+| `assignment` | Not detected | - |
+| `argument` | Not detected | - |
+| `return_type` | Not detected | - |
+
+**Why this matters:** Risk scoring multipliers in `risk_engine.py` weight edge types differently (inheritance=2.0x, call=1.0-1.5x, import=0.5x, type_reference=0.3x). Misclassification affects risk accuracy.
 
 ### 7.2 Relationships We Cannot Represent
 
@@ -557,10 +630,11 @@ def add_dependency(self, ..., dependency_type: str = "reference", ...):
 | `worktree_indexer.py` | 1531 | Fallback for batch indexing | Performance impact |
 
 **Critical path for improvement:**
-1. Investigate scip-python `--files` flag support
-2. Ensure complete history scanning for oscillation
-3. Add betweenness centrality calculation
-4. Consider runtime instrumentation for dispatch coverage
+1. **Edge type detection via Tree-sitter AST:** Currently only 4 of 10 edge types detected via symbol ID heuristics. Tree-sitter can provide occurrence context (is this a call argument? assignment target? return value?) that SCIP lacks.
+2. Investigate scip-python `--files` flag support for incremental indexing
+3. Ensure complete history scanning for oscillation metrics
+4. Add betweenness centrality calculation for load-bearing function detection
+5. Consider runtime instrumentation for dynamic dispatch coverage
 
 ---
 
@@ -571,7 +645,8 @@ def add_dependency(self, ..., dependency_type: str = "reference", ...):
 | ThreatGraph Concept | Portcullis Equivalent | Completeness |
 |---------------------|----------------------|--------------|
 | Entity nodes | SymbolSnapshot | High |
-| Relationship edges | DependencyEdge | High |
+| Relationship edges (existence) | DependencyEdge | High |
+| **Relationship edge typing** | **4 of 10 types detected** | **Low-Medium** |
 | Temporal evolution | Per-commit graphs | High |
 | Risk scoring | Multi-signal assessment | High |
 | Blast radius | get_transitive_dependents() | High |
@@ -581,6 +656,7 @@ def add_dependency(self, ..., dependency_type: str = "reference", ...):
 
 | ThreatGraph Concept | Status | Effort |
 |---------------------|--------|--------|
+| **Granular edge type detection** | **Heuristic-only (4/10)** | **High** (Tree-sitter AST + type inference) |
 | Betweenness centrality | Not implemented | Medium |
 | Cross-repo dependencies | Not supported | High |
 | Runtime behavior integration | Not supported | Very High |
@@ -592,7 +668,17 @@ def add_dependency(self, ..., dependency_type: str = "reference", ...):
 2. **Dual graph architecture:** Efficient inheritance queries for breaking change detection
 3. **Language-agnostic core:** Factory pattern supports 9 languages
 4. **Temporal depth:** Full commit history with revert/oscillation tracking
-5. **Extensible edge types:** String-based dependency_type accepts new relationships
+5. **Extensible schema:** Adding edge types to graph is trivial; **detection is the bottleneck**
+
+### Key Limitation for ThreatGraph Mapping
+
+SCIP provides symbol-level indexing but **lacks semantic context** for edge classification. Current edge type detection uses **symbol ID pattern matching**, not true semantic analysis:
+
+- `#` suffix → assumed class → instantiation
+- `()` suffix → assumed callable → call
+- Both end with `#` → assumed inheritance
+
+This means edge type multipliers in risk scoring (inheritance=2.0x, call=1.5x) may be **misapplied** when heuristics misclassify. Improving this requires Tree-sitter AST integration to understand occurrence context (argument position, assignment target, etc.).
 
 ### Key Files for Deep Dive
 
