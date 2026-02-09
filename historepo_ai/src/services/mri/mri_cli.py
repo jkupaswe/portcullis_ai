@@ -202,14 +202,24 @@ class MRIOrchestrator:
 
             _log(f"  Languages: {self.languages}")
 
-            # Index HEAD commit
+            # Index HEAD commit using the async index_current_commit API
             try:
                 head_commit = self._git_service.repo.head.commit.hexsha
                 _log(f"  Indexing HEAD commit: {head_commit[:8]}")
-                scip_service.index_commit(head_commit)
+                index_results = asyncio.run(
+                    scip_service.index_current_commit(languages=self.languages)
+                )
+                for lang, data in index_results.items():
+                    if isinstance(data, dict):
+                        doc_count = len(data.get('documents', []))
+                        sym_count = data.get('symbols', 0)
+                        _log(f"  {lang}: {doc_count} documents, {sym_count} symbols")
                 _log("  SCIP indexing complete")
             except Exception as e:
-                _log(f"  SCIP indexing skipped: {e}")
+                _log(f"  SCIP indexing failed: {e}")
+                if self.verbose:
+                    import traceback
+                    traceback.print_exc(file=sys.stderr)
 
             self._scip_service = scip_service
             self._store = store
@@ -257,12 +267,12 @@ class MRIOrchestrator:
             from services.graph.dependency_graph import RustworkxDependencyGraph
 
             if self._scip_service and hasattr(self._scip_service, '_extractors'):
-                # Try to build graph from SCIP data
+                # Build graph from SCIP data via DependencyTracker
                 from services.temporal.dependency_tracker import DependencyTracker
                 tracker = DependencyTracker(self._git_service, self._scip_service)
 
                 head = self._git_service.repo.head.commit.hexsha
-                self._graph = tracker.build_dependency_graph(head)
+                self._graph = asyncio.run(tracker.build_graph_at_commit(head))
                 _log(f"  Graph built: {self._graph.total_nodes} nodes, "
                      f"{self._graph.total_edges} edges")
             else:
@@ -274,6 +284,9 @@ class MRIOrchestrator:
 
         except Exception as e:
             _log(f"  Graph construction failed: {e}")
+            if self.verbose:
+                import traceback
+                traceback.print_exc(file=sys.stderr)
             from services.graph.dependency_graph import RustworkxDependencyGraph
             self._graph = RustworkxDependencyGraph()
 

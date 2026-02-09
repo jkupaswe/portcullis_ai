@@ -299,30 +299,32 @@ class DependencyTracker:
         # Used to find enclosing symbol for a reference
         definitions_by_file: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
         
+        # Initialize name resolver once (avoid re-indexing per occurrence)
+        name_resolver = self._get_name_resolver(index) if HAS_SYMBOL_NAME_RESOLVER else None
+
         # ==================== PASS 1: Create Nodes ====================
         for doc in index.get("documents", []):
             file_path = doc.get("relative_path", "")
             doc_symbols = {s.get("symbol", ""): s for s in doc.get("symbols", [])}
-            
+
             for occ in doc.get("occurrences", []):
                 symbol_id = occ.get("symbol", "")
                 symbol_roles = occ.get("symbol_roles", 0)
-                
+
                 # Canonicalize to prevent node splitting
                 symbol_id = canonicalize_scip_id(symbol_id)
-                
+
                 if not symbol_id or not self._is_local_project_symbol(symbol_id):
                     continue
-                
+
                 # Only create nodes from definitions
                 if not is_definition(symbol_roles):
                     continue
-                
+
                 # Determine category and filter non-architectural
                 resolved = None
-                if HAS_SYMBOL_NAME_RESOLVER and self._get_name_resolver(index):
-                    resolver = self._get_name_resolver(index)
-                    resolved = resolver.resolve(symbol_id)
+                if name_resolver:
+                    resolved = name_resolver.resolve(symbol_id)
                 
                 category = self._determine_category_from_scip(symbol_id, resolved)
                 if not is_architectural_symbol(category, symbol_id):

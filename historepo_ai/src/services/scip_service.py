@@ -149,8 +149,11 @@ class SCIPService:
         for lang in ["python", "typescript", "javascript", "java", "go", "rust", "csharp", "c", "cpp"]:
             try:
                 extractor = get_scip_extractor(lang, repo_path)
-                if extractor and extractor.is_available():
-                    # NEW: Connect extractor to persistent store for cross-session caching
+                if not extractor:
+                    continue
+                # Register if binary is available OR extractor has a fallback path
+                has_fallback = hasattr(extractor, '_index_with_tree_sitter')
+                if extractor.is_available() or has_fallback:
                     if hasattr(extractor, 'set_store'):
                         extractor.set_store(self.store, self.repo_id)
                     self._extractors[lang] = extractor
