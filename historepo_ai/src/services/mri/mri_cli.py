@@ -19,6 +19,8 @@ import argparse
 import asyncio
 import json
 import os
+import shutil
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -28,6 +30,87 @@ from typing import Dict, List, Optional, Any, Tuple
 _src_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _src_dir not in sys.path:
     sys.path.insert(0, _src_dir)
+
+
+# ─── Dependency Bootstrap ───────────────────────────────────────────
+# MRI is a standalone CLI.  The packages below are required at runtime
+# but may not be installed in every environment.  We check once on
+# startup and pip/npm-install anything that is missing so the user
+# never has to debug import errors themselves.
+
+# (pip_package_name, import_name, reason)
+_PIP_DEPS: List[Tuple[str, str, str]] = [
+    ("gitpython",  "git",              "Git repository access"),
+    ("httpx",      "httpx",            "HTTP client (import-chain dependency)"),
+    ("posthog",    "posthog",          "Telemetry (import-chain dependency)"),
+    ("rustworkx",  "rustworkx",        "Graph centrality & algorithms"),
+    ("protobuf",   "google.protobuf",  "Parse SCIP binary index output"),
+]
+
+# (npm_package, binary_name, reason)
+_NPM_DEPS: List[Tuple[str, str, str]] = [
+    ("@sourcegraph/scip-python", "scip-python", "SCIP indexer for Python"),
+]
+
+
+def _ensure_dependencies(languages: Optional[List[str]] = None) -> bool:
+    """Check and install missing Python/npm dependencies.
+
+    Returns True if all dependencies are satisfied (or were installed),
+    False if a required dependency could not be installed.
+    """
+    missing_pip: List[Tuple[str, str]] = []
+    for pkg, import_name, reason in _PIP_DEPS:
+        try:
+            __import__(import_name)
+        except ImportError:
+            missing_pip.append((pkg, reason))
+
+    if missing_pip:
+        names = [p for p, _ in missing_pip]
+        _log(f"Installing missing Python packages: {', '.join(names)}")
+        try:
+            subprocess.check_call(
+                [sys.executable, "-m", "pip", "install", "--quiet"] + names,
+                stdout=subprocess.DEVNULL,
+            )
+            _log("  Python packages installed successfully")
+        except subprocess.CalledProcessError as exc:
+            _log(f"  pip install failed (exit {exc.returncode}).  "
+                 f"Install manually: pip install {' '.join(names)}")
+            return False
+
+    # npm / SCIP indexers — only install for detected languages
+    need_languages = set(languages or [])
+    missing_npm: List[Tuple[str, str, str]] = []
+    for npm_pkg, binary, reason in _NPM_DEPS:
+        # scip-python only needed when analysing Python
+        if binary == "scip-python" and need_languages and "python" not in need_languages:
+            continue
+        if not shutil.which(binary):
+            missing_npm.append((npm_pkg, binary, reason))
+
+    if missing_npm:
+        if not shutil.which("npm"):
+            _log("  npm not found — SCIP indexer binaries cannot be installed automatically.")
+            _log("  Install Node.js/npm, then: npm install -g " +
+                 " ".join(p for p, _, _ in missing_npm))
+            # Not fatal — the pipeline will fall back to tree-sitter
+        else:
+            names = [p for p, _, _ in missing_npm]
+            _log(f"Installing missing SCIP indexers: {', '.join(names)}")
+            try:
+                subprocess.check_call(
+                    ["npm", "install", "-g"] + names,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                _log("  SCIP indexers installed successfully")
+            except subprocess.CalledProcessError:
+                _log("  npm install failed — SCIP indexing may use fallback extractor")
+
+    return True
+
 
 from services.git_service import GitService
 from services.mri.models import (
@@ -680,6 +763,10 @@ def main() -> int:
         return 2
 
     languages = args.languages.split(",") if args.languages else None
+
+    # ── Bootstrap: ensure all runtime dependencies are installed ──
+    if not _ensure_dependencies(languages):
+        return 1
 
     orchestrator = MRIOrchestrator(
         repo_path=repo_path,
