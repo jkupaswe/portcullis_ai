@@ -55,7 +55,11 @@ class RevertEvent:
     
     # For implicit reverts
     similarity_score: float = 1.0  # How similar the inversion is
-    
+
+    # Per-file change types: file_path -> change_type (A/M/D/R)
+    # Enriched for Chesterton's Fence Signal 3 (deletion-attempted-and-reverted)
+    affected_file_changes: Dict[str, str] = field(default_factory=dict)
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "revert_commit": self.revert_commit,
@@ -66,9 +70,10 @@ class RevertEvent:
             "reason": self.reason,
             "affected_symbols": self.affected_symbols,
             "affected_files": self.affected_files,
-            "similarity_score": self.similarity_score
+            "similarity_score": self.similarity_score,
+            "affected_file_changes": self.affected_file_changes,
         }
-    
+
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "RevertEvent":
         return cls(
@@ -80,7 +85,8 @@ class RevertEvent:
             reason=data["reason"],
             affected_symbols=data.get("affected_symbols", []),
             affected_files=data.get("affected_files", []),
-            similarity_score=data.get("similarity_score", 1.0)
+            similarity_score=data.get("similarity_score", 1.0),
+            affected_file_changes=data.get("affected_file_changes", {}),
         )
 
 

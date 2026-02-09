@@ -125,9 +125,10 @@ class RevertDetector:
                     # Use async reason extraction with LLM support
                     reason = await self._extract_revert_reason(commit, target_hash)
                     
-                    # Get affected files
+                    # Get affected files and per-file change types
                     affected_files = self._get_affected_files(commit)
-                    
+                    affected_file_changes = self._get_affected_file_changes(commit)
+
                     return RevertEvent(
                         revert_commit=commit.hexsha,
                         target_commit=target_hash,
@@ -137,7 +138,8 @@ class RevertDetector:
                         reason=reason,
                         affected_symbols=[],  # Will be populated later if needed
                         affected_files=affected_files,
-                        similarity_score=1.0
+                        similarity_score=1.0,
+                        affected_file_changes=affected_file_changes,
                     )
         
         # Fallback: Look for parent commit as target if message says "Revert" but no hash found
@@ -149,7 +151,8 @@ class RevertDetector:
                 
                 reason = await self._extract_revert_reason(commit, target_hash)
                 affected_files = self._get_affected_files(commit)
-                
+                affected_file_changes = self._get_affected_file_changes(commit)
+
                 return RevertEvent(
                     revert_commit=commit.hexsha,
                     target_commit=target_hash,
@@ -159,7 +162,8 @@ class RevertDetector:
                     reason=reason,
                     affected_symbols=[],
                     affected_files=affected_files,
-                    similarity_score=0.8  # Lower confidence for fallback
+                    similarity_score=0.8,  # Lower confidence for fallback
+                    affected_file_changes=affected_file_changes,
                 )
         
         print(f"[RevertDetector]   No revert detected for this commit", file=sys.stderr)
@@ -316,6 +320,37 @@ Based on the original commit message and the files affected, provide a brief (1-
         except Exception as e:
             print(f"[RevertDetector] Error getting affected files: {e}", file=sys.stderr)
             return []
+
+    def _get_affected_file_changes(self, commit) -> Dict[str, str]:
+        """
+        Get per-file change types for a commit.
+
+        Returns dict mapping file_path -> change_type where change_type
+        is one of: 'A' (added), 'D' (deleted), 'M' (modified), 'R' (renamed).
+
+        Used for Chesterton's Fence Signal 3: deletion-attempted-and-reverted.
+        """
+        try:
+            if not commit.parents:
+                return {}
+            diff = commit.diff(commit.parents[0])
+            changes: Dict[str, str] = {}
+            for d in diff:
+                path = d.a_path or d.b_path
+                if not path:
+                    continue
+                if d.new_file:
+                    changes[path] = 'A'
+                elif d.deleted_file:
+                    changes[path] = 'D'
+                elif d.renamed_file:
+                    changes[path] = 'R'
+                else:
+                    changes[path] = 'M'
+            return changes
+        except Exception as e:
+            print(f"[RevertDetector] Error getting file changes: {e}", file=sys.stderr)
+            return {}
     
     def _compute_patch_hashes(self, commit):
         """Compute hashes of added and removed lines for a commit."""
@@ -382,7 +417,8 @@ Based on the original commit message and the files affected, provide a brief (1-
                             reason=f"Implicit revert detected (inverse patch pattern)",
                             affected_symbols=[],
                             affected_files=self._get_affected_files(commit),
-                            similarity_score=0.9
+                            similarity_score=0.9,
+                            affected_file_changes=self._get_affected_file_changes(commit),
                         ))
         
         return implicit_reverts

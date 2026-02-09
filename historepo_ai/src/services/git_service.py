@@ -1,4 +1,5 @@
 from git import Repo
+from git.db import GitDB
 from typing import List, Optional
 import os
 import sys
@@ -8,7 +9,7 @@ class GitService:
     def __init__(self, repo_path: str = "."):
         """Initialize GitService with a repository path."""
         self.repo_path = os.path.abspath(repo_path)
-        self.repo = Repo(self.repo_path)
+        self.repo = Repo(self.repo_path, odbt=GitDB)
 
     def fetch_commits(self, branch: str = 'main', limit: int = 50):
         """Fetch commits from the specified branch."""

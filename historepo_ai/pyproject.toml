@@ -24,6 +24,7 @@ flake8 = "^3.9"
 
 [tool.poetry.scripts]
 historepository-ai = "src.main:main"
+portcullis-mri = "src.services.mri.mri_cli:main"
 
 [tool.pyright]
 include = ["src"]
