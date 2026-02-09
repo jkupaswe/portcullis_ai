@@ -362,7 +362,39 @@ class DependencyTracker:
         # Sort definitions by line for binary search
         for file_path in definitions_by_file:
             definitions_by_file[file_path].sort(key=lambda d: d["line"])
-        
+
+        # ==================== PASS 1.5: Create Module Nodes ====================
+        # scip-python does not emit module-level definitions, so files that
+        # contain architectural symbols have no module node.  Without a module
+        # node the "fallback: attribute to module" path in Pass 2 produces a
+        # source ID that does not exist in the graph, causing add_dependency()
+        # to silently drop the edge.  Fix: ensure every file that contributed
+        # at least one definition gets a synthetic module node so that
+        # module-level references (imports, global calls) have a valid source.
+        for file_path in list(definitions_by_file.keys()):
+            module_id = self._make_module_symbol_id(file_path)
+            if module_id not in graph._symbol_to_idx:
+                module_path = file_path.replace("/", ".").replace("\\", ".")
+                if module_path.endswith(".py"):
+                    module_path = module_path[:-3]
+                graph.add_symbol(
+                    symbol_id=module_id,
+                    name=module_path.rsplit(".", 1)[-1],
+                    kind="module",
+                    file_path=file_path,
+                    line_number=0,
+                    category="module",
+                    qualified_name=module_path,
+                )
+                # Add a spanning definition so enclosing-symbol lookup can
+                # fall back to the module for top-of-file references.
+                definitions_by_file[file_path].insert(0, {
+                    "symbol_id": module_id,
+                    "line": 0,
+                    "end_line": 999999,
+                    "category": "module",
+                })
+
         # ==================== PASS 2: Create Edges from References ====================
         for doc in index.get("documents", []):
             file_path = doc.get("relative_path", "")
