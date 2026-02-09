@@ -373,7 +373,138 @@ class MRIOrchestrator:
             from services.graph.dependency_graph import RustworkxDependencyGraph
             self._graph = RustworkxDependencyGraph()
 
+        # Patch missing test→src edges that SCIP can't resolve
+        self._patch_test_imports()
+
         self.phase_timings["graph_construction"] = time.time() - start
+
+    # ─── Phase 2.5: Test Import Patching ─────────────────────────────
+
+    def _patch_test_imports(self) -> None:
+        """Add synthetic edges from test modules to production modules.
+
+        scip-python uses Pyright which only sees source roots declared in
+        pyproject.toml / pyrightconfig.json.  Test files rely on runtime
+        ``sys.path.insert()`` to resolve ``from services.X import Y``, so
+        Pyright never resolves those imports and the SCIP index has zero
+        cross-domain edges from tests → src.
+
+        This method scans test Python files for ``from X import`` /
+        ``import X`` patterns, resolves X against known source roots, and
+        adds module→module edges where the graph has none.
+        """
+        if not self._graph or self._graph.total_nodes == 0:
+            return
+
+        import re
+        _IMPORT_RE = re.compile(
+            r'^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))',
+            re.MULTILINE,
+        )
+
+        # Detect source roots: directories containing an __init__.py that
+        # are children of the repo.  We look for the conventional pattern:
+        # historepo_ai/src/services → source root = historepo_ai/src
+        source_roots: List[str] = []
+        for root, dirs, files in os.walk(self.repo_path):
+            dirs[:] = [d for d in dirs if d not in {
+                "node_modules", ".git", "__pycache__", "venv", ".venv",
+                "dist", "build", ".tox",
+            }]
+            rel = os.path.relpath(root, self.repo_path)
+            if rel == ".":
+                continue
+            # A source root is a directory that has an __init__.py AND
+            # its parent also has one (indicating a package tree), or
+            # it is named "src".
+            if os.path.basename(rel) == "src" and os.path.isdir(root):
+                source_roots.append(rel)
+        if not source_roots:
+            return
+
+        # Build a lookup: dotted module name → file-based module symbol ID
+        _mod_id = lambda fp: f"scip-python python . 1.0.0 `{fp.replace('/', '.').replace(chr(92), '.').removesuffix('.py')}`/"
+
+        module_id_lookup: Dict[str, str] = {}  # dotted_stem → graph symbol_id
+        for symbol_id, data in self._graph.iter_symbols():
+            if data.get("category") == "module":
+                fp = data.get("file_path", "")
+                if not fp:
+                    continue
+                # For each source root, register the module under its
+                # root-relative dotted name.
+                # e.g. historepo_ai/src/services/git_service.py
+                #  with root historepo_ai/src → services.git_service
+                for sr in source_roots:
+                    prefix = sr + "/"
+                    if fp.startswith(prefix):
+                        stem = fp[len(prefix):].replace("/", ".").replace("\\", ".")
+                        if stem.endswith(".py"):
+                            stem = stem[:-3]
+                        # Register both the leaf and all parent packages
+                        # e.g. services.graph.dependency_graph AND services.graph AND services
+                        parts = stem.split(".")
+                        for i in range(1, len(parts) + 1):
+                            partial = ".".join(parts[:i])
+                            if partial not in module_id_lookup:
+                                module_id_lookup[partial] = symbol_id
+
+        if not module_id_lookup:
+            return
+
+        # Scan test directories for import statements
+        test_dirs = []
+        for root, dirs, files in os.walk(self.repo_path):
+            dirs[:] = [d for d in dirs if d not in {
+                "node_modules", ".git", "__pycache__", "venv", ".venv",
+            }]
+            rel = os.path.relpath(root, self.repo_path)
+            basename = os.path.basename(rel)
+            if basename in ("tests", "test") or basename.startswith("test_"):
+                test_dirs.append(rel)
+
+        edges_added = 0
+        for td in test_dirs:
+            td_abs = os.path.join(self.repo_path, td)
+            for root, _, files in os.walk(td_abs):
+                for fname in files:
+                    if not fname.endswith(".py"):
+                        continue
+                    fpath = os.path.join(root, fname)
+                    rel_path = os.path.relpath(fpath, self.repo_path)
+                    test_module_id = _mod_id(rel_path)
+
+                    # Ensure test module node exists
+                    if not self._graph.has_symbol(test_module_id):
+                        continue
+
+                    try:
+                        with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
+                            content = f.read(8192)  # First 8KB is enough for imports
+                    except OSError:
+                        continue
+
+                    for m in _IMPORT_RE.finditer(content):
+                        dotted = m.group(1) or m.group(2)
+                        if not dotted:
+                            continue
+                        # Try progressively shorter prefixes
+                        parts = dotted.split(".")
+                        for i in range(len(parts), 0, -1):
+                            key = ".".join(parts[:i])
+                            target_id = module_id_lookup.get(key)
+                            if target_id and target_id != test_module_id:
+                                if not self._graph.has_dependency(test_module_id, target_id):
+                                    self._graph.add_dependency(
+                                        test_module_id, target_id,
+                                        dependency_type="import",
+                                        source_file=rel_path,
+                                    )
+                                    edges_added += 1
+                                break  # longest match wins
+
+        if edges_added:
+            _log(f"  Patched {edges_added} test→src import edges")
 
     # ─── Phase 3: Temporal Analysis ──────────────────────────────────
 
@@ -644,21 +775,37 @@ class MRIOrchestrator:
             )
 
         metrics = self._graph.get_coupling_metrics()
-        hotspots_list = [
-            {"display_name": self._graph.get_display_name(h), "count": self._graph._graph.in_degree(self._graph._symbol_to_idx.get(h, 0))}
-            for h in self._graph.find_hotspots()[:10]
-        ] if hasattr(self._graph, 'find_hotspots') else []
+
+        # Build hotspot list, disambiguating duplicate display names
+        raw_hotspots = []
+        if hasattr(self._graph, 'find_hotspots'):
+            for h in self._graph.find_hotspots()[:10]:
+                name = self._graph.get_display_name(h)
+                data = self._graph.get_symbol(h)
+                fp = data.get("file_path", "") if data else ""
+                idx = self._graph._symbol_to_idx.get(h, 0)
+                count = self._graph._graph.in_degree(idx)
+                raw_hotspots.append((name, fp, count))
+
+        # Detect duplicates and append file context
+        name_counts: Dict[str, int] = {}
+        for name, _, _ in raw_hotspots:
+            name_counts[name] = name_counts.get(name, 0) + 1
+
+        hotspots_list = []
+        for name, fp, count in raw_hotspots:
+            if name_counts.get(name, 1) > 1 and fp:
+                # Disambiguate: use last two path components
+                short_fp = "/".join(fp.rsplit("/", 2)[-2:]) if "/" in fp else fp
+                display = f"{name} ({short_fp})"
+            else:
+                display = name
+            hotspots_list.append({"display_name": display, "count": count})
 
         cycles = self._graph.find_circular_dependencies()
 
-        # Find deepest chain from batch analyzer
-        deepest = 0
-        chain = []
-        if self._batch_analyzer and self._batch_analyzer.findings:
-            for f in self._batch_analyzer.findings:
-                if f.blast_radius.max_chain_depth > deepest:
-                    deepest = f.blast_radius.max_chain_depth
-                    chain = f.blast_radius.dependency_chain
+        # Compute deepest chain across the FULL graph, not just top-N findings
+        deepest, chain = self._compute_global_longest_chain()
 
         return DependencyOverview(
             total_symbols=metrics.total_symbols,
@@ -671,6 +818,68 @@ class MRIOrchestrator:
             deepest_chain_depth=deepest,
             deepest_chain=chain,
         )
+
+    def _compute_global_longest_chain(self) -> Tuple[int, List[str]]:
+        """Compute the longest dependency chain across the full graph.
+
+        Uses rustworkx ``dag_longest_path`` when the graph is a DAG.
+        Falls back to BFS from the top-5 highest in-degree nodes otherwise.
+        """
+        if not self._graph or self._graph.total_edges == 0:
+            return 0, []
+
+        try:
+            import rustworkx as rx
+            raw = self._graph._graph
+            idx_to_sym = self._graph._idx_to_symbol
+
+            # Try DAG longest path (raises if cycles exist)
+            try:
+                path_indices = rx.dag_longest_path(raw)
+                depth = len(path_indices) - 1
+                chain = [
+                    self._graph.get_display_name(idx_to_sym[i])
+                    for i in path_indices if i in idx_to_sym
+                ]
+                return max(depth, 0), chain[:15]
+            except Exception:
+                pass  # Graph has cycles — fall back to BFS
+
+            # BFS fallback: sample from top-5 highest in-degree nodes
+            in_degrees = sorted(
+                [(idx, raw.in_degree(idx)) for idx in raw.node_indices()],
+                key=lambda x: -x[1],
+            )
+            best_depth = 0
+            best_chain: List[str] = []
+            for start_idx, _ in in_degrees[:5]:
+                visited: set = set()
+                queue = [(start_idx, 0, [start_idx])]
+                local_best = 0
+                local_chain: List[int] = []
+                while queue:
+                    node, d, path = queue.pop(0)
+                    if node in visited:
+                        continue
+                    visited.add(node)
+                    if d > local_best:
+                        local_best = d
+                        local_chain = path
+                    if d < 20:
+                        for succ in raw.successor_indices(node):
+                            if succ not in visited:
+                                queue.append((succ, d + 1, path + [succ]))
+                if local_best > best_depth:
+                    best_depth = local_best
+                    best_chain = [
+                        self._graph.get_display_name(idx_to_sym[i])
+                        for i in local_chain if i in idx_to_sym
+                    ]
+
+            return best_depth, best_chain[:15]
+
+        except ImportError:
+            return 0, []
 
     def _build_temporal_overview(self) -> TemporalOverview:
         """Build temporal overview from analysis artifacts."""

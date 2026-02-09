@@ -743,20 +743,26 @@ class BatchRiskAnalyzer:
         return file_info
 
     def _find_deletion_reverted_files(self) -> Dict[str, str]:
-        """Find files whose deletion was attempted and then reverted."""
+        """Find files whose deletion was attempted and then reverted.
+
+        In a revert commit, the diff is the INVERSE of the original commit:
+        - A file DELETED by the original appears as 'A' (re-added) in the revert
+        - A file ADDED by the original appears as 'D' (removed) in the revert
+
+        We want "deletion-attempted-and-reverted": files that were deleted in
+        the original commit and restored by the revert.  Those show up as 'A'
+        in the revert commit's ``affected_file_changes``.
+        """
         deletion_reverted: Dict[str, str] = {}
 
         for event in self._revert_events:
-            # Check affected_file_changes if enriched
             changes = getattr(event, 'affected_file_changes', None)
             if changes and isinstance(changes, dict):
                 for fp, change_type in changes.items():
-                    if change_type in ('D', 'DELETE', 'deleted'):
+                    # 'A' in the revert = file was deleted by the original
+                    # and restored by the revert → deletion attempted & reverted
+                    if change_type in ('A', 'ADD', 'added'):
                         deletion_reverted[fp] = getattr(event, 'revert_commit', '')
-            else:
-                # Fallback: check if any affected files were deleted
-                # by looking at the diff of the target commit
-                pass  # Cannot detect without enriched revert events
 
         return deletion_reverted
 
@@ -773,12 +779,23 @@ class BatchRiskAnalyzer:
     def _find_keyword_fences(
         self, file_info: Dict[str, Dict[str, Any]]
     ) -> Dict[str, Dict[str, Any]]:
-        """Find files with fence-indicating keywords in commit messages."""
+        """Find files with fence-indicating keywords in commit messages.
+
+        Uses word-boundary matching to avoid false positives like
+        "debug" matching the keyword "bug".
+        """
+        import re
+        # Pre-compile word-boundary patterns for each keyword
+        keyword_patterns = {
+            kw: re.compile(r'\b' + re.escape(kw) + r'\b', re.IGNORECASE)
+            for kw in FENCE_COMMIT_KEYWORDS
+        }
+
         results: Dict[str, Dict[str, Any]] = {}
         for fp, info in file_info.items():
-            msg = (info.get("first_message") or "").lower()
-            for kw in FENCE_COMMIT_KEYWORDS:
-                if kw in msg:
+            msg = info.get("first_message") or ""
+            for kw, pattern in keyword_patterns.items():
+                if pattern.search(msg):
                     info["keyword"] = kw
                     results[fp] = info
                     break

@@ -103,29 +103,35 @@ class RevertDetector:
         return reverts
     
     async def _detect_explicit_revert(self, commit) -> Optional[RevertEvent]:
-        """Detect if a commit is an explicit revert."""
+        """Detect if a commit is an explicit revert.
+
+        Only considers a commit to be a revert when the **subject line**
+        (first line) signals it.  This avoids false positives from PR merge
+        commits whose *body* (the PR description) happens to contain the
+        word "revert" or "This reverts commit" referencing changes made
+        inside the branch.
+        """
         message = commit.message
-        message_lower = message.lower()
-        
-        # Quick check - does it look like a revert at all?
-        is_revert = 'revert' in message_lower or 'reapply' in message_lower
+        subject_line = message.split("\n")[0].strip()
+        subject_lower = subject_line.lower()
+
+        # Quick check — the SUBJECT LINE must mention revert/reapply
+        is_revert = 'revert' in subject_lower or 'reapply' in subject_lower
         if not is_revert:
             return None
-        
-        print(f"[RevertDetector] Checking commit {commit.hexsha[:8]}: {message.split(chr(10))[0][:60]}...", file=sys.stderr)
-        
-        # Try each pattern
+
+        print(f"[RevertDetector] Checking commit {commit.hexsha[:8]}: {subject_line[:60]}...", file=sys.stderr)
+
+        # Try subject-anchored patterns (0-2, 5-6) on the full message
+        # and hash-extraction patterns (3-4) to find the target commit
         for i, pattern in enumerate(self.EXPLICIT_REVERT_PATTERNS):
             match = pattern.search(message)
             if match:
                 target_hash = self._extract_target_hash(message, match, commit)
                 if target_hash:
                     print(f"[RevertDetector]   Pattern {i} matched, target: {target_hash[:8]}", file=sys.stderr)
-                    
-                    # Use async reason extraction with LLM support
+
                     reason = await self._extract_revert_reason(commit, target_hash)
-                    
-                    # Get affected files and per-file change types
                     affected_files = self._get_affected_files(commit)
                     affected_file_changes = self._get_affected_file_changes(commit)
 
@@ -136,19 +142,20 @@ class RevertDetector:
                         timestamp=commit.committed_datetime,
                         author=commit.author.name,
                         reason=reason,
-                        affected_symbols=[],  # Will be populated later if needed
+                        affected_symbols=[],
                         affected_files=affected_files,
                         similarity_score=1.0,
                         affected_file_changes=affected_file_changes,
                     )
-        
-        # Fallback: Look for parent commit as target if message says "Revert" but no hash found
-        if 'revert' in message_lower and commit.parents:
-            # Check if parent's parent exists (git revert creates a commit that undoes parent)
-            if len(commit.parents) > 0 and commit.parents[0].parents:
-                target_hash = commit.parents[0].hexsha
-                print(f"[RevertDetector]   Fallback: using parent {target_hash[:8]} as target", file=sys.stderr)
-                
+
+        # Fallback: only when the subject starts with "Revert" and
+        # we have parent-of-parent (standard git revert topology)
+        if subject_lower.startswith('revert') and commit.parents:
+            parent = commit.parents[0]
+            if parent.parents:
+                target_hash = parent.parents[0].hexsha
+                print(f"[RevertDetector]   Fallback: using grandparent {target_hash[:8]} as target", file=sys.stderr)
+
                 reason = await self._extract_revert_reason(commit, target_hash)
                 affected_files = self._get_affected_files(commit)
                 affected_file_changes = self._get_affected_file_changes(commit)
@@ -162,10 +169,10 @@ class RevertDetector:
                     reason=reason,
                     affected_symbols=[],
                     affected_files=affected_files,
-                    similarity_score=0.8,  # Lower confidence for fallback
+                    similarity_score=0.8,
                     affected_file_changes=affected_file_changes,
                 )
-        
+
         print(f"[RevertDetector]   No revert detected for this commit", file=sys.stderr)
         return None
     
@@ -383,44 +390,97 @@ Based on the original commit message and the files affected, provide a brief (1-
         except Exception as e:
             print(f"[RevertDetector] Error computing patch hashes: {e}", file=sys.stderr)
     
+    # Maximum days between a commit and its implicit revert
+    IMPLICIT_REVERT_MAX_DAYS = 14
+
+    # Minimum fraction of files that must overlap for implicit revert
+    IMPLICIT_REVERT_MIN_FILE_OVERLAP = 0.5
+
     def _detect_implicit_reverts(self, commits: List) -> List[RevertEvent]:
-        """Detect implicit reverts by comparing patch hashes."""
+        """Detect implicit reverts by comparing patch hashes.
+
+        Guards against false positives:
+        1. Skip empty diffs (hashes of zero-line patches collide trivially).
+        2. Temporal proximity: the reverting commit must be within
+           IMPLICIT_REVERT_MAX_DAYS of the target commit.
+        3. File overlap: at least IMPLICIT_REVERT_MIN_FILE_OVERLAP of affected
+           files must be in common between the two commits.
+        4. Exclude commits already identified as explicit reverts.
+        """
         implicit_reverts = []
-        
-        # Look for commits where additions match another commit's deletions
+
+        # Set of commits already flagged as explicit reverts or their targets
+        explicit_set: Set[str] = set()
+        for sha, event in self._revert_cache.items():
+            explicit_set.add(event.revert_commit)
+            explicit_set.add(event.target_commit)
+
+        # Pre-compute affected file sets for overlap check
+        commit_files: Dict[str, Set[str]] = {}
+        for commit in commits:
+            commit_files[commit.hexsha] = set(self._get_affected_files(commit))
+
+        # Sentinel hash: the SHA-256 of an empty string (no added/removed lines)
+        _EMPTY_HASH = hashlib.sha256(b'').hexdigest()[:16]
+
         for commit in commits:
             if commit.hexsha not in self._patch_hashes:
                 continue
-            
+            if commit.hexsha in explicit_set:
+                continue
+
             add_hash, del_hash = self._patch_hashes[commit.hexsha]
-            
-            # Look for earlier commits with inverse patches
+
+            # Guard 1: skip empty diffs
+            if add_hash == _EMPTY_HASH and del_hash == _EMPTY_HASH:
+                continue
+
             for other_commit in commits:
                 if other_commit.hexsha == commit.hexsha:
                     continue
                 if other_commit.hexsha not in self._patch_hashes:
                     continue
-                
+                if other_commit.hexsha in explicit_set:
+                    continue
+
                 other_add, other_del = self._patch_hashes[other_commit.hexsha]
-                
-                # Check if this commit's additions match other's deletions (and vice versa)
-                if add_hash == other_del and del_hash == other_add:
-                    # This looks like an implicit revert
-                    if commit.committed_datetime > other_commit.committed_datetime:
-                        # commit reverts other_commit
-                        implicit_reverts.append(RevertEvent(
-                            revert_commit=commit.hexsha,
-                            target_commit=other_commit.hexsha,
-                            revert_type=RevertType.IMPLICIT,
-                            timestamp=commit.committed_datetime,
-                            author=commit.author.name,
-                            reason=f"Implicit revert detected (inverse patch pattern)",
-                            affected_symbols=[],
-                            affected_files=self._get_affected_files(commit),
-                            similarity_score=0.9,
-                            affected_file_changes=self._get_affected_file_changes(commit),
-                        ))
-        
+                if other_add == _EMPTY_HASH and other_del == _EMPTY_HASH:
+                    continue
+
+                # Hash inversion check
+                if add_hash != other_del or del_hash != other_add:
+                    continue
+
+                # Only the later commit "reverts" the earlier one
+                if commit.committed_datetime <= other_commit.committed_datetime:
+                    continue
+
+                # Guard 2: temporal proximity
+                delta = (commit.committed_datetime - other_commit.committed_datetime)
+                if delta.days > self.IMPLICIT_REVERT_MAX_DAYS:
+                    continue
+
+                # Guard 3: file overlap
+                files_a = commit_files.get(commit.hexsha, set())
+                files_b = commit_files.get(other_commit.hexsha, set())
+                if files_a and files_b:
+                    overlap = len(files_a & files_b) / min(len(files_a), len(files_b))
+                    if overlap < self.IMPLICIT_REVERT_MIN_FILE_OVERLAP:
+                        continue
+
+                implicit_reverts.append(RevertEvent(
+                    revert_commit=commit.hexsha,
+                    target_commit=other_commit.hexsha,
+                    revert_type=RevertType.IMPLICIT,
+                    timestamp=commit.committed_datetime,
+                    author=commit.author.name,
+                    reason=f"Implicit revert detected (inverse patch pattern)",
+                    affected_symbols=[],
+                    affected_files=list(files_a),
+                    similarity_score=0.9,
+                    affected_file_changes=self._get_affected_file_changes(commit),
+                ))
+
         return implicit_reverts
     
     def _mark_revert_of_reverts(self, reverts: List[RevertEvent]):
