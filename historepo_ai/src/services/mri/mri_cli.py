@@ -670,6 +670,7 @@ class MRIOrchestrator:
                 top_n=self.top_n,
                 phase_timings=dict(self.phase_timings),
             ),
+            domain_topology=self._domain_detector.topology if self._domain_detector else None,
         )
 
         self.phase_timings["report_assembly"] = time.time() - start
@@ -897,13 +898,16 @@ class MRIOrchestrator:
         )
 
         # Author analysis
+        commits = []
+        author_counter = None
         try:
+            from collections import Counter
             commits = list(self._git_service.repo.iter_commits(max_count=self.max_commits))
             authors = [c.author.name for c in commits]
             unique_authors = len(set(authors))
+            author_counter = Counter(authors)
             # Gini coefficient for author concentration
-            from collections import Counter
-            counts = sorted(Counter(authors).values())
+            counts = sorted(author_counter.values())
             n = len(counts)
             if n > 0:
                 total = sum(counts)
@@ -929,6 +933,29 @@ class MRIOrchestrator:
         except Exception:
             velocity = 0.0
 
+        # Bus factor computation (Avelino et al. 2016: min authors covering >50%)
+        bus_factor = 0
+        bus_factor_window = len(commits)
+        top_author_name = ""
+        top_author_pct = 0.0
+        top_3_author_pct = 0.0
+        if author_counter and len(commits) > 0:
+            sorted_authors = author_counter.most_common()
+            total_commits = sum(author_counter.values())
+            top_author_name = sorted_authors[0][0]
+            top_author_pct = sorted_authors[0][1] / total_commits * 100
+            top_3_count = sum(c for _, c in sorted_authors[:3])
+            top_3_author_pct = top_3_count / total_commits * 100
+            # Walk through sorted authors until cumulative > 50%
+            cumulative = 0
+            for i, (_, count) in enumerate(sorted_authors):
+                cumulative += count
+                if cumulative / total_commits > 0.5:
+                    bus_factor = i + 1
+                    break
+            if bus_factor == 0:
+                bus_factor = len(sorted_authors)
+
         return TemporalOverview(
             repo_stability_score=repo_stability,
             instability_percentage=instability_pct,
@@ -942,6 +969,11 @@ class MRIOrchestrator:
             change_velocity=velocity,
             author_count=unique_authors,
             author_concentration=gini,
+            bus_factor=bus_factor,
+            bus_factor_window=bus_factor_window,
+            top_author_name=top_author_name,
+            top_author_percentage=top_author_pct,
+            top_3_author_percentage=top_3_author_pct,
         )
 
 

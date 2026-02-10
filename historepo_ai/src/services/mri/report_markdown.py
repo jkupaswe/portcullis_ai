@@ -24,8 +24,14 @@ from services.mri.models import (
     ChestertonFenceSummary,
     ArchitectureType,
     FindingCategory,
+    DomainTopologyAnalysis,
     format_fence_title,
 )
+
+
+def _safe_cell(value: str, default: str = "N/A") -> str:
+    """Safe cell rendering for markdown tables — avoid empty cells."""
+    return value if value and value.strip() else default
 
 
 class MarkdownReportEngine:
@@ -107,6 +113,13 @@ class MarkdownReportEngine:
             f"| Author Count | {t.author_count} | — |",
             f"| Author Concentration (Gini) | {t.author_concentration:.2f} | {self._trend_indicator(1.0 - t.author_concentration, 0.5)} |",
         ]
+
+        # Bus factor
+        if t.bus_factor > 0:
+            bf_status = "CRITICAL" if t.bus_factor == 1 else ("HIGH" if t.bus_factor == 2 else ("MEDIUM" if t.bus_factor == 3 else "OK"))
+            lines.append(f"| Bus Factor | {t.bus_factor} (over {t.bus_factor_window} commits) | {bf_status} |")
+            top_status = "WARN" if t.top_author_percentage > 50 else "OK"
+            lines.append(f"| Top Author | {t.top_author_name} ({t.top_author_percentage:.1f}%) | {top_status} |")
 
         return "\n".join(lines)
 
@@ -195,6 +208,161 @@ class MarkdownReportEngine:
                     )
                 if count > 15:
                     break
+
+        # Domain topology
+        topo = r.domain_topology
+        if topo:
+            lines.append("\n" + self._render_domain_topology(topo))
+
+        return "\n".join(lines)
+
+    def _render_domain_topology(self, topo: DomainTopologyAnalysis) -> str:
+        """Render the Domain Topology subsection."""
+        lines = ["### Domain Topology\n"]
+
+        if topo.is_fully_cyclic:
+            n = len(topo.cycles[0].domains) if topo.cycles else 0
+            cycle_str = " ↔ ".join(topo.cycles[0].domains) if topo.cycles else "all domains"
+            lines.append(f"### ⚠ CRITICAL: No Architectural Layering Detected\n")
+            lines.append(
+                f"All {n} domains are mutually dependent. No clean dependency hierarchy exists.\n"
+                f"Every change in any domain can propagate to every other domain.\n"
+            )
+            lines.append(f"Circular dependency: {cycle_str}\n")
+            lines.append(
+                "This is the highest-severity architectural finding. Before any other\n"
+                "remediation, break the circular dependencies to establish clean layers."
+            )
+            return "\n".join(lines)
+
+        # 1. Architectural layers
+        lines.append("#### Architectural Layers (graph-derived)\n")
+        lines.append(
+            f"Layer 0 = foundation (depends on nothing). Higher layers depend on lower layers. "
+            f"Layer {topo.max_depth} = entry points (closest to user).\n"
+        )
+
+        # Build layer groupings for ASCII visualization
+        layers_by_level: dict = {}
+        for dl in topo.domain_layers:
+            layers_by_level.setdefault(dl.layer, []).append(dl)
+
+        # Truncate domain names for ASCII: last two path segments
+        def _short_name(name: str) -> str:
+            parts = name.replace("\\", "/").split("/")
+            return "/".join(parts[-2:]) if len(parts) > 2 else name
+
+        # Build ASCII visualization
+        domain_lines = []
+        for layer in range(topo.max_depth, -1, -1):
+            dls = layers_by_level.get(layer, [])
+            stability = dls[0].stability_class if dls else "FREE"
+            names = ", ".join(_short_name(dl.domain_name) for dl in dls)
+            line = f"[Layer {layer}]  {names} ({stability})"
+            domain_lines.append(line)
+
+        max_len = max(len(s) for s in domain_lines) if domain_lines else 0
+
+        if max_len > 80:
+            # Compact vertical list fallback
+            for layer in range(topo.max_depth, -1, -1):
+                dls = layers_by_level.get(layer, [])
+                stability = dls[0].stability_class if dls else "FREE"
+                names = ", ".join(dl.domain_name for dl in dls)
+                lines.append(f"Layer {layer} ({stability}): {names}")
+        else:
+            lines.append("```")
+            arrow = "↑".center(max_len) if max_len > 0 else "↑"
+            for i, line in enumerate(domain_lines):
+                lines.append(line)
+                if i < len(domain_lines) - 1:
+                    lines.append(arrow)
+            lines.append("```")
+
+        # Domain table
+        lines.append("\n| Domain | Layer | Layers Above | Stability |")
+        lines.append("|--------|-------|-------------|-----------|")
+        for dl in sorted(topo.domain_layers, key=lambda x: x.layer):
+            lines.append(
+                f"| `{dl.domain_name}` | {dl.layer} | {dl.chain_above} | {dl.stability_class} |"
+            )
+
+        # 2. Critical dependency chain
+        if topo.critical_chain and topo.critical_chain_depth > 0:
+            lines.append(f"\n#### Critical Dependency Chain\n")
+            chain_str = " → ".join(topo.critical_chain)
+            lines.append(f"Critical chain (depth {topo.critical_chain_depth}): {chain_str}\n")
+            first = topo.critical_chain[0]
+            lines.append(
+                f"A breaking change to {first} must propagate through "
+                f"{topo.critical_chain_depth} layers before reaching the surface."
+            )
+
+        # 3. Parallel development capacity
+        lines.append(f"\n#### Parallel Development Capacity\n")
+        lines.append(f"**Maximum independent workstreams:** {topo.parallel_capacity}\n")
+        lines.append("| Layer | Domains | Width |")
+        lines.append("|-------|---------|-------|")
+        for layer in range(topo.max_depth + 1):
+            dls = layers_by_level.get(layer, [])
+            width = len(dls)
+            names = ", ".join(dl.domain_name for dl in dls)
+            max_marker = " (max)" if width == topo.parallel_capacity else ""
+            lines.append(f"| {layer} | {names} | {width}{max_marker} |")
+
+        # Call out serialization points
+        serial_layers = [l for l, w in topo.per_level_width.items() if w == 1]
+        if serial_layers:
+            serial_str = ", ".join(str(l) for l in sorted(serial_layers))
+            lines.append(f"\nLayer(s) {serial_str} are serialization points — only one team can work here productively.")
+
+        # 4. Bottleneck domains
+        if topo.bottlenecks:
+            lines.append(f"\n#### Bottleneck Domains: {len(topo.bottlenecks)} detected\n")
+            lines.append("| Domain | Paths Through | Total Paths | Percentage | Strong Cut Vertex |")
+            lines.append("|--------|--------------|-------------|------------|-------------------|")
+            for b in topo.bottlenecks:
+                cut_str = "Yes" if b.is_strong_cut_vertex else "No"
+                lines.append(
+                    f"| `{b.domain_name}` | {b.paths_through} | {b.total_paths} "
+                    f"| {b.percentage:.0%} | {cut_str} |"
+                )
+            lines.append(
+                "\nRecommendation: Stabilize interface, increase review scrutiny, minimize churn."
+            )
+
+        # 5. Interface stability requirements
+        lines.append(f"\n#### Interface Stability Requirements\n")
+        lines.append("| Domain | Layer | Layers Above | Stability |")
+        lines.append("|--------|-------|-------------|-----------|")
+        for dl in topo.domain_layers:
+            desc = f"{dl.stability_class} — changes cascade through {dl.chain_above} layers" if dl.chain_above > 0 else f"{dl.stability_class} — top of stack"
+            lines.append(
+                f"| `{dl.domain_name}` | {dl.layer} | {dl.chain_above} | {desc} |"
+            )
+
+        # 6. Layer inversions
+        if topo.inversions:
+            lines.append(f"\n#### Layer Inversions: {len(topo.inversions)} detected\n")
+            lines.append("| Source Domain | Source Layer | Target Domain | Target Layer | Gap | Edges | Source File | Target File |")
+            lines.append("|-------------|-------------|--------------|-------------|-----|-------|------------|------------|")
+            for inv in topo.inversions[:10]:
+                sf = _safe_cell(inv.source_file)
+                tf = _safe_cell(inv.target_file)
+                lines.append(
+                    f"| `{inv.source_domain}` | {inv.source_layer} | `{inv.target_domain}` "
+                    f"| {inv.target_layer} | {inv.layer_gap} | {inv.edge_count} "
+                    f"| `{sf}` | `{tf}` |"
+                )
+            if len(topo.inversions) > 10:
+                lines.append(f"\n*... and {len(topo.inversions) - 10} more inversions*")
+
+        # 7. Circular dependencies
+        if topo.cycles:
+            lines.append(f"\n#### Circular Dependencies: {len(topo.cycles)} detected\n")
+            for cycle in topo.cycles:
+                cycle_str = ", ".join(cycle.domains)
+                lines.append(f"- [{cycle_str}] — {cycle.total_edges} internal edges (mutually dependent)")
 
         return "\n".join(lines)
 
@@ -323,8 +491,14 @@ class MarkdownReportEngine:
             f"| Change Velocity | {t.change_velocity:.1f} / week |",
         ]
 
-        # Revert events
-        # (Would list specific revert events if available in the report data)
+        # Author risk
+        if t.bus_factor > 0:
+            lines.append(f"\n### Author Risk\n")
+            lines.append("| Metric | Value |")
+            lines.append("|--------|-------|")
+            lines.append(f"| Bus Factor | {t.bus_factor} (over last {t.bus_factor_window} commits) |")
+            lines.append(f"| Top Author | {t.top_author_name} ({t.top_author_percentage:.1f}%) |")
+            lines.append(f"| Top 3 Authors | {t.top_3_author_percentage:.1f}% of all commits |")
 
         return "\n".join(lines)
 

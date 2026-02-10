@@ -12,6 +12,76 @@ from typing import Dict, List, Optional, Tuple, Any
 import math
 
 
+# ─── Domain Topology Models ────────────────────────────────────────
+
+@dataclass
+class DomainLayer:
+    """A domain's position in the topological layer hierarchy."""
+    domain_name: str
+    layer: int
+    dependency_count: int
+    chain_above: int           # max_depth - layer
+    stability_class: str       # FROZEN / STABLE / FLEXIBLE / FREE
+
+
+@dataclass
+class LayerInversion:
+    """A cross-domain edge that violates the topological layer ordering."""
+    source_file: str
+    source_domain: str
+    source_layer: int
+    target_file: str
+    target_domain: str
+    target_layer: int
+    layer_gap: int
+    edge_count: int
+
+
+@dataclass
+class DomainCycle:
+    """A strongly connected component of mutually dependent domains."""
+    domains: List[str]
+    total_edges: int
+
+
+@dataclass
+class BottleneckDomain:
+    """A domain that sits on a disproportionate share of source-to-sink paths."""
+    domain_name: str
+    paths_through: int
+    total_paths: int
+    percentage: float
+    is_strong_cut_vertex: bool
+
+
+@dataclass
+class DomainTopologyAnalysis:
+    """Complete domain topology analysis results."""
+    # Foundation
+    domain_layers: List[DomainLayer]
+    max_depth: int
+
+    # Layer inversions
+    inversions: List[LayerInversion]
+
+    # Circular dependencies
+    cycles: List[DomainCycle]
+
+    # Critical chain
+    critical_chain: List[str]        # ordered domain names, bottom to top
+    critical_chain_depth: int
+
+    # Parallel capacity
+    parallel_capacity: int           # max anti-chain width
+    per_level_width: Dict[int, int]  # layer -> domain count at that layer
+
+    # Bottlenecks
+    bottlenecks: List[BottleneckDomain]
+
+    # Degenerate case flag
+    is_fully_cyclic: bool            # True if entire graph is one SCC
+
+
 # ─── Enums ───────────────────────────────────────────────────────────
 
 class FindingCategory(Enum):
@@ -313,6 +383,12 @@ class TemporalOverview:
     change_velocity: float
     author_count: int
     author_concentration: float  # Gini coefficient
+    # Bus factor fields
+    bus_factor: int = 0
+    bus_factor_window: int = 0             # number of commits analyzed
+    top_author_name: str = ""
+    top_author_percentage: float = 0.0
+    top_3_author_percentage: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
         return self.__dict__.copy()
@@ -351,6 +427,7 @@ class MRIReport:
     temporal_overview: TemporalOverview
     fences: List[ChestertonFenceSummary]
     metadata: MRIMetadata
+    domain_topology: Optional[DomainTopologyAnalysis] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {

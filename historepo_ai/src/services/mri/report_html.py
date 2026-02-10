@@ -23,6 +23,7 @@ from services.mri.models import (
     DomainResult,
     ChestertonFenceSummary,
     ArchitectureType,
+    DomainTopologyAnalysis,
     format_fence_title,
 )
 
@@ -118,6 +119,7 @@ class HTMLReportEngine:
                 <tr><td>Authors</td><td>{t.author_count}</td><td>—</td></tr>
                 <tr><td>Author Concentration (Gini)</td><td>{t.author_concentration:.2f}</td>
                     <td>{_status_badge(1.0 - t.author_concentration, 0.5)}</td></tr>
+                {self._render_bus_factor_vital_signs_rows()}
             </tbody>
         </table>
         <div class="chart-container">
@@ -172,6 +174,11 @@ class HTMLReportEngine:
                 """
             html += '<div class="chart-container"><canvas id="couplingChart" height="300"></canvas></div>'
 
+        # Domain topology
+        topo = r.domain_topology
+        if topo:
+            html += self._render_domain_topology_html(topo)
+
         # Violations
         total_v = sum(len(d.boundary_violations) for d in r.domains)
         if total_v > 0:
@@ -190,6 +197,135 @@ class HTMLReportEngine:
                     )
                 if count > 10:
                     break
+            html += "</ul>"
+
+        return html
+
+    def _render_bus_factor_vital_signs_rows(self) -> str:
+        t = self._report.temporal_overview
+        if t.bus_factor <= 0:
+            return ""
+        bf_status = ("CRITICAL" if t.bus_factor == 1 else
+                     ("HIGH" if t.bus_factor == 2 else
+                      ("MEDIUM" if t.bus_factor == 3 else "OK")))
+        bf_badge = _status_badge(t.bus_factor / 4.0, 0.5)
+        top_badge = _status_badge(1.0 - t.top_author_percentage / 100.0, 0.5)
+        return (
+            f'<tr><td>Bus Factor</td><td>{t.bus_factor} (over {t.bus_factor_window} commits)</td>'
+            f'<td>{bf_badge}</td></tr>'
+            f'<tr><td>Top Author</td><td>{_esc(t.top_author_name)} ({t.top_author_percentage:.1f}%)</td>'
+            f'<td>{top_badge}</td></tr>'
+        )
+
+    def _render_domain_topology_html(self, topo: DomainTopologyAnalysis) -> str:
+        html = "<h3>Domain Topology</h3>"
+
+        if topo.is_fully_cyclic:
+            n = len(topo.cycles[0].domains) if topo.cycles else 0
+            cycle_str = " ↔ ".join(topo.cycles[0].domains) if topo.cycles else "all domains"
+            return html + f"""
+            <div class="finding-card" style="border-left: 4px solid var(--red);">
+                <h4>⚠ CRITICAL: No Architectural Layering Detected</h4>
+                <p>All {n} domains are mutually dependent. No clean dependency hierarchy exists.
+                Every change in any domain can propagate to every other domain.</p>
+                <p><strong>Circular dependency:</strong> {_esc(cycle_str)}</p>
+                <p>This is the highest-severity architectural finding. Before any other
+                remediation, break the circular dependencies to establish clean layers.</p>
+            </div>
+            """
+
+        # Architectural layers
+        html += "<h4>Architectural Layers (graph-derived)</h4>"
+        html += (
+            f"<p>Layer 0 = foundation (depends on nothing). Higher layers depend on lower layers. "
+            f"Layer {topo.max_depth} = entry points (closest to user).</p>"
+        )
+
+        layers_by_level: dict = {}
+        for dl in topo.domain_layers:
+            layers_by_level.setdefault(dl.layer, []).append(dl)
+
+        # Layer visualization as styled boxes
+        html += '<div style="text-align:center; margin: 1rem 0;">'
+        for layer in range(topo.max_depth, -1, -1):
+            dls = layers_by_level.get(layer, [])
+            stability = dls[0].stability_class if dls else "FREE"
+            names = ", ".join(dl.domain_name for dl in dls)
+            color = {"FROZEN": "var(--red)", "STABLE": "var(--yellow)", "FLEXIBLE": "var(--green)", "FREE": "var(--accent)"}.get(stability, "var(--text-muted)")
+            html += (
+                f'<div style="padding: 0.5rem; margin: 0.25rem auto; '
+                f'border: 1px solid {color}; border-radius: 4px; '
+                f'max-width: 600px; font-size: 0.9rem;">'
+                f'<strong>Layer {layer}</strong> ({stability}): {_esc(names)}</div>'
+            )
+            if layer > 0:
+                html += '<div style="text-align:center; color: var(--text-muted);">↑</div>'
+        html += '</div>'
+
+        # Domain table
+        html += """<table class="data-table">
+            <thead><tr><th>Domain</th><th>Layer</th><th>Layers Above</th><th>Stability</th></tr></thead><tbody>"""
+        for dl in sorted(topo.domain_layers, key=lambda x: x.layer):
+            html += f"<tr><td><code>{_esc(dl.domain_name)}</code></td><td>{dl.layer}</td><td>{dl.chain_above}</td><td>{dl.stability_class}</td></tr>"
+        html += "</tbody></table>"
+
+        # Critical chain
+        if topo.critical_chain and topo.critical_chain_depth > 0:
+            chain_str = " → ".join(topo.critical_chain)
+            html += f"""<h4>Critical Dependency Chain</h4>
+            <p>Critical chain (depth {topo.critical_chain_depth}): <code>{_esc(chain_str)}</code></p>
+            <p>A breaking change to {_esc(topo.critical_chain[0])} must propagate through
+            {topo.critical_chain_depth} layers before reaching the surface.</p>"""
+
+        # Parallel capacity
+        html += f"<h4>Parallel Development Capacity: {topo.parallel_capacity} independent workstreams</h4>"
+        html += """<table class="data-table">
+            <thead><tr><th>Layer</th><th>Domains</th><th>Width</th></tr></thead><tbody>"""
+        for layer in range(topo.max_depth + 1):
+            dls = layers_by_level.get(layer, [])
+            width = len(dls)
+            names = ", ".join(dl.domain_name for dl in dls)
+            max_marker = " (max)" if width == topo.parallel_capacity else ""
+            html += f"<tr><td>{layer}</td><td>{_esc(names)}</td><td>{width}{max_marker}</td></tr>"
+        html += "</tbody></table>"
+
+        # Bottlenecks
+        if topo.bottlenecks:
+            html += f"<h4>Bottleneck Domains: {len(topo.bottlenecks)} detected</h4>"
+            html += """<table class="data-table">
+                <thead><tr><th>Domain</th><th>Paths Through</th><th>Total Paths</th>
+                <th>Percentage</th><th>Strong Cut Vertex</th></tr></thead><tbody>"""
+            for b in topo.bottlenecks:
+                cut_str = "Yes" if b.is_strong_cut_vertex else "No"
+                html += (
+                    f"<tr><td><code>{_esc(b.domain_name)}</code></td><td>{b.paths_through}</td>"
+                    f"<td>{b.total_paths}</td><td>{b.percentage:.0%}</td><td>{cut_str}</td></tr>"
+                )
+            html += "</tbody></table>"
+            html += '<p class="recommendation">Stabilize interface, increase review scrutiny, minimize churn.</p>'
+
+        # Layer inversions
+        if topo.inversions:
+            html += f"<h4>Layer Inversions: {len(topo.inversions)} detected</h4>"
+            html += """<table class="data-table">
+                <thead><tr><th>Source Domain</th><th>Source Layer</th>
+                <th>Target Domain</th><th>Target Layer</th><th>Gap</th><th>Edges</th></tr></thead><tbody>"""
+            for inv in topo.inversions[:10]:
+                html += (
+                    f"<tr><td><code>{_esc(inv.source_domain)}</code></td><td>{inv.source_layer}</td>"
+                    f"<td><code>{_esc(inv.target_domain)}</code></td><td>{inv.target_layer}</td>"
+                    f"<td>{inv.layer_gap}</td><td>{inv.edge_count}</td></tr>"
+                )
+            html += "</tbody></table>"
+            if len(topo.inversions) > 10:
+                html += f"<p><em>... and {len(topo.inversions) - 10} more inversions</em></p>"
+
+        # Circular dependencies
+        if topo.cycles:
+            html += f"<h4>Circular Dependencies: {len(topo.cycles)} detected</h4><ul>"
+            for cycle in topo.cycles:
+                cycle_str = ", ".join(cycle.domains)
+                html += f"<li>[{_esc(cycle_str)}] — {cycle.total_edges} internal edges (mutually dependent)</li>"
             html += "</ul>"
 
         return html
@@ -277,6 +413,19 @@ class HTMLReportEngine:
 
     def _render_temporal_health(self) -> str:
         t = self._report.temporal_overview
+        author_risk = ""
+        if t.bus_factor > 0:
+            author_risk = f"""
+            <h3>Author Risk</h3>
+            <table class="data-table">
+                <thead><tr><th>Metric</th><th>Value</th></tr></thead>
+                <tbody>
+                    <tr><td>Bus Factor</td><td>{t.bus_factor} (over last {t.bus_factor_window} commits)</td></tr>
+                    <tr><td>Top Author</td><td>{_esc(t.top_author_name)} ({t.top_author_percentage:.1f}%)</td></tr>
+                    <tr><td>Top 3 Authors</td><td>{t.top_3_author_percentage:.1f}% of all commits</td></tr>
+                </tbody>
+            </table>
+            """
         return f"""
         <table class="data-table">
             <thead><tr><th>Metric</th><th>Value</th></tr></thead>
@@ -289,6 +438,7 @@ class HTMLReportEngine:
                 <tr><td>Change Velocity</td><td>{t.change_velocity:.1f} / week</td></tr>
             </tbody>
         </table>
+        {author_risk}
         """
 
     def _render_chestertons_fences(self) -> str:
