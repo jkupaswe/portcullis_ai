@@ -11,6 +11,7 @@ Algorithm (4 steps):
 3. Symbol-to-domain mapping (longest prefix match)
 4. Cross-domain edge classification
 """
+import ast
 import os
 import sys
 from typing import Dict, List, Optional, Set, Tuple, Any
@@ -49,6 +50,210 @@ CONVENTIONAL_ROOTS = frozenset({
     "src", "lib", "app", "packages", "modules", "internal",
     "pkg", "cmd", "api", "core",
 })
+
+
+# ─── Public Interface Resolution (AST-based) ─────────────────────
+
+def resolve_public_interface(
+    init_path: str,
+    content: Optional[str] = None,
+) -> Optional[Set[str]]:
+    """
+    Parse __init__.py to determine the full set of publicly exported symbol names.
+
+    Uses Python's ast module (not regex, not code execution).
+
+    Returns:
+    - Set[str] of exported names if interface is well-defined
+    - None if interface cannot be determined (dynamic __all__, unparseable,
+      empty, or wildcard with unresolvable source) — signals "treat all
+      non-underscore symbols as potentially public"
+    """
+    if content is None:
+        try:
+            with open(init_path, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read()
+        except (OSError, IOError):
+            return None
+
+    if not content.strip():
+        return None  # Empty init = no defined public interface
+
+    try:
+        tree = ast.parse(content, filename=init_path)
+    except SyntaxError:
+        return None  # Unparseable
+
+    # Step 1: Check for __all__ assignment
+    all_names = _extract_all_from_ast(tree)
+    if all_names is not None:
+        return all_names  # __all__ is authoritative when present and static
+
+    # Step 2: Collect explicit imports and wildcard imports
+    exported_names: Set[str] = set()
+    has_wildcard = False
+
+    for node in ast.iter_child_nodes(tree):
+        # Skip nodes inside if TYPE_CHECKING blocks — those are typing-only
+        if isinstance(node, ast.If):
+            # Check for `if TYPE_CHECKING:` pattern
+            test = node.test
+            if isinstance(test, ast.Name) and test.id == "TYPE_CHECKING":
+                continue
+            if isinstance(test, ast.Attribute) and getattr(test, 'attr', '') == "TYPE_CHECKING":
+                continue
+
+        if isinstance(node, ast.ImportFrom):
+            if node.module and node.names:
+                for alias in node.names:
+                    if alias.name == "*":
+                        has_wildcard = True
+                        # Try to resolve wildcard from sibling module
+                        resolved = _resolve_wildcard_names(init_path, node.module)
+                        if resolved is not None:
+                            exported_names.update(resolved)
+                        else:
+                            # Can't resolve wildcard — fail open
+                            return None
+                    else:
+                        # `from .module import Name` — exported name is the alias or original
+                        exported_name = alias.asname if alias.asname else alias.name
+                        exported_names.add(exported_name)
+
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                exported_name = alias.asname if alias.asname else alias.name
+                exported_names.add(exported_name)
+
+    if not exported_names and not has_wildcard:
+        return None  # No exports found at all
+
+    return exported_names
+
+
+def _extract_all_from_ast(tree: ast.Module) -> Optional[Set[str]]:
+    """
+    Extract __all__ from AST if it's a static list/tuple of string constants.
+    Returns None if __all__ is dynamic or not present.
+    """
+    for node in ast.iter_child_nodes(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "__all__":
+                    return _extract_static_sequence(node.value)
+        elif isinstance(node, ast.AugAssign):
+            if isinstance(node.target, ast.Name) and node.target.id == "__all__":
+                # __all__ += [...] — dynamic, fail open
+                return None
+    return None  # __all__ not found — not an error, just means check imports
+
+
+def _extract_static_sequence(node: ast.expr) -> Optional[Set[str]]:
+    """Extract string values from a static List or Tuple AST node."""
+    if not isinstance(node, (ast.List, ast.Tuple)):
+        # Dynamic: list comprehension, function call, BinOp, etc.
+        return None
+
+    names: Set[str] = set()
+    for elt in node.elts:
+        if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+            names.add(elt.value)
+        else:
+            # Non-string-constant element — fail open
+            return None
+    return names
+
+
+def _resolve_wildcard_names(
+    init_path: str, module_name: str
+) -> Optional[Set[str]]:
+    """
+    Attempt to resolve `from .module import *` by finding and parsing
+    the sibling module's __all__ or collecting its non-underscore names.
+
+    Returns None if resolution fails (module not found, unparseable, etc.).
+    """
+    init_dir = os.path.dirname(init_path)
+    # Convert relative module path: ".models" -> look for models.py or models/__init__.py
+    # module_name may have leading dots stripped by ast — handle both cases
+    rel_module = module_name.lstrip(".")
+    if not rel_module:
+        return None
+
+    # Try module.py first, then module/__init__.py
+    candidates = [
+        os.path.join(init_dir, rel_module + ".py"),
+        os.path.join(init_dir, rel_module, "__init__.py"),
+    ]
+
+    for candidate in candidates:
+        if not os.path.exists(candidate):
+            continue
+        try:
+            with open(candidate, "r", encoding="utf-8", errors="ignore") as f:
+                mod_content = f.read()
+        except (OSError, IOError):
+            continue
+
+        try:
+            mod_tree = ast.parse(mod_content, filename=candidate)
+        except SyntaxError:
+            continue
+
+        # Check for __all__ in the module
+        mod_all = _extract_all_from_ast(mod_tree)
+        if mod_all is not None:
+            return mod_all
+
+        # No __all__: wildcard exports all non-underscore names
+        names: Set[str] = set()
+        for node in ast.iter_child_nodes(mod_tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if not node.name.startswith("_"):
+                    names.add(node.name)
+            elif isinstance(node, ast.ClassDef):
+                if not node.name.startswith("_"):
+                    names.add(node.name)
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and not target.id.startswith("_"):
+                        names.add(target.id)
+        return names if names else None
+
+    return None  # Module not found
+
+
+def classify_boundary_violation(
+    source_domain: str,
+    target_domain: str,
+    imported_symbol_name: str,
+    target_has_init: bool,
+    symbol_in_public_interface: bool,
+    source_layer: int,
+    target_layer: int,
+) -> Optional[str]:
+    """
+    Classify a cross-domain import into violation tiers.
+
+    Returns: "tier1_encapsulation", "tier1_layer_inversion",
+             "tier2_missing_reexport", or None (no violation).
+    """
+    if symbol_in_public_interface:
+        return None
+
+    # Layer inversion is always Tier 1
+    if source_layer >= 0 and target_layer >= 0 and source_layer < target_layer:
+        return "tier1_layer_inversion"
+
+    # No public interface defined — can't violate what doesn't exist
+    if not target_has_init:
+        return "tier2_missing_reexport"
+
+    # Public interface exists but symbol not in it
+    if imported_symbol_name.startswith("_"):
+        return "tier1_encapsulation"
+    else:
+        return "tier2_missing_reexport"
 
 
 class DomainDetector:
@@ -341,9 +546,9 @@ class DomainDetector:
     def _detect_boundary_violations(self) -> None:
         """
         Detect cross-domain edges that bypass public interfaces.
-
-        For Python: public interface = __init__.py exports (__all__ or imports).
-        For TypeScript: public interface = index.ts barrel exports.
+        Two-tier classification (Issue 3):
+        - Tier 1: Encapsulation violations (private symbol access, layer inversions)
+        - Tier 2: Missing re-exports (public symbol not in __init__.py)
         """
         symbol_to_domain: Dict[str, str] = {}
         for domain, symbols in self.domain_map.items():
@@ -351,11 +556,21 @@ class DomainDetector:
                 symbol_to_domain[sid] = domain
 
         # Build public interface cache per domain
-        public_symbols: Dict[str, Set[str]] = {}
+        # None means "no public interface defined" (different from empty set)
+        public_names: Dict[str, Optional[Set[str]]] = {}
+        has_init: Dict[str, bool] = {}
         for domain in self.domain_map:
-            public_symbols[domain] = self._detect_public_interface(domain)
+            names, init_exists = self._resolve_domain_public_interface(domain)
+            public_names[domain] = names
+            has_init[domain] = init_exists
 
+        # Build domain layer map (if topology is available later, we'll use it)
+        # For now, layer info isn't available yet — it's computed after this method.
+        # We'll tag layer inversions in a post-pass from _analyze_domain_topology().
         self.boundary_violations = []
+        self._public_names_cache = public_names
+        self._has_init_cache = has_init
+
         for source, target, edge_data in self._graph.iter_dependencies():
             src_domain = symbol_to_domain.get(source, "(root)")
             tgt_domain = symbol_to_domain.get(target, "(root)")
@@ -363,33 +578,74 @@ class DomainDetector:
             if src_domain == tgt_domain:
                 continue
 
-            # Check if target is in target domain's public interface
-            if public_symbols.get(tgt_domain) is not None:
-                if len(public_symbols[tgt_domain]) > 0 and target not in public_symbols[tgt_domain]:
-                    src_data = self._graph.get_symbol(source)
-                    tgt_data = self._graph.get_symbol(target)
-                    self.boundary_violations.append(Violation(
-                        source_symbol=source,
-                        target_symbol=target,
-                        source_domain=src_domain,
-                        target_domain=tgt_domain,
-                        source_file=src_data.get("file_path", "") if src_data else "",
-                        target_file=tgt_data.get("file_path", "") if tgt_data else "",
-                        dependency_type=edge_data.get("dependency_type", "reference"),
-                    ))
+            tgt_data = self._graph.get_symbol(target)
+            tgt_display_name = tgt_data.get("display_name", "") if tgt_data else ""
 
-    def _detect_public_interface(self, domain: str) -> Set[str]:
+            # Check if symbol is in public interface
+            domain_public = public_names.get(tgt_domain)
+            target_has_init = has_init.get(tgt_domain, False)
+
+            # If public interface is None (no init / empty init / unparseable),
+            # all symbols are potentially public
+            if domain_public is None:
+                # No defined public interface — can't violate what doesn't exist
+                symbol_in_public = True  # treat as public
+            else:
+                symbol_in_public = tgt_display_name in domain_public
+
+            if symbol_in_public:
+                continue  # Not a violation
+
+            # Classify the violation
+            tier = classify_boundary_violation(
+                source_domain=src_domain,
+                target_domain=tgt_domain,
+                imported_symbol_name=tgt_display_name,
+                target_has_init=target_has_init,
+                symbol_in_public_interface=False,  # already checked above
+                source_layer=-1,  # layers not yet computed; will be updated post-topology
+                target_layer=-1,
+            )
+
+            if tier is None:
+                continue
+
+            # Test domains importing from source domains are always Tier 2
+            # (tests reaching into internals is normal)
+            if src_domain.endswith("/tests") or src_domain.endswith("tests"):
+                if tier == "tier1_encapsulation":
+                    tier = "tier2_missing_reexport"
+
+            src_data = self._graph.get_symbol(source)
+            self.boundary_violations.append(Violation(
+                source_symbol=source,
+                target_symbol=target,
+                source_domain=src_domain,
+                target_domain=tgt_domain,
+                source_file=src_data.get("file_path", "") if src_data else "",
+                target_file=tgt_data.get("file_path", "") if tgt_data else "",
+                dependency_type=edge_data.get("dependency_type", "reference"),
+                violation_tier=tier,
+                target_symbol_name=tgt_display_name,
+            ))
+
+    def _reclassify_layer_inversions(self, domain_layer_map: Dict[str, int]) -> None:
+        """Post-pass: upgrade violations that are layer inversions to Tier 1."""
+        for v in self.boundary_violations:
+            src_layer = domain_layer_map.get(v.source_domain, -1)
+            tgt_layer = domain_layer_map.get(v.target_domain, -1)
+            if src_layer >= 0 and tgt_layer >= 0 and src_layer < tgt_layer:
+                v.violation_tier = "tier1_layer_inversion"
+
+    def _resolve_domain_public_interface(self, domain: str) -> Tuple[Optional[Set[str]], bool]:
         """
-        Detect the public interface symbols for a domain.
+        Resolve the public interface names for a domain.
 
-        Python: symbols exported via __init__.py (__all__ list or direct imports).
-        TypeScript: symbols exported via index.ts/index.js.
-
-        Returns empty set if public interface cannot be determined (conservative).
+        Returns (set_of_names, has_init):
+        - (set_of_names, True): init exists and exports these names
+        - (None, True): init exists but is empty or unparseable (no public interface defined)
+        - (None, False): no init file exists
         """
-        public: Set[str] = set()
-
-        # Check for __init__.py in domain root
         init_candidates = [
             os.path.join(self._repo_path, domain, "__init__.py"),
             os.path.join(self._repo_path, domain, "index.ts"),
@@ -398,82 +654,41 @@ class DomainDetector:
 
         for init_path in init_candidates:
             if os.path.exists(init_path):
-                public.update(self._parse_exports(init_path, domain))
+                try:
+                    with open(init_path, "r", encoding="utf-8", errors="ignore") as f:
+                        content = f.read()
+                except (OSError, IOError):
+                    return None, True  # exists but can't read
 
-        return public
+                if not content.strip():
+                    return None, True  # empty init = no defined interface
 
-    def _parse_exports(self, init_path: str, domain: str) -> Set[str]:
-        """Parse __init__.py or index.ts for exported symbols."""
-        exports: Set[str] = set()
-        try:
-            with open(init_path, "r", encoding="utf-8", errors="ignore") as f:
-                content = f.read()
-        except (OSError, IOError):
-            return exports
+                if init_path.endswith(".py"):
+                    names = resolve_public_interface(init_path, content)
+                elif init_path.endswith((".ts", ".js")):
+                    names = self._parse_typescript_exports_names(content)
+                else:
+                    names = None
 
-        if init_path.endswith(".py"):
-            exports.update(self._parse_python_exports(content, domain))
-        elif init_path.endswith((".ts", ".js")):
-            exports.update(self._parse_typescript_exports(content, domain))
+                if names is not None and len(names) == 0:
+                    return None, True  # parsed but found nothing meaningful
+                return names, True
 
-        return exports
+        return None, False  # no init file
 
-    def _parse_python_exports(self, content: str, domain: str) -> Set[str]:
-        """Parse Python __init__.py for __all__ and import statements."""
-        exports: Set[str] = set()
-        import_lines = []
-
-        for line in content.split("\n"):
-            stripped = line.strip()
-            # __all__ list
-            if stripped.startswith("__all__"):
-                # Crude but effective: extract quoted names
-                import re
-                names = re.findall(r'["\'](\w+)["\']', content[content.index("__all__"):])
-                for name in names:
-                    # Map name to symbol IDs in this domain
-                    for sid in self.domain_map.get(domain, []):
-                        data = self._graph.get_symbol(sid)
-                        if data and data.get("display_name") == name:
-                            exports.add(sid)
-                return exports  # __all__ is authoritative
-
-            # from .module import Name
-            if stripped.startswith("from .") and "import" in stripped:
-                import_lines.append(stripped)
-            elif stripped.startswith("from " + domain.replace("/", ".")) and "import" in stripped:
-                import_lines.append(stripped)
-
-        # Extract imported names
+    def _parse_typescript_exports_names(self, content: str) -> Optional[Set[str]]:
+        """Parse TypeScript index.ts for barrel export names."""
         import re
-        for line in import_lines:
-            match = re.search(r"import\s+(.+)", line)
-            if match:
-                names = [n.strip().split(" as ")[0].strip() for n in match.group(1).split(",")]
-                for name in names:
-                    for sid in self.domain_map.get(domain, []):
-                        data = self._graph.get_symbol(sid)
-                        if data and data.get("display_name") == name:
-                            exports.add(sid)
-
-        return exports
-
-    def _parse_typescript_exports(self, content: str, domain: str) -> Set[str]:
-        """Parse TypeScript index.ts for barrel exports."""
-        exports: Set[str] = set()
-        import re
-
-        # export { Name } from './module'
-        # export * from './module'
+        names: Set[str] = set()
         for match in re.finditer(r"export\s*\{([^}]+)\}", content):
-            names = [n.strip().split(" as ")[0].strip() for n in match.group(1).split(",")]
-            for name in names:
-                for sid in self.domain_map.get(domain, []):
-                    data = self._graph.get_symbol(sid)
-                    if data and data.get("display_name") == name:
-                        exports.add(sid)
-
-        return exports
+            for n in match.group(1).split(","):
+                name = n.strip().split(" as ")[0].strip()
+                if name:
+                    names.add(name)
+        # export * from './module' — can't resolve, treat as open
+        if re.search(r"export\s+\*\s+from", content):
+            return None  # wildcard, can't determine
+        return names if names else None
 
     def _detect_boundary_nodes(self) -> None:
         """Find symbols with both incoming and outgoing cross-domain edges."""
@@ -725,6 +940,9 @@ class DomainDetector:
             bottlenecks=bottlenecks,
             is_fully_cyclic=False,
         )
+
+        # Post-pass: reclassify boundary violations with layer info
+        self._reclassify_layer_inversions(domain_layer)
 
     def _detect_layer_inversions(
         self,

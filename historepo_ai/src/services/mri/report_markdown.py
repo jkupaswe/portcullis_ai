@@ -14,8 +14,9 @@ Sections:
 6. Temporal Health
 7. Chesterton's Fences
 """
+import os
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from services.mri.models import (
     MRIReport,
@@ -187,27 +188,55 @@ class MarkdownReportEngine:
                     row_values.append(str(count) if count > 0 else ".")
                 lines.append(f"| `{src}` | " + " | ".join(row_values) + " |")
 
-        # Boundary violations summary
-        total_violations = sum(len(d.boundary_violations) for d in r.domains)
-        if total_violations > 0:
-            lines.append(f"\n### Boundary Violations: {total_violations} detected\n")
-            lines.append(
-                "These are cross-domain dependencies that bypass the target domain's "
-                "public interface (`__init__.py` exports or `index.ts` barrels).\n"
-            )
-            count = 0
-            for d in r.domains:
-                for v in d.boundary_violations[:5]:
-                    count += 1
-                    if count > 15:
-                        lines.append(f"\n*... and {total_violations - 15} more violations*")
-                        break
+        # Boundary health — two-tier classification
+        all_violations = []
+        for d in r.domains:
+            all_violations.extend(d.boundary_violations)
+
+        tier1 = [v for v in all_violations if v.violation_tier.startswith("tier1")]
+        tier2 = [v for v in all_violations if v.violation_tier.startswith("tier2")]
+
+        if tier1 or tier2:
+            lines.append("\n### Boundary Health\n")
+
+            if tier1:
+                lines.append(f"**Encapsulation Violations:** {len(tier1)} detected")
+                lines.append(
+                    "Cross-domain imports accessing private internals or violating "
+                    "layer hierarchy.\n"
+                )
+                lines.append("| Source | Target | File | Symbol | Violation Type |")
+                lines.append("|--------|--------|------|--------|---------------|")
+                for v in tier1[:15]:
+                    vtype = ("Private symbol access" if v.violation_tier == "tier1_encapsulation"
+                             else "Layer inversion")
                     lines.append(
-                        f"- `{v.source_domain}` -> `{v.target_domain}`: "
-                        f"`{v.source_file}` references non-public symbol in `{v.target_file}`"
+                        f"| `{v.source_domain}` | `{v.target_domain}` | "
+                        f"`{os.path.basename(v.source_file)}` | "
+                        f"`{v.target_symbol_name}` | {vtype} |"
                     )
-                if count > 15:
-                    break
+                if len(tier1) > 15:
+                    lines.append(f"\n*... and {len(tier1) - 15} more encapsulation violations*")
+                lines.append("")
+
+            if tier2:
+                lines.append(f"**Missing Re-exports:** {len(tier2)} detected")
+                lines.append(
+                    "Cross-domain imports of public symbols that bypass the target domain's "
+                    "`__init__.py`. These are API hygiene issues — consider adding re-exports "
+                    "for cleaner interfaces.\n"
+                )
+                # Aggregate by domain pair
+                pair_counts: Dict[Tuple[str, str], int] = {}
+                for v in tier2:
+                    key = (v.source_domain, v.target_domain)
+                    pair_counts[key] = pair_counts.get(key, 0) + 1
+                lines.append("Top affected domain pairs:")
+                for (src, tgt), count in sorted(pair_counts.items(), key=lambda x: -x[1])[:10]:
+                    lines.append(f"- `{src}` -> `{tgt}`: {count} missing re-exports")
+        elif all_violations:
+            # Fallback if no tier info (shouldn't happen with new code)
+            lines.append(f"\n### Boundary Violations: {len(all_violations)} detected\n")
 
         # Domain topology
         topo = r.domain_topology
@@ -398,11 +427,29 @@ class MarkdownReportEngine:
         """Render a single finding block."""
         lines = [
             f"### {f.finding_id}: {f.title}\n",
+        ]
+
+        # Also-affects line for deduplicated findings
+        if f.also_affects:
+            parts = []
+            for aa in f.also_affects:
+                if not aa.risk_category:  # "...and N more" sentinel
+                    parts.append(aa.symbol_name)
+                    continue
+                line_ref = f" at line {aa.line_number}" if aa.line_number else ""
+                rev_note = f", {aa.reverts} revert" if aa.reverts else ""
+                parts.append(
+                    f"`{aa.symbol_name}`{line_ref} ({aa.risk_category}, "
+                    f"{aa.transitive_dependents} transitive dependents{rev_note})"
+                )
+            lines.append(f"*Also in this file: {'; '.join(parts)}*\n")
+
+        lines.extend([
             f"**Risk Level:** [{f.risk_level}] (score: {f.risk_score:.3f})  ",
             f"**Category:** {f.category.value}  ",
             f"**File:** `{f.file_path}`  ",
             f"**Domain:** `{f.domain}`\n",
-        ]
+        ])
 
         # Evidence
         if f.evidence:
@@ -437,8 +484,10 @@ class MarkdownReportEngine:
             + (", ZOMBIE" if t.is_zombie else "")
         )
 
-        # Recommendation
-        lines.append(f"\n**Recommendation:** {f.recommendation}")
+        # Recommendation (blockquote for visual separation)
+        lines.append("\n**Recommendation:**")
+        for rec_line in f.recommendation.split("\n"):
+            lines.append(f"> {rec_line}")
 
         return "\n".join(lines)
 
@@ -563,10 +612,19 @@ class MarkdownReportEngine:
             lines.append("\n### Phase Timings\n")
             lines.append("| Phase | Duration (s) | % of Total |")
             lines.append("|-------|-------------|-----------|")
-            total = sum(m.phase_timings.values())
-            for phase, duration in m.phase_timings.items():
+            # Exclude sub-phases from total to avoid double counting
+            total = sum(v for k, v in m.phase_timings.items() if "." not in k)
+            top_phases = [(k, v) for k, v in m.phase_timings.items() if "." not in k]
+            sub_phases = [(k, v) for k, v in m.phase_timings.items() if "." in k]
+            for phase, duration in top_phases:
                 pct = (duration / total * 100) if total > 0 else 0
                 lines.append(f"| {phase} | {duration:.2f} | {pct:.1f}% |")
+                # Show sub-phases indented
+                for sp, sd in sub_phases:
+                    if sp.startswith(phase + "."):
+                        sp_pct = (sd / total * 100) if total > 0 else 0
+                        sub_name = "  " + sp.split(".", 1)[1]
+                        lines.append(f"| {sub_name} | {sd:.2f} | {sp_pct:.1f}% |")
 
         lines.append(
             "\n*Portcullis AI — Every finding references specific commits, "

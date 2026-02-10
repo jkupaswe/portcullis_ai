@@ -111,6 +111,22 @@ class FenceSignalType(Enum):
     GENERIC = "generic"                          # fallback
 
 
+# ─── Deduplication Models ──────────────────────────────────────────
+
+@dataclass
+class DeduplicatedSymbol:
+    """Info about a secondary symbol collapsed into a primary finding."""
+    symbol_name: str
+    line_number: Optional[int]
+    risk_category: str          # "high_centrality", "deep_chain", etc.
+    risk_score: float
+    transitive_dependents: int
+    reverts: int
+
+    def to_dict(self) -> Dict[str, Any]:
+        return self.__dict__.copy()
+
+
 # ─── Evidence & Supporting Models ────────────────────────────────────
 
 @dataclass
@@ -185,6 +201,9 @@ class Violation:
     source_file: str
     target_file: str
     dependency_type: str = "reference"
+    # Two-tier classification (Issue 3)
+    violation_tier: str = "tier2_missing_reexport"  # tier1_encapsulation | tier1_layer_inversion | tier2_missing_reexport
+    target_symbol_name: str = ""  # display name of target symbol
 
     def to_dict(self) -> Dict[str, Any]:
         return self.__dict__.copy()
@@ -305,9 +324,12 @@ class MRIFinding:
     temporal_context: TemporalContext
     recommendation: str
     category: FindingCategory
+    # Deduplication (Issue 1)
+    also_affects: List["DeduplicatedSymbol"] = field(default_factory=list)
+    line_range: Optional[Tuple[int, int]] = None  # (min_line, max_line) across all symbols
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        d = {
             "finding_id": self.finding_id,
             "title": self.title,
             "risk_level": self.risk_level,
@@ -321,6 +343,11 @@ class MRIFinding:
             "recommendation": self.recommendation,
             "category": self.category.value,
         }
+        if self.also_affects:
+            d["also_affects"] = [a.to_dict() for a in self.also_affects]
+        if self.line_range:
+            d["line_range"] = list(self.line_range)
+        return d
 
 
 # ─── Aggregates ──────────────────────────────────────────────────────

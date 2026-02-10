@@ -22,6 +22,7 @@ from services.mri.models import (
     FindingCategory,
     ChestertonFenceSummary,
     FenceSignalType,
+    DeduplicatedSymbol,
     format_fence_title,
 )
 
@@ -47,6 +48,211 @@ FENCE_COMMENT_KEYWORDS = frozenset({
     "hack", "kludge", "fixme", "xxx",
     "don't delete", "do not delete", "keep this",
 })
+
+
+def deduplicate_findings_by_file(findings: List[MRIFinding]) -> List[MRIFinding]:
+    """
+    Collapse multiple findings on the same file into the highest-scored finding.
+    Appends deduplicated symbol info as 'also_affects' metadata on the survivor.
+    Preserves risk category from each secondary finding to avoid information loss.
+    Re-numbers findings sequentially.
+    """
+    if not findings:
+        return findings
+
+    # Group by file path
+    file_groups: Dict[str, List[MRIFinding]] = defaultdict(list)
+    for f in findings:
+        file_groups[f.file_path].append(f)
+
+    deduped: List[MRIFinding] = []
+    for fp, group in file_groups.items():
+        if len(group) == 1:
+            deduped.append(group[0])
+            continue
+
+        # Sort by risk_score desc, then by transitive_dependents desc for tiebreak
+        group.sort(key=lambda f: (-f.risk_score, -f.blast_radius.transitive_dependents))
+        survivor = group[0]
+
+        # Build also_affects from secondary findings (top 3)
+        also_affects: List[DeduplicatedSymbol] = []
+        line_numbers = []
+
+        # Try to get line number for the primary symbol
+        primary_line = _extract_line_number(survivor)
+        if primary_line is not None:
+            line_numbers.append(primary_line)
+
+        for secondary in group[1:4]:  # Cap at top 3 secondaries
+            display_name = secondary.title.split(" — ")[0] if " — " in secondary.title else secondary.symbol_id
+            sec_line = _extract_line_number(secondary)
+            if sec_line is not None:
+                line_numbers.append(sec_line)
+
+            also_affects.append(DeduplicatedSymbol(
+                symbol_name=display_name,
+                line_number=sec_line,
+                risk_category=secondary.category.value,
+                risk_score=secondary.risk_score,
+                transitive_dependents=secondary.blast_radius.transitive_dependents,
+                reverts=secondary.temporal_context.revert_count,
+            ))
+
+        survivor.also_affects = also_affects
+        if len(line_numbers) >= 2:
+            survivor.line_range = (min(line_numbers), max(line_numbers))
+
+        # Note if more than 3 secondaries were dropped
+        remaining = len(group) - 4
+        if remaining > 0:
+            also_affects.append(DeduplicatedSymbol(
+                symbol_name=f"...and {remaining} more symbols",
+                line_number=None,
+                risk_category="",
+                risk_score=0.0,
+                transitive_dependents=0,
+                reverts=0,
+            ))
+
+        deduped.append(survivor)
+
+    # Re-rank by score and re-number
+    deduped.sort(key=lambda f: -f.risk_score)
+    for i, f in enumerate(deduped, 1):
+        f.finding_id = f"F{i:03d}"
+
+    return deduped
+
+
+def _extract_line_number(finding: MRIFinding) -> Optional[int]:
+    """Try to extract a line number from a finding's evidence."""
+    for e in finding.evidence:
+        if e.line_number is not None:
+            return e.line_number
+    return None
+
+
+def generate_recommendation(
+    category: FindingCategory,
+    blast: BlastRadiusDetail,
+    temporal: TemporalContext,
+) -> str:
+    """
+    Generate an actionable recommendation from the specific combination of signals.
+    Every recommendation references concrete data — no generic advice.
+    """
+    has_reverts = temporal.revert_count > 0
+    has_oscillation = temporal.oscillation_index > 0.3
+    is_zombie = temporal.is_zombie
+    is_high_centrality = blast.transitive_dependents >= 5
+    is_deep_chain = blast.max_chain_depth >= 2
+    domain_count = len(blast.affected_domains)
+    domains_str = ", ".join(f"`{d}`" for d in blast.affected_domains[:5])
+    stability = temporal.stability_score
+
+    # Zombie — highest narrative priority
+    if is_zombie:
+        return (
+            f"This code reintroduces previously reverted logic and has "
+            f"{blast.transitive_dependents} transitive dependents. Verify that the "
+            f"original revert reason no longer applies. The revert history suggests "
+            f"architectural indecision about this component — stabilize the design "
+            f"before expanding its dependents."
+        )
+
+    # Oscillation
+    if has_oscillation:
+        return (
+            f"This symbol has oscillation index {temporal.oscillation_index:.2f}, "
+            f"indicating frequent conflicting changes. This pattern suggests "
+            f"unclear requirements or contested ownership. Establish clear ownership "
+            f"and require explicit approval before further modifications. "
+            f"Dependents affected: {blast.transitive_dependents}."
+        )
+
+    # Revert + high centrality — highest compound risk
+    if has_reverts and is_high_centrality:
+        rec = (
+            f"This symbol has been reverted {temporal.revert_count} time(s) and has "
+            f"{blast.transitive_dependents} transitive dependents"
+        )
+        if domain_count > 1:
+            rec += f" across {domain_count} domains ({domains_str})"
+        rec += (
+            ". The combination of instability and wide blast radius makes this the "
+            "highest-priority stabilization target. Pin its interface and add contract "
+            "tests before further modification."
+        )
+        return rec
+
+    # Revert + low centrality
+    if has_reverts and not is_high_centrality:
+        return (
+            f"This symbol has been reverted {temporal.revert_count} time(s) but has "
+            f"limited blast radius ({blast.transitive_dependents} dependents). "
+            f"Investigate the root cause of instability — it may indicate unclear "
+            f"requirements or flaky behavior rather than architectural risk."
+        )
+
+    # Deep chain + high centrality
+    if is_deep_chain and is_high_centrality:
+        rec = (
+            f"This symbol is both a deep dependency chain root (depth "
+            f"{blast.max_chain_depth}) and a structural hub "
+            f"({blast.transitive_dependents} dependents"
+        )
+        if domain_count > 1:
+            rec += f" across {domains_str}"
+        rec += (
+            "). Treat its interface as frozen — any signature change cascades "
+            f"through {blast.max_chain_depth} layers. Document the interface "
+            "contract explicitly."
+        )
+        return rec
+
+    # Deep chain + low centrality
+    if is_deep_chain and not is_high_centrality:
+        return (
+            f"This symbol anchors a {blast.max_chain_depth}-level dependency chain "
+            f"but has few direct consumers ({blast.transitive_dependents} dependents). "
+            f"The risk is cascade depth, not breadth. Ensure downstream consumers "
+            f"are tested when this changes."
+        )
+
+    # Pure centrality, stable — core infrastructure (positive signal)
+    if is_high_centrality and stability >= 0.8 and not has_reverts:
+        rec = (
+            f"Core infrastructure. This symbol is highly central "
+            f"({blast.transitive_dependents} transitive dependents"
+        )
+        if domain_count > 1:
+            rec += f" across {domains_str}"
+        rec += (
+            f") and has been stable (stability: {stability:.2f}). "
+            "No action recommended — this is a healthy, load-bearing component. "
+            "Monitor if churn increases."
+        )
+        return rec
+
+    # High centrality, lower stability
+    if is_high_centrality:
+        rec = (
+            f"This symbol has {blast.transitive_dependents} transitive dependents"
+        )
+        if domain_count > 1:
+            rec += f" spanning {domains_str}"
+        rec += (
+            f". Stability is {stability:.2f}. Changes here have wide blast "
+            f"radius — map affected domains before refactoring."
+        )
+        return rec
+
+    # Null case — flagged by ranking but no concerning signals
+    return (
+        "This symbol was flagged due to relative ranking but shows no "
+        "concerning signals. No action recommended."
+    )
 
 
 class BatchRiskAnalyzer:
@@ -113,6 +319,9 @@ class BatchRiskAnalyzer:
 
         print(f"[MRI:BatchRisk] Step 5: Detailed BFS on top-{len(candidates)}...", file=sys.stderr)
         self._build_findings(candidates, betweenness, in_degree, temporal_scores)
+
+        print("[MRI:BatchRisk] Step 6: Deduplicating findings by file...", file=sys.stderr)
+        self.findings = deduplicate_findings_by_file(self.findings)
 
         print("[MRI:BatchRisk] Detecting Chesterton's Fences...", file=sys.stderr)
         self._detect_fences()
@@ -561,35 +770,8 @@ class BatchRiskAnalyzer:
         blast: BlastRadiusDetail,
         temporal: TemporalContext,
     ) -> str:
-        """Build a deterministic recommendation based on signal combination."""
-        recs = {
-            FindingCategory.REVERT_RISK: (
-                "This code has been reverted multiple times. Changes should be reviewed "
-                "with extra scrutiny and tested against the scenarios that caused previous reverts."
-            ),
-            FindingCategory.OSCILLATION: (
-                "This code is oscillating (frequent conflicting changes). Consider "
-                "establishing ownership and requiring explicit approval for modifications."
-            ),
-            FindingCategory.ZOMBIE: (
-                "This code reintroduces previously reverted logic. Verify that the "
-                "original revert reason no longer applies before proceeding."
-            ),
-            FindingCategory.HIGH_CENTRALITY: (
-                f"This symbol is a structural bottleneck with {blast.transitive_dependents} "
-                f"transitive dependents across {len(blast.affected_domains)} domains. "
-                "Any modification has wide blast radius — require thorough integration testing."
-            ),
-            FindingCategory.BOUNDARY_VIOLATION: (
-                "This dependency crosses an architectural boundary without using the "
-                "domain's public interface. Consider routing through the public API."
-            ),
-            FindingCategory.DEEP_CHAIN: (
-                f"This symbol sits at the root of a {blast.max_chain_depth}-level dependency "
-                "chain. Changes propagate deeply — consider adding interface abstraction."
-            ),
-        }
-        return recs.get(category, "Review this finding for architectural implications.")
+        """Build a signal-driven recommendation specific to this finding's data."""
+        return generate_recommendation(category, blast, temporal)
 
     # ─── Chesterton's Fence Detection ────────────────────────────────
 

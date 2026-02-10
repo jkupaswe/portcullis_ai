@@ -179,25 +179,57 @@ class HTMLReportEngine:
         if topo:
             html += self._render_domain_topology_html(topo)
 
-        # Violations
-        total_v = sum(len(d.boundary_violations) for d in r.domains)
-        if total_v > 0:
-            html += f"<h3>Boundary Violations: {total_v}</h3><ul>"
-            count = 0
-            for d in r.domains:
-                for v in d.boundary_violations[:5]:
-                    count += 1
-                    if count > 10:
-                        html += f"<li><em>... and {total_v - 10} more</em></li>"
-                        break
+        # Boundary health — two-tier
+        all_violations = []
+        for d in r.domains:
+            all_violations.extend(d.boundary_violations)
+
+        tier1 = [v for v in all_violations if v.violation_tier.startswith("tier1")]
+        tier2 = [v for v in all_violations if v.violation_tier.startswith("tier2")]
+
+        if tier1 or tier2:
+            html += "<h3>Boundary Health</h3>"
+
+            if tier1:
+                html += (
+                    f"<h4>Encapsulation Violations: {len(tier1)}</h4>"
+                    "<p>Cross-domain imports accessing private internals or violating layer hierarchy.</p>"
+                    '<table class="data-table"><thead><tr><th>Source</th><th>Target</th>'
+                    "<th>File</th><th>Symbol</th><th>Type</th></tr></thead><tbody>"
+                )
+                for v in tier1[:15]:
+                    import os as _os
+                    vtype = ("Private symbol" if v.violation_tier == "tier1_encapsulation"
+                             else "Layer inversion")
                     html += (
-                        f"<li><code>{_esc(v.source_domain)}</code> → "
-                        f"<code>{_esc(v.target_domain)}</code>: "
-                        f"<code>{_esc(v.source_file)}</code> → non-public symbol</li>"
+                        f"<tr><td><code>{_esc(v.source_domain)}</code></td>"
+                        f"<td><code>{_esc(v.target_domain)}</code></td>"
+                        f"<td><code>{_esc(_os.path.basename(v.source_file))}</code></td>"
+                        f"<td><code>{_esc(v.target_symbol_name)}</code></td>"
+                        f"<td>{vtype}</td></tr>"
                     )
-                if count > 10:
-                    break
-            html += "</ul>"
+                html += "</tbody></table>"
+                if len(tier1) > 15:
+                    html += f"<p><em>... and {len(tier1) - 15} more</em></p>"
+
+            if tier2:
+                html += (
+                    f"<h4>Missing Re-exports: {len(tier2)}</h4>"
+                    "<p>Cross-domain imports of public symbols that bypass the target's "
+                    "<code>__init__.py</code>. API hygiene issues — consider adding re-exports.</p>"
+                )
+                # Aggregate by pair
+                pair_counts: dict = {}
+                for v in tier2:
+                    key = (v.source_domain, v.target_domain)
+                    pair_counts[key] = pair_counts.get(key, 0) + 1
+                html += "<ul>"
+                for (src, tgt), count in sorted(pair_counts.items(), key=lambda x: -x[1])[:10]:
+                    html += (
+                        f"<li><code>{_esc(src)}</code> → <code>{_esc(tgt)}</code>: "
+                        f"{count} missing re-exports</li>"
+                    )
+                html += "</ul>"
 
         return html
 
@@ -363,6 +395,27 @@ class HTMLReportEngine:
         b = f.blast_radius
         t = f.temporal_context
 
+        also_html = ""
+        if f.also_affects:
+            items = []
+            for aa in f.also_affects:
+                if not aa.risk_category:  # sentinel
+                    items.append(f"<span>{_esc(aa.symbol_name)}</span>")
+                    continue
+                fname = f.file_path.rsplit("/", 1)[-1] if "/" in f.file_path else f.file_path
+                line_ref = f" at line {aa.line_number}" if aa.line_number else ""
+                anchor_id = f"{fname}-L{aa.line_number}" if aa.line_number else ""
+                rev_note = f", {aa.reverts} revert" if aa.reverts else ""
+                link = (
+                    f'<a href="#{anchor_id}"><code>{_esc(aa.symbol_name)}</code></a>'
+                    if anchor_id else f"<code>{_esc(aa.symbol_name)}</code>"
+                )
+                items.append(
+                    f"{link}{line_ref} ({aa.risk_category}, "
+                    f"{aa.transitive_dependents} transitive dependents{rev_note})"
+                )
+            also_html = f'<em class="also-affects">Also in this file: {"; ".join(items)}</em>'
+
         return f"""
         <div class="finding-card">
             <div class="finding-header">
@@ -371,6 +424,7 @@ class HTMLReportEngine:
                 <span class="finding-score">{f.risk_score:.3f}</span>
             </div>
             <h4>{_esc(f.title)}</h4>
+            {also_html}
             <div class="finding-meta">
                 <span>Category: <code>{f.category.value}</code></span>
                 <span>File: <code>{_esc(f.file_path)}</code></span>
@@ -388,7 +442,7 @@ class HTMLReportEngine:
                 reverts={t.revert_count}, oscillation={t.oscillation_index:.2f}
                 {"<span class='zombie-badge'>ZOMBIE</span>" if t.is_zombie else ""}
             </div>
-            <div class="recommendation">{_esc(f.recommendation)}</div>
+            <blockquote class="recommendation">{_esc(f.recommendation)}</blockquote>
         </div>
         """
 
@@ -593,8 +647,11 @@ p {{ margin-bottom: 0.8rem; }}
 .risk-badge {{ display: inline-block; padding: 0.2rem 0.8rem; border-radius: 12px;
                font-weight: 600; font-size: 0.85rem; text-transform: uppercase; }}
 .risk-critical {{ background: var(--red); color: #fff; }}
-.risk-high {{ background: var(--orange); color: #fff; }}
+.risk-high {{ background: var(--red); color: #fff; }}
+.risk-medium-high {{ background: var(--orange); color: #fff; }}
 .risk-medium {{ background: var(--yellow); color: #000; }}
+.risk-low-medium {{ background: var(--green); color: #fff; }}
+.risk-low {{ background: var(--accent); color: #fff; }}
 .status-ok {{ color: var(--green); font-weight: 600; }}
 .status-warn {{ color: var(--yellow); font-weight: 600; }}
 .status-critical {{ color: var(--red); font-weight: 600; }}

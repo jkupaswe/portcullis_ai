@@ -509,10 +509,11 @@ class MRIOrchestrator:
     # ─── Phase 3: Temporal Analysis ──────────────────────────────────
 
     def _phase3_temporal(self) -> None:
-        """Run temporal analysis pipeline."""
+        """Run temporal analysis pipeline with sub-phase timing."""
         start = time.time()
         _log("Phase 3: Temporal Analysis...")
 
+        scip_analysis_time = 0.0
         try:
             if self._scip_service and self._store:
                 from services.temporal.temporal_scip_service import TemporalSCIPService
@@ -525,14 +526,19 @@ class MRIOrchestrator:
                 )
 
                 # Run async temporal analysis
+                t_scip_start = time.time()
                 self._temporal_result = asyncio.run(
                     temporal.analyze_repository(
                         max_commits=self.max_commits,
                         languages=self.languages,
                     )
                 )
+                scip_analysis_time = time.time() - t_scip_start
+                self.phase_timings["temporal_analysis.scip_indexing"] = scip_analysis_time
+
                 _log(f"  Temporal analysis: {self._temporal_result.commits_analyzed} commits, "
-                     f"{self._temporal_result.symbols_tracked} symbols")
+                     f"{self._temporal_result.symbols_tracked} symbols "
+                     f"({scip_analysis_time:.1f}s)")
 
                 # Extract temporal artifacts
                 self._symbol_timelines = getattr(temporal, '_symbol_timelines', {})
@@ -543,7 +549,10 @@ class MRIOrchestrator:
             _log(f"  Temporal analysis failed: {e}")
 
         # Run sentinel analysis (revert detection, oscillation)
+        t_sentinel_start = time.time()
         self._run_sentinel_analysis()
+        sentinel_time = time.time() - t_sentinel_start
+        self.phase_timings["temporal_analysis.sentinel"] = sentinel_time
 
         self.phase_timings["temporal_analysis"] = time.time() - start
 
@@ -726,30 +735,15 @@ class MRIOrchestrator:
         except Exception:
             velocity = 0.0
 
-        # Overall risk
+        # Overall risk — density-based health verdict (Issue 2)
         findings = self._batch_analyzer.findings if self._batch_analyzer else []
-        if any(f.risk_level == "CRITICAL" for f in findings):
-            overall_risk = "CRITICAL"
-        elif any(f.risk_level == "HIGH" for f in findings):
-            overall_risk = "HIGH"
-        elif findings:
-            overall_risk = "MEDIUM"
-        else:
-            overall_risk = "LOW"
+        overall_risk = compute_health_verdict(findings, total_symbols, total_files)
 
-        # Headline
-        if findings:
-            headline = (
-                f"Analysis identified {len(findings)} risk findings across "
-                f"{total_symbols:,} tracked symbols. "
-                f"Repository stability is {repo_stability:.2f} with "
-                f"{len(self._revert_events)} revert events detected."
-            )
-        else:
-            headline = (
-                f"Repository contains {total_symbols:,} symbols with "
-                f"no significant risk findings detected."
-            )
+        # Headline — contextual language based on verdict
+        headline = _build_headline(
+            overall_risk, findings, total_symbols, repo_stability,
+            len(self._revert_events),
+        )
 
         return MRISummary(
             total_files=total_files,
@@ -977,16 +971,122 @@ class MRIOrchestrator:
         )
 
 
-def _print_benchmark(timings: Dict[str, float]) -> None:
-    """Print benchmark TSV to stdout (v1.4 spec)."""
-    total = timings.get("total", sum(timings.values()))
-    print("phase\tduration_seconds\tpercentage")
-    for phase, duration in timings.items():
-        if phase == "total":
-            continue
+def compute_health_verdict(
+    findings: List[Any],
+    total_symbols: int,
+    total_files: int,
+) -> str:
+    """
+    Compute overall health using density metrics that scale with repo size.
+
+    Uses two tiers:
+    - Small repos (<1K files): absolute counts (small N means density is noisy)
+    - Large repos (>=1K files): percentage of affected symbols
+    """
+    high_or_critical = [f for f in findings if f.risk_score >= 0.6]
+    medium = [f for f in findings if 0.3 <= f.risk_score < 0.6]
+
+    # HIGH/CRITICAL findings are always absolute
+    if len(high_or_critical) >= 2:
+        return "HIGH"
+    elif len(high_or_critical) == 1:
+        return "MEDIUM-HIGH"
+
+    # For MEDIUM and below, scale with repo size
+    if total_files < 1000:
+        # Small repo: use absolute counts
+        if len(medium) >= 3:
+            return "MEDIUM"
+        elif len(medium) >= 1:
+            return "LOW-MEDIUM"
+        else:
+            return "LOW"
+    else:
+        # Large repo: use density
+        medium_affected_symbols = sum(
+            f.blast_radius.transitive_dependents for f in medium
+            if hasattr(f, 'blast_radius')
+        )
+        affected_pct = medium_affected_symbols / max(total_symbols, 1)
+        if affected_pct > 0.01:
+            return "MEDIUM"
+        elif affected_pct > 0.001 or len(medium) >= 1:
+            return "LOW-MEDIUM"
+        else:
+            return "LOW"
+
+
+def _build_headline(
+    verdict: str,
+    findings: List[Any],
+    total_symbols: int,
+    repo_stability: float,
+    revert_count: int,
+) -> str:
+    """Build contextual headline based on health verdict."""
+    if verdict == "LOW":
+        return (
+            f"This codebase is in good structural health. No high-risk findings detected "
+            f"across {total_symbols:,} tracked symbols. Repository stability is "
+            f"{repo_stability:.2f}. The items below are informational observations, "
+            f"not urgent issues."
+        )
+    elif verdict == "LOW-MEDIUM":
+        return (
+            f"This codebase is generally healthy with a few areas worth monitoring. "
+            f"Analysis identified {len(findings)} observation(s) across {total_symbols:,} "
+            f"tracked symbols. No critical risks detected. Repository stability is "
+            f"{repo_stability:.2f}."
+        )
+    elif verdict == "MEDIUM":
+        return (
+            f"Several moderate-risk patterns detected across {total_symbols:,} tracked symbols. "
+            f"Repository stability is {repo_stability:.2f} with "
+            f"{revert_count} revert events. Review the findings below and prioritize "
+            f"items with the highest blast radius."
+        )
+    else:
+        return (
+            f"Analysis identified {len(findings)} risk findings across "
+            f"{total_symbols:,} tracked symbols. "
+            f"Repository stability is {repo_stability:.2f} with "
+            f"{revert_count} revert events detected."
+        )
+
+
+def _print_benchmark(timings: Dict[str, float], commit_count: int = 0) -> None:
+    """Print benchmark TSV to stdout with sub-phase breakdown and rate flags."""
+    total = timings.get("total", sum(
+        v for k, v in timings.items() if "." not in k and k != "total"
+    ))
+    print("phase\tduration_seconds\tpercentage\tnote")
+
+    # Separate top-level phases and sub-phases
+    top_phases = [(k, v) for k, v in timings.items() if "." not in k and k != "total"]
+    sub_phases = [(k, v) for k, v in timings.items() if "." in k]
+
+    for phase, duration in top_phases:
         pct = (duration / total * 100) if total > 0 else 0.0
-        print(f"{phase}\t{duration:.3f}\t{pct:.1f}")
-    print(f"total\t{total:.3f}\t100.0")
+        note = ""
+        # Per-commit rate for temporal_analysis
+        if phase == "temporal_analysis" and commit_count > 0:
+            rate = duration / commit_count
+            if rate > 1.5:
+                note = f"FAIL: {rate:.2f}s/commit — exceeds 1.5s/commit CI gate"
+            elif rate > 1.0:
+                note = f"WARN: {rate:.2f}s/commit — exceeds 1.0s/commit target"
+            else:
+                note = f"OK: {rate:.2f}s/commit"
+        print(f"{phase}\t{duration:.3f}\t{pct:.1f}%\t{note}")
+
+        # Print sub-phases indented under their parent
+        for sub_phase, sub_dur in sub_phases:
+            if sub_phase.startswith(phase + "."):
+                sub_pct = (sub_dur / total * 100) if total > 0 else 0.0
+                sub_name = "  " + sub_phase
+                print(f"{sub_name}\t{sub_dur:.3f}\t{sub_pct:.1f}%\t")
+
+    print(f"total\t{total:.3f}\t100.0%\t")
 
 
 def main() -> int:
@@ -1029,7 +1129,7 @@ def main() -> int:
 
     # Benchmark mode: print timings and exit
     if args.benchmark:
-        _print_benchmark(orchestrator.phase_timings)
+        _print_benchmark(orchestrator.phase_timings, commit_count=args.commits)
         return 0
 
     # Generate report(s)
