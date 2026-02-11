@@ -13,6 +13,7 @@ count.txt
 todos.json
 .content-collections
 test-results
+plans
 
 # Unignore lib folder (ignored by parent Python gitignore)
 !src/lib/
