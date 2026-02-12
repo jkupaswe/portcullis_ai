@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Generate an SVG visualization of the package-level dependency graph."""
 import sys, os, re
-sys.path.insert(0, 'src')
+
+# Resolve paths relative to this script so it works from any working directory
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(_SCRIPT_DIR, 'src'))
 
 from services.graph.dependency_graph import create_dependency_graph
 from services.graph.package_discovery import discover_packages_and_build_graph_data
 import graphviz
 
-source_root = os.path.abspath('src')
+source_root = os.path.join(_SCRIPT_DIR, 'src')
 BT = chr(96)
 
 # ── Collect all .py files ──────────────────────────────────────────
