@@ -1,5 +1,15 @@
 """Graph services for dependency analysis."""
 
+from .syntactic_context_classifier import (
+    SyntacticContext,
+    FileASTCache,
+    classify_syntactic_context,
+    resolve_edge_type,
+    LANGUAGE_REGISTRY,
+)
+
+from .enrichment_telemetry import EnrichmentTelemetry
+
 from .dependency_graph import (
     RustworkxDependencyGraph,
     NetworkXDependencyGraph,

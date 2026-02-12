@@ -19,6 +19,8 @@ from typing import Dict, List, Optional, Set, Tuple, Any, Iterator
 from dataclasses import dataclass, field
 from collections import defaultdict
 
+from models.edge_types import EdgeType
+
 # Try rustworkx first (preferred), fall back to networkx
 try:
     import rustworkx as rx
@@ -281,32 +283,36 @@ class RustworkxDependencyGraph:
         target_symbol: str,
         dependency_type: str = "reference",
         source_file: str = "",
-        source_line: int = 0
+        source_line: int = 0,
+        source_column: int = 0,
+        classification_source: str = "",
     ) -> bool:
         """
         Add a dependency (edge) between two symbols.
-        
+
         Also adds to inheritance graph if dependency_type is "inheritance".
-        
+
         Note: Both symbols must already exist in the graph.
         """
         if source_symbol not in self._symbol_to_idx:
             return False
         if target_symbol not in self._symbol_to_idx:
             return False
-        
+
         # Invalidate caches
         self._hotspots_cache = None
         self._circular_deps_cache = None
         self._subclasses_cache.clear()  # NEW: Invalidate subclass cache
-        
+
         source_idx = self._symbol_to_idx[source_symbol]
         target_idx = self._symbol_to_idx[target_symbol]
-        
+
         edge_data = {
             "dependency_type": dependency_type,
             "source_file": source_file,
-            "source_line": source_line
+            "source_line": source_line,
+            "source_column": source_column,
+            "classification_source": classification_source,
         }
         
         if HAS_RUSTWORKX:
@@ -314,8 +320,8 @@ class RustworkxDependencyGraph:
         else:
             self._graph.add_edge(source_idx, target_idx, **edge_data)
         
-        # NEW: If inheritance edge, add to inheritance graph
-        if dependency_type == "inheritance":
+        # If inheritance edge, add to inheritance graph
+        if dependency_type == EdgeType.INHERITANCE:
             self._add_to_inheritance_graph(source_symbol, target_symbol)
         
         return True
@@ -1033,7 +1039,9 @@ class RustworkxDependencyGraph:
                 "target": target,
                 "dependency_type": data.get("dependency_type", "reference"),
                 "source_file": data.get("source_file", ""),
-                "source_line": data.get("source_line", 0)
+                "source_line": data.get("source_line", 0),
+                "source_column": data.get("source_column", 0),
+                "classification_source": data.get("classification_source", ""),
             }
             edges.append(edge_dict)
         
@@ -1087,7 +1095,9 @@ class RustworkxDependencyGraph:
                 target_symbol=edge.get("target", ""),
                 dependency_type=edge.get("dependency_type", "reference"),
                 source_file=edge.get("source_file", ""),
-                source_line=edge.get("source_line", 0)
+                source_line=edge.get("source_line", 0),
+                source_column=edge.get("source_column", 0),
+                classification_source=edge.get("classification_source", ""),
             )
         
         # NEW: Restore inheritance graph

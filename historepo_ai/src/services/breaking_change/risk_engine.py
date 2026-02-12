@@ -98,11 +98,24 @@ class BreakingChangeRiskEngine:
         base_impact = math.log10(total_dependents + 1)
         
         # === Step 3: Calculate Interaction Multiplier ===
+        # Aggregate edge types into broader categories for risk calculation:
+        # call-like = call + instantiation + argument
+        # type-ref-like = type_reference + return_type + implementation
+        call_like_count = (
+            edge_counts.get("call", 0)
+            + edge_counts.get("instantiation", 0)
+            + edge_counts.get("argument", 0)
+        )
+        type_ref_like_count = (
+            edge_counts.get("type_reference", 0)
+            + edge_counts.get("return_type", 0)
+            + edge_counts.get("implementation", 0)
+        )
         interaction_mult = self._calculate_interaction_multiplier(
             subclass_count=len(subclasses),
-            call_count=edge_counts.get("call", 0),
+            call_count=call_like_count,
             import_count=edge_counts.get("import", 0),
-            type_ref_count=edge_counts.get("type_reference", 0),
+            type_ref_count=type_ref_like_count,
             change_type=change_type
         )
         
@@ -181,7 +194,7 @@ class BreakingChangeRiskEngine:
         # Subclasses are the most severe - breaking cascades
         if subclass_count > 0:
             return self.SUBCLASS_MULTIPLIER
-        
+
         # Change type affects base severity
         if change_type == ChangeType.DELETED:
             base = 1.5
@@ -189,19 +202,19 @@ class BreakingChangeRiskEngine:
             base = 1.2
         else:
             base = 1.0
-        
-        # Call sites = functional dependency
+
+        # Call sites = functional dependency (includes instantiation)
         if call_count > 0:
             return base * self.CALL_MULTIPLIER
-        
+
         # Import-only is less severe
         if import_count > 0 and call_count == 0:
             return base * self.IMPORT_ONLY_MULTIPLIER
-        
-        # Type references only
+
+        # Type references only (includes return_type, type_reference)
         if type_ref_count > 0:
             return base * self.TYPE_REF_MULTIPLIER
-        
+
         return base
     
     async def _calculate_history_multiplier(
@@ -330,15 +343,13 @@ class BreakingChangeRiskEngine:
     
     def _count_edges_by_type(self, symbol_id: str) -> Dict[str, int]:
         """Count incoming edges by dependency type."""
-        counts = {"call": 0, "import": 0, "inheritance": 0, 
-                  "instantiation": 0, "type_reference": 0}
-        
+        counts: Dict[str, int] = {}
+
         for source, target, data in self.graph.iter_dependencies():
             if target == symbol_id:
                 dep_type = data.get("dependency_type", "reference")
-                if dep_type in counts:
-                    counts[dep_type] += 1
-        
+                counts[dep_type] = counts.get(dep_type, 0) + 1
+
         return counts
     
     def _get_affected_files(self, dependents: Set[str], limit: int = 5) -> List[str]:

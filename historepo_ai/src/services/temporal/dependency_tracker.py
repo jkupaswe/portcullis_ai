@@ -6,7 +6,7 @@ Updated to use NetworkX-based dependency graph and SymbolNameResolver.
 ARCHITECTURAL FILTERING:
 Only tracks architecturally meaningful symbols:
 - module: File/module containers
-- class: Class definitions  
+- class: Class definitions
 - function: Standalone functions
 - method: Methods within classes
 
@@ -16,6 +16,7 @@ Excludes implementation details:
 - local: Block-scoped variables
 - constant: Configuration values
 """
+import logging
 import sys
 from typing import Dict, List, Optional, Set, Tuple, Any
 from collections import defaultdict
@@ -25,17 +26,27 @@ from models.temporal_schemas import (
     DependencyEdge, DependencyGraph, SymbolSnapshot,
     BreakingChangeRisk
 )
+from models.edge_types import EdgeType
 from services.git_service import GitService
 from services.breaking_change.schemas import DependencyType
 
+from services.graph.syntactic_context_classifier import (
+    FileASTCache,
+    SyntacticContext,
+    classify_syntactic_context,
+    resolve_edge_type,
+)
+from services.graph.enrichment_telemetry import EnrichmentTelemetry
 
 # Import the NetworkX graph from the graph module
 from services.graph import (
-    NetworkXDependencyGraph, 
+    NetworkXDependencyGraph,
     create_dependency_graph,
     ImpactAnalysis,
     CouplingMetrics
 )
+
+logger = logging.getLogger(__name__)
 
 # Import source resolver
 try:
@@ -56,8 +67,6 @@ except ImportError:
     ResolvedSymbolInfo = None
     SymbolCategory = None
     
-from models.temporal_schemas import DependencyType
-
 # SCIP SymbolRole bit flags
 class SCIPSymbolRole:
     """SCIP symbol role bitmask values."""
@@ -284,16 +293,39 @@ class DependencyTracker:
     def _build_graph_from_index(
         self,
         index: Dict[str, Any],
-        commit_hash: str
+        commit_hash: str,
+        source_root: Optional[str] = None,
     ) -> NetworkXDependencyGraph:
         """
         Build dependency graph from SCIP index.
-        
+
         Two-pass approach:
         1. First pass: Create nodes for all definition occurrences
         2. Second pass: Create edges from reference occurrences
+
+        Args:
+            index: The SCIP index data dict.
+            commit_hash: Git commit hash for this index.
+            source_root: Absolute path to the directory containing source files
+                         for AST parsing. For HEAD indexing, this is the main
+                         repo root. For historical commit indexing via worktrees,
+                         this MUST be the worktree path. If None, falls back to
+                         self.git_service.repo.working_dir.
         """
         graph = create_dependency_graph(commit_hash=commit_hash)
+
+        # Resolve source root for AST file reading
+        repo_root = source_root or (
+            self.git_service.repo.working_dir
+            if hasattr(self.git_service, 'repo') and hasattr(self.git_service.repo, 'working_dir')
+            else "."
+        )
+
+        # Initialize AST cache and telemetry for syntactic context classification
+        telemetry = EnrichmentTelemetry()
+        ast_cache = FileASTCache(max_size=4, telemetry=telemetry)
+
+        logger.info(f"Building graph from index, source_root={repo_root}")
         
         # Build lookup: file_path -> list of definitions with line numbers
         # Used to find enclosing symbol for a reference
@@ -362,59 +394,84 @@ class DependencyTracker:
             definitions_by_file[file_path].sort(key=lambda d: d["line"])
         
         # ==================== PASS 2: Create Edges from References ====================
+        previous_file_path = None
         for doc in index.get("documents", []):
             file_path = doc.get("relative_path", "")
             doc_symbols = {s.get("symbol", ""): s for s in doc.get("symbols", [])}
-            
+
+            # Evict previous file from AST cache when moving to next document
+            if previous_file_path and previous_file_path != file_path:
+                ast_cache.evict(previous_file_path)
+            previous_file_path = file_path
+
             for occ in doc.get("occurrences", []):
                 symbol_id = occ.get("symbol", "")
                 symbol_roles = occ.get("symbol_roles", 0)
-                
+
                 # Only process references (not definitions)
                 if is_definition(symbol_roles):
                     continue
-                
+
                 # Canonicalize target symbol
                 target_symbol = canonicalize_scip_id(symbol_id)
-                
+
                 if not target_symbol:
                     continue
-                
+
                 # Filter: only track calls to methods/functions (not variable reads)
                 if not is_method_or_function_symbol(target_symbol) and not is_class_symbol(target_symbol):
                     continue
-                
-                # Get line number of the reference
+
+                # Get line and column number of the reference
                 range_data = occ.get("range", [0, 0, 0])
                 ref_line = range_data[0] if isinstance(range_data, list) else 0
-                
+                ref_column = range_data[1] if isinstance(range_data, list) and len(range_data) > 1 else 0
+
                 # Find enclosing source symbol (the caller)
                 source_symbol = self._find_enclosing_definition(
                     file_path=file_path,
                     line=ref_line,
                     definitions=definitions_by_file.get(file_path, [])
                 )
-                
+
                 if not source_symbol:
                     # Fallback: attribute to module
                     source_symbol = self._make_module_symbol_id(file_path)
-                
+
                 # Don't create self-edges
                 if source_symbol == target_symbol:
                     continue
-                
-                # Determine dependency type
-                dep_type = self._determine_dependency_type_from_target(target_symbol, symbol_roles)
-                
+
+                # Classify edge type using Tree-sitter syntactic context + SCIP symbol kind
+                classification_source = "heuristic"
+                parsed_file = ast_cache.get_or_parse(file_path, repo_root)
+                if parsed_file is not None and ref_column is not None:
+                    syntactic_ctx = classify_syntactic_context(
+                        parsed_file, ref_line, ref_column, telemetry=telemetry
+                    )
+                    dep_type = resolve_edge_type(syntactic_ctx, target_symbol, symbol_roles)
+                    classification_source = "tree_sitter"
+                else:
+                    # Fallback to heuristic if file can't be parsed or column unavailable
+                    dep_type = self._determine_dependency_type_from_target(target_symbol, symbol_roles)
+
+                telemetry.record_classification(dep_type, classification_source)
+
                 # Add edge: caller -> callee
                 graph.add_dependency(
                     source_symbol=source_symbol,
                     target_symbol=target_symbol,
                     dependency_type=dep_type,
                     source_file=file_path,
-                    source_line=ref_line
+                    source_line=ref_line,
+                    source_column=ref_column,
+                    classification_source=classification_source,
                 )
-        
+
+        # Cleanup and log telemetry
+        ast_cache.clear()
+        telemetry.log_summary(logger, repo_root=repo_root)
+
         return graph
     
     def _find_enclosing_definition(
@@ -458,21 +515,21 @@ class DependencyTracker:
         target_symbol: str,
         symbol_roles: int
     ) -> str:
-        """Determine dependency type based on target symbol structure."""
+        """Determine dependency type based on target symbol structure (legacy heuristic fallback)."""
         # Import
         if symbol_roles & SCIPSymbolRole.IMPORT:
-            return DependencyType.IMPORT.value
-        
+            return EdgeType.IMPORT
+
         # Class instantiation (target is a class)
         if is_class_symbol(target_symbol):
-            return DependencyType.INSTANTIATION.value
-        
+            return EdgeType.INSTANTIATION
+
         # Method/function call
         if is_method_or_function_symbol(target_symbol):
-            return DependencyType.CALL.value
-        
+            return EdgeType.CALL
+
         # Default to reference
-        return "reference"
+        return EdgeType.REFERENCE
     
     def _extract_display_name(self, symbol_id: str) -> str:
         """Extract human-friendly display name from SCIP symbol ID using type-first parsing."""
@@ -613,17 +670,17 @@ class DependencyTracker:
         """Determine the type of dependency from occurrence data."""
         roles = occ.get("symbol_roles", 0)
         ROLE_IMPORT = 1 << 1
-        
+
         if roles & ROLE_IMPORT:
-            return "import"
-        
+            return EdgeType.IMPORT
+
         # Infer from target symbol structure
         if "#" in target_symbol and "()" in target_symbol:
-            return "call"
+            return EdgeType.CALL
         elif target_symbol.endswith("#"):
-            return "instantiation"
-        
-        return "reference"
+            return EdgeType.INSTANTIATION
+
+        return EdgeType.REFERENCE
     
     def _determine_dependency_type_enhanced(
     self,
@@ -634,48 +691,36 @@ class DependencyTracker:
     ) -> str:
         """
         Determine dependency type from SCIP occurrence data with enhanced detection.
-        
-        Detection priority (most specific first):
-        1. INHERITANCE: source is class, target is class, in class definition context
-        2. IMPORT: occurrence has IMPORT role flag (0x02)
-        3. INSTANTIATION: target is class (ends with #), occurrence is call-like
-        4. CALL: target is function/method (has ()), not definition
-        5. TYPE_REFERENCE: everything else
-        
-        Returns:
-            One of: "inheritance", "import", "call", "instantiation", "type_reference"
+
+        NOTE: This method is a legacy heuristic kept for backward compatibility.
+        The primary classification path uses Tree-sitter AST context analysis
+        via syntactic_context_classifier.py (see Pass 2 in _build_graph_from_index).
         """
         roles = occ.get("symbol_roles", 0)
         ROLE_IMPORT = 0x02
         ROLE_DEFINITION = 0x01
-        
+
         # === Priority 1: Import (explicit in SCIP) ===
         if roles & ROLE_IMPORT:
-            return DependencyType.IMPORT.value
-        
+            return EdgeType.IMPORT
+
         # === Priority 2: Inheritance ===
-        # Pattern: source ends with # (class), target ends with # (class)
-        # Both must be classes for inheritance
         source_is_class = source_symbol.endswith("#") and "()" not in source_symbol
         target_is_class = target_symbol.endswith("#") and "()" not in target_symbol
-        
+
         if source_is_class and target_is_class:
-            # This is inheritance: one class references another class
-            # In class definition, this means inheritance
-            return DependencyType.INHERITANCE.value
-        
+            return EdgeType.INHERITANCE
+
         # === Priority 3: Instantiation ===
-        # Target is a class, but we're using it (not defining it)
         if target_is_class and not (roles & ROLE_DEFINITION):
-            return DependencyType.INSTANTIATION.value
-        
+            return EdgeType.INSTANTIATION
+
         # === Priority 4: Call ===
-        # Target is function/method (has () in signature)
         if "()" in target_symbol or "()." in target_symbol:
-            return DependencyType.CALL.value
-        
+            return EdgeType.CALL
+
         # === Default: Type reference ===
-        return DependencyType.TYPE_REFERENCE.value
+        return EdgeType.TYPE_REFERENCE
     
     def _extract_module_path(self, symbol_id: str, file_path: str) -> str:
         """Extract module path from symbol ID or file path."""

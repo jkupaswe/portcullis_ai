@@ -30,18 +30,18 @@ PyGithub>=2.1.0
 
 # ==================== Symbol Extraction ====================
 
-# Tree-sitter Core (In-process parsing)
-tree-sitter>=0.21.0
+# Tree-sitter Core (In-process parsing, v0.22+ uses pre-compiled grammar wheels)
+tree-sitter>=0.24.0
 
-# Tree-sitter Language Grammars
-tree-sitter-python>=0.21.0
-tree-sitter-typescript>=0.21.0
-tree-sitter-java>=0.21.0
-tree-sitter-go>=0.21.0
-tree-sitter-rust>=0.21.0
-tree-sitter-c>=0.21.0
-tree-sitter-cpp>=0.21.0
-tree-sitter-c-sharp>=0.21.0
+# Tree-sitter Language Grammars (v0.23+ pre-compiled wheels)
+tree-sitter-python>=0.23.0
+tree-sitter-typescript>=0.23.0
+tree-sitter-java>=0.23.0
+tree-sitter-go>=0.23.0
+tree-sitter-rust>=0.23.0
+tree-sitter-c>=0.23.0
+tree-sitter-cpp>=0.23.0
+tree-sitter-c-sharp>=0.23.0
 
 # ==================== SCIP Indexers ====================
 

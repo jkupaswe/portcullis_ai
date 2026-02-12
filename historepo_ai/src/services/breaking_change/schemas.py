@@ -15,6 +15,12 @@ class DependencyType(Enum):
     INHERITANCE = "inheritance"          # Class extends another class
     INSTANTIATION = "instantiation"      # Object creation (ClassName())
     TYPE_REFERENCE = "type_reference"    # Type annotation only
+    IMPLEMENTATION = "implementation"    # Implements interface (TS)
+    RETURN_TYPE = "return_type"          # Return type annotation
+    ARGUMENT = "argument"               # Passed as argument to a call
+    ASSIGNMENT = "assignment"            # Left side of assignment
+    ATTRIBUTE_ACCESS = "attribute_access"  # obj.attribute access
+    REFERENCE = "reference"              # Generic reference (fallback)
 
 
 class RiskLevel(str, Enum):
