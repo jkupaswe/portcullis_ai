@@ -1,8 +1,10 @@
 import { test, expect } from "@playwright/test";
 
+const DEFAULT_REPO_NAME = "portcullis-ui";
+
 test.describe("Dashboard Components", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/");
+    await page.goto(`/dashboard?repo=${DEFAULT_REPO_NAME}`);
     // Wait for the page to load - use domcontentloaded to avoid waiting for all network requests
     await page.waitForLoadState("domcontentloaded");
     // Wait for the dashboard layout to be visible
@@ -21,7 +23,23 @@ test.describe("Dashboard Components", () => {
 
       const title = page.getByTestId("dashboard-title");
       await expect(title).toBeVisible();
-      await expect(title).toHaveText("PORTCULLIS");
+      await expect(title).toHaveText("Portcullis AI");
+    });
+
+    test("should render the home button and logo", async ({ page }) => {
+      const homeButton = page.getByTestId("dashboard-home");
+      await expect(homeButton).toBeVisible();
+
+      const logo = page.getByRole("img", { name: "Portcullis logo" });
+      await expect(logo).toBeVisible();
+    });
+
+    test("should navigate to search from home button", async ({ page }) => {
+      const homeButton = page.getByTestId("dashboard-home");
+      await homeButton.click();
+
+      await expect(page).toHaveURL(/\/search$/);
+      await expect(page.getByTestId("repo-search-form")).toBeVisible();
     });
 
     test("should render all main sections", async ({ page }) => {
@@ -113,13 +131,13 @@ test.describe("Dashboard Components", () => {
       await page.waitForFunction(
         () => {
           const panel = document.querySelector(
-            '[data-testid="hotspots-panel"]'
+            '[data-testid="hotspots-panel"]',
           );
           return (
             panel && !panel.querySelector('[data-testid^="hotspot-skeleton"]')
           );
         },
-        { timeout: 5000 }
+        { timeout: 5000 },
       );
 
       // Should have at least one hotspot row (mock data has files)
@@ -139,13 +157,13 @@ test.describe("Dashboard Components", () => {
       await page.waitForFunction(
         () => {
           const panel = document.querySelector(
-            '[data-testid="overrides-panel"]'
+            '[data-testid="overrides-panel"]',
           );
           return (
             panel && !panel.querySelector('[data-testid^="override-skeleton"]')
           );
         },
-        { timeout: 5000 }
+        { timeout: 5000 },
       );
 
       // Should have at least one override row (mock data has overrides)
@@ -165,28 +183,26 @@ test.describe("Dashboard Components", () => {
       await page.waitForFunction(
         () => {
           const table = document.querySelector(
-            '[data-testid="audit-log-table"]'
+            '[data-testid="audit-log-table"]',
           );
           return (
             table && !table.querySelector('[data-testid^="audit-skeleton"]')
           );
         },
-        { timeout: 5000 }
+        { timeout: 5000 },
       );
 
       // Should have at least one audit row
-      const rows = page
-        .locator('[data-testid^="audit-row-"]')
-        .filter({
-          hasNot: page.locator('[data-testid$="-expanded"]'),
-        });
+      const rows = page.locator('[data-testid^="audit-row-"]').filter({
+        hasNot: page.locator('[data-testid$="-expanded"]'),
+      });
       await expect(rows.first()).toBeVisible();
     });
 
     test("should expand row when clicked", async ({ page }) => {
       // Wait for data to load
       await page.waitForSelector(
-        '[data-testid^="audit-row-"]:not([data-testid$="-expanded"])'
+        '[data-testid^="audit-row-"]:not([data-testid$="-expanded"])',
       );
 
       // Click the first row
@@ -222,6 +238,17 @@ test.describe("Dashboard Components", () => {
 
       const filterMenu = page.getByTestId("audit-log-filter-menu");
       await expect(filterMenu).toBeVisible();
+    });
+  });
+
+  test.describe("Repo Filtering", () => {
+    test("should scope audit log events to the selected repo", async ({
+      page,
+    }) => {
+      await page.waitForSelector('[data-testid="audit-row-ui-risk-001"]');
+
+      await expect(page.getByTestId("audit-row-ui-risk-001")).toBeVisible();
+      await expect(page.getByTestId("audit-row-api-risk-001")).toHaveCount(0);
     });
   });
 });

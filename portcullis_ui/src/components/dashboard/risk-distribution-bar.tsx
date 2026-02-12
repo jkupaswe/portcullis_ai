@@ -50,6 +50,7 @@ export function RiskDistributionBar({ filters }: RiskDistributionBarProps) {
 
 	const { data, isLoading } = useQuery(
 		riskDistributionQueryOptions({
+			repo: filters.repo,
 			timeRange: filters.timeRange,
 			riskLevels: filters.riskLevels,
 			actionTypes: filters.actionTypes,

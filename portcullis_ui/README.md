@@ -116,24 +116,6 @@ tags:
 Detailed description of your responsibilities and achievements...
 ```
 
-## Adding Education
-
-Create a new markdown file in `content/education/`:
-
-```markdown
----
-school: School Name
-summary: Degree or Program Name
-startDate: 2020-01-01
-endDate: 2024-01-01
-tags:
-  - Relevant
-  - Skills
----
-
-Details about your education...
-```
-
 ## Development
 
 ```bash

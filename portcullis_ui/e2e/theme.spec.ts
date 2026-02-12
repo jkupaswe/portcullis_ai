@@ -1,9 +1,11 @@
 import { test, expect } from "@playwright/test";
 
+const DEFAULT_REPO_NAME = "portcullis-ui";
+
 test.describe("Theme Functionality", () => {
   test.beforeEach(async ({ page }) => {
     // Clear localStorage before each test
-    await page.goto("/");
+    await page.goto(`/dashboard?repo=${DEFAULT_REPO_NAME}`);
     await page.waitForLoadState("domcontentloaded");
     await page.evaluate(() => localStorage.clear());
     await page.reload();

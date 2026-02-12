@@ -16,6 +16,7 @@ interface StatsRowProps {
 export function StatsRow({ filters }: StatsRowProps) {
 	const { data, isLoading } = useQuery(
 		dashboardStatsQueryOptions({
+			repo: filters.repo,
 			timeRange: filters.timeRange,
 			riskLevels: filters.riskLevels,
 			actionTypes: filters.actionTypes,

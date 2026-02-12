@@ -26,8 +26,17 @@ interface HotspotRowProps {
  * Clicking a file filters the audit log to that file.
  */
 export function HotspotsPanel({ filters, onFileClick }: HotspotsPanelProps) {
+	const skeletonRowIds = [
+		"hotspot-skeleton-1",
+		"hotspot-skeleton-2",
+		"hotspot-skeleton-3",
+		"hotspot-skeleton-4",
+		"hotspot-skeleton-5",
+	];
+
 	const { data, isLoading } = useQuery(
 		hotspotsQueryOptions({
+			repo: filters.repo,
 			timeRange: filters.timeRange,
 			riskLevels: filters.riskLevels,
 			actionTypes: filters.actionTypes,
@@ -35,22 +44,24 @@ export function HotspotsPanel({ filters, onFileClick }: HotspotsPanelProps) {
 	);
 
 	return (
-		<Card data-testid="hotspots-panel" className="h-[375px] flex flex-col">
-			<CardHeader className="pb-3 flex-shrink-0">
+		<Card data-testid="hotspots-panel" className="h-93.75 flex flex-col">
+			<CardHeader className="pb-3 shrink-0">
 				<CardTitle className="text-lg">Hotspots</CardTitle>
 			</CardHeader>
-			<CardContent className="overflow-y-auto flex-1 min-h-0 pt-0">
-				{isLoading ? (
+			{isLoading ? (
+				<CardContent className="overflow-y-auto flex-1 min-h-0 pt-0">
 					<div className="space-y-3">
-						{Array.from({ length: 5 }).map((_, i) => (
+						{skeletonRowIds.map((rowId) => (
 							<Skeleton
-								key={i}
+								key={rowId}
 								className="h-8 w-full"
-								data-testid={`hotspot-skeleton-${i}`}
+								data-testid={rowId}
 							/>
 						))}
 					</div>
-				) : data && data.length > 0 ? (
+				</CardContent>
+			) : data && data.length > 0 ? (
+				<CardContent className="overflow-y-auto flex-1 min-h-0 pt-0">
 					<div className="space-y-2">
 						{data.map((hotspot) => (
 							<HotspotRow
@@ -61,15 +72,17 @@ export function HotspotsPanel({ filters, onFileClick }: HotspotsPanelProps) {
 							/>
 						))}
 					</div>
-				) : (
+				</CardContent>
+			) : (
+				<div className="flex-1 flex items-center justify-center">
 					<p
 						className="text-muted-foreground text-sm"
 						data-testid="hotspots-empty"
 					>
 						No files with events in this time range
 					</p>
-				)}
-			</CardContent>
+				</div>
+			)}
 		</Card>
 	);
 }

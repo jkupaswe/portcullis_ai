@@ -16,27 +16,35 @@ interface OverridesPanelProps {
  * Panel showing the 5 most recent override events.
  */
 export function OverridesPanel({ filters }: OverridesPanelProps) {
+	const skeletonRowIds = [
+		"override-skeleton-1",
+		"override-skeleton-2",
+		"override-skeleton-3",
+	];
+
 	const { data, isLoading } = useQuery(
 		recentOverridesQueryOptions({
+			repo: filters.repo,
 			timeRange: filters.timeRange,
 			riskLevels: filters.riskLevels,
+			actionTypes: filters.actionTypes,
 			fileFilter: filters.fileFilter,
 		}),
 	);
 
 	return (
-		<Card data-testid="overrides-panel" className="h-[375px] flex flex-col">
-			<CardHeader className="pb-3 flex-shrink-0">
+		<Card data-testid="overrides-panel" className="h-93.75 flex flex-col">
+			<CardHeader className="pb-3 shrink-0">
 				<CardTitle className="text-lg">Recent Overrides</CardTitle>
 			</CardHeader>
 			{isLoading ? (
 				<CardContent className="overflow-y-auto flex-1 min-h-0">
 					<div className="space-y-3">
-						{Array.from({ length: 3 }).map((_, i) => (
+						{skeletonRowIds.map((rowId) => (
 							<Skeleton
-								key={i}
+								key={rowId}
 								className="h-16 w-full"
-								data-testid={`override-skeleton-${i}`}
+								data-testid={rowId}
 							/>
 						))}
 					</div>
