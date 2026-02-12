@@ -33,6 +33,7 @@ import tree_sitter_rust
 import tree_sitter_c
 
 from models.edge_types import EdgeType
+from services.scip.scip_symbol_parser import determine_symbol_type, SymbolType
 
 logger = logging.getLogger(__name__)
 
@@ -240,7 +241,7 @@ class FileASTCache:
 
 # Parent node types that indicate a CALL context
 CALL_PARENTS: dict[str, set[str]] = {
-    "py":   {"call", "argument_list"},
+    "py":   {"call"},
     "ts":   {"call_expression", "arguments", "new_expression"},
     "tsx":  {"call_expression", "arguments", "new_expression"},
     "js":   {"call_expression", "arguments", "new_expression"},
@@ -454,6 +455,12 @@ def classify_syntactic_context(
     for i, at in enumerate(ancestor_types):
         if at in call_set:
             if _is_callee_position(node, ancestors[i], lang_key):
+                # Node is in callee position — but check if it's a namespace
+                # qualifier rather than the function itself.
+                # E.g. Config.from_dict(data): Config is in callee position
+                # but is the object of an attribute, not the function called.
+                if _is_callee_qualifier(node, ancestors, i):
+                    return SyntacticContext.ATTRIBUTE_ACCESS
                 return SyntacticContext.CALL_EXPRESSION
             else:
                 return SyntacticContext.ARGUMENT
@@ -509,9 +516,10 @@ def resolve_edge_type(
     if symbol_roles & ROLE_IMPORT:
         return EdgeType.IMPORT
 
-    # Determine symbol kind from SCIP ID
-    is_class_symbol = target_symbol.rstrip('.').endswith('#')
-    is_function_symbol = '().' in target_symbol
+    # Determine symbol kind from canonical SCIP parser
+    symbol_type = determine_symbol_type(target_symbol)
+    is_class_symbol = symbol_type == SymbolType.CLASS
+    is_function_symbol = symbol_type in (SymbolType.FUNCTION, SymbolType.METHOD)
 
     # Direct mapping for contexts that don't depend on symbol kind
     context_to_edge = {
@@ -549,12 +557,46 @@ def _is_callee_position(node: Node, call_node: Node, lang_key: str) -> bool:
     """
     Determine if `node` is in the callee (function) position of a call,
     as opposed to being an argument.
+
+    Also treats generator_expression as an argument position — in Python,
+    `sum(x for x in items)` places the generator_expression directly as a
+    child of `call` with no wrapping `argument_list`.
     """
     for child in call_node.children:
-        if child.type in ("argument_list", "arguments", "actual_parameters"):
+        if child.type in ("argument_list", "arguments", "actual_parameters",
+                          "generator_expression"):
             if _is_descendant_of(node, child):
                 return False
     return True
+
+
+def _is_callee_qualifier(node: Node, ancestors: list, call_ancestor_idx: int) -> bool:
+    """
+    Check if node is a namespace qualifier in a callee expression, not the
+    function/method being called.
+
+    In `Config.from_dict(data)`, the callee is the `attribute` node
+    `Config.from_dict`. `Config` is the *object* (left side) of that attribute
+    — a namespace qualifier. `from_dict` is the actual function name.
+
+    Returns True when the node is the object/qualifier, False when it's the
+    function name or there is no attribute between node and the call.
+    """
+    _attribute_types = {
+        "attribute", "member_expression", "field_expression",
+        "field_access", "selector_expression",
+    }
+    for i in range(call_ancestor_idx):
+        if ancestors[i].type in _attribute_types:
+            attr_node = ancestors[i]
+            # Use Tree-sitter field names: "object" (Python/JS) or first child
+            obj = attr_node.child_by_field_name("object")
+            if obj is not None:
+                return _is_descendant_of(node, obj)
+            # Fallback: first child is typically the object
+            if attr_node.child_count > 0:
+                return _is_descendant_of(node, attr_node.children[0])
+    return False
 
 
 def _is_descendant_of(node: Node, potential_ancestor: Node) -> bool:

@@ -513,8 +513,10 @@ class DependencyTracker:
                 if not target_symbol:
                     continue
 
-                # Filter: only track calls to methods/functions (not variable reads)
-                if not is_method_or_function_symbol(target_symbol) and not is_class_symbol(target_symbol):
+                # Filter: only track calls to methods/functions/classes (not variable reads)
+                from services.scip.scip_symbol_parser import determine_symbol_type, SymbolType
+                target_sym_type = determine_symbol_type(target_symbol)
+                if target_sym_type not in (SymbolType.FUNCTION, SymbolType.METHOD, SymbolType.CLASS):
                     continue
 
                 # Get line and column number of the reference
@@ -611,16 +613,20 @@ class DependencyTracker:
         symbol_roles: int
     ) -> str:
         """Determine dependency type based on target symbol structure (legacy heuristic fallback)."""
+        from services.scip.scip_symbol_parser import determine_symbol_type, SymbolType
+
         # Import
         if symbol_roles & SCIPSymbolRole.IMPORT:
             return EdgeType.IMPORT
 
-        # Class instantiation (target is a class)
-        if is_class_symbol(target_symbol):
+        symbol_type = determine_symbol_type(target_symbol)
+
+        # Class instantiation (target is a class) — best guess without AST context
+        if symbol_type == SymbolType.CLASS:
             return EdgeType.INSTANTIATION
 
         # Method/function call
-        if is_method_or_function_symbol(target_symbol):
+        if symbol_type in (SymbolType.FUNCTION, SymbolType.METHOD):
             return EdgeType.CALL
 
         # Default to reference

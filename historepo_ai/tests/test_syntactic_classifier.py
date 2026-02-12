@@ -324,6 +324,253 @@ class TestFileASTCache:
         assert result is None
 
 
+# ─── Regression Tests: Misclassification Patterns ─────────────────────────────
+
+class TestIsinstanceNotInstantiation:
+    """
+    Regression: isinstance(x, ClassName) must NOT classify ClassName as INSTANTIATION.
+
+    Root cause: "argument_list" in Python CALL_PARENTS caused _is_callee_position()
+    to receive the argument_list node as the "call node", find no nested argument_list
+    child, and return True (callee). This made class arguments inside isinstance()
+    appear as CALL_EXPRESSION → INSTANTIATION.
+
+    Fix: Remove "argument_list" from Python CALL_PARENTS so only "call" is matched.
+    _is_callee_position then correctly identifies the class as an argument.
+    """
+
+    ISINSTANCE_CODE = """\
+class Position:
+    pass
+
+class Velocity:
+    pass
+
+def check(obj):
+    if isinstance(obj, Position):
+        return True
+    if isinstance(obj, (Position, Velocity)):
+        return True
+    if issubclass(type(obj), Position):
+        return True
+    return False
+"""
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        self.cache = FileASTCache()
+        self.parsed, self.temp_path = _parse_code(
+            self.cache, self.ISINSTANCE_CODE, ".py"
+        )
+        self.lines = self.ISINSTANCE_CODE.split("\n")
+        yield
+        os.unlink(self.temp_path)
+
+    def test_isinstance_single_class_is_argument(self):
+        """isinstance(obj, Position) → Position is ARGUMENT, not CALL_EXPRESSION."""
+        # Line 7: "    if isinstance(obj, Position):"
+        col = self.lines[7].index("Position")
+        ctx = classify_syntactic_context(self.parsed, 7, col)
+        assert ctx == SyntacticContext.ARGUMENT, (
+            f"isinstance(obj, Position): expected ARGUMENT, got {ctx.value}"
+        )
+
+    def test_isinstance_tuple_class_is_argument(self):
+        """isinstance(obj, (Position, Velocity)) → Position is ARGUMENT."""
+        # Line 9: "    if isinstance(obj, (Position, Velocity)):"
+        col = self.lines[9].index("Position")
+        ctx = classify_syntactic_context(self.parsed, 9, col)
+        assert ctx == SyntacticContext.ARGUMENT, (
+            f"isinstance tuple Position: expected ARGUMENT, got {ctx.value}"
+        )
+
+    def test_isinstance_tuple_second_class_is_argument(self):
+        """isinstance(obj, (Position, Velocity)) → Velocity is ARGUMENT."""
+        col = self.lines[9].index("Velocity")
+        ctx = classify_syntactic_context(self.parsed, 9, col)
+        assert ctx == SyntacticContext.ARGUMENT, (
+            f"isinstance tuple Velocity: expected ARGUMENT, got {ctx.value}"
+        )
+
+    def test_issubclass_class_is_argument(self):
+        """issubclass(type(obj), Position) → Position is ARGUMENT."""
+        # Line 11: "    if issubclass(type(obj), Position):"
+        col = self.lines[11].index("Position")
+        ctx = classify_syntactic_context(self.parsed, 11, col)
+        assert ctx == SyntacticContext.ARGUMENT, (
+            f"issubclass Position: expected ARGUMENT, got {ctx.value}"
+        )
+
+    def test_isinstance_class_edge_type_is_argument(self):
+        """End-to-end: isinstance class ref → EdgeType.ARGUMENT (not INSTANTIATION)."""
+        col = self.lines[7].index("Position")
+        ctx = classify_syntactic_context(self.parsed, 7, col)
+        edge = resolve_edge_type(
+            ctx,
+            "scip-python python . 1.0 `myapp.models`/Position#",
+            0,
+        )
+        assert edge == EdgeType.ARGUMENT, (
+            f"isinstance end-to-end: expected argument, got {edge}"
+        )
+
+
+class TestEnumAttributeNotInstantiation:
+    """
+    Regression: MyEnum.VALUE must NOT classify MyEnum as INSTANTIATION.
+
+    The class reference is used as a namespace for attribute access, not as a
+    constructor call.
+    """
+
+    ENUM_CODE = """\
+from enum import Enum
+
+class ChangeStatus(Enum):
+    ADDED = "added"
+    MODIFIED = "modified"
+    DELETED = "deleted"
+
+def summarize(changes):
+    added = sum(1 for c in changes if c.status == ChangeStatus.ADDED)
+    deleted = sum(1 for c in changes if c.status == ChangeStatus.DELETED)
+    return {"added": added, "deleted": deleted}
+
+result = ChangeStatus.MODIFIED
+"""
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        self.cache = FileASTCache()
+        self.parsed, self.temp_path = _parse_code(
+            self.cache, self.ENUM_CODE, ".py"
+        )
+        self.lines = self.ENUM_CODE.split("\n")
+        yield
+        os.unlink(self.temp_path)
+
+    def test_enum_member_access_is_attribute(self):
+        """ChangeStatus.ADDED → ChangeStatus is ATTRIBUTE_ACCESS or ARGUMENT."""
+        # Line 8: "    added = sum(1 for c in changes if c.status == ChangeStatus.ADDED)"
+        col = self.lines[8].index("ChangeStatus")
+        ctx = classify_syntactic_context(self.parsed, 8, col)
+        assert ctx in (SyntacticContext.ATTRIBUTE_ACCESS, SyntacticContext.ARGUMENT), (
+            f"ChangeStatus.ADDED: expected ATTRIBUTE_ACCESS or ARGUMENT, got {ctx.value}"
+        )
+        assert ctx != SyntacticContext.CALL_EXPRESSION, (
+            "ChangeStatus.ADDED must NOT be classified as CALL_EXPRESSION"
+        )
+
+    def test_enum_member_simple_access(self):
+        """ChangeStatus.MODIFIED (outside call) → ATTRIBUTE_ACCESS."""
+        # Line 12: "result = ChangeStatus.MODIFIED"
+        col = self.lines[12].index("ChangeStatus")
+        ctx = classify_syntactic_context(self.parsed, 12, col)
+        assert ctx == SyntacticContext.ATTRIBUTE_ACCESS, (
+            f"ChangeStatus.MODIFIED: expected ATTRIBUTE_ACCESS, got {ctx.value}"
+        )
+
+    def test_enum_edge_type_not_instantiation(self):
+        """End-to-end: enum member access → NOT EdgeType.INSTANTIATION."""
+        col = self.lines[12].index("ChangeStatus")
+        ctx = classify_syntactic_context(self.parsed, 12, col)
+        edge = resolve_edge_type(
+            ctx,
+            "scip-python python . 1.0 `myapp.models`/ChangeStatus#",
+            0,
+        )
+        assert edge != EdgeType.INSTANTIATION, (
+            f"ChangeStatus.MODIFIED end-to-end: got instantiation, expected attribute_access"
+        )
+        assert edge == EdgeType.ATTRIBUTE_ACCESS
+
+
+class TestClassMethodCallNotInstantiation:
+    """
+    Regression: ClassName.classmethod() must NOT classify ClassName as INSTANTIATION.
+
+    The class reference is used as a namespace for a static/class method call.
+    """
+
+    CLASSMETHOD_CODE = """\
+class Config:
+    @classmethod
+    def from_dict(cls, data):
+        return cls(**data)
+
+    @staticmethod
+    def default():
+        return Config()
+
+def process(data):
+    cfg = Config.from_dict(data)
+    default = Config.default()
+    instance = Config()
+    return cfg, default, instance
+"""
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        self.cache = FileASTCache()
+        self.parsed, self.temp_path = _parse_code(
+            self.cache, self.CLASSMETHOD_CODE, ".py"
+        )
+        self.lines = self.CLASSMETHOD_CODE.split("\n")
+        yield
+        os.unlink(self.temp_path)
+
+    def test_classmethod_call_is_attribute_access(self):
+        """Config.from_dict(data) → Config is ATTRIBUTE_ACCESS."""
+        # Line 10: "    cfg = Config.from_dict(data)"
+        col = self.lines[10].index("Config")
+        ctx = classify_syntactic_context(self.parsed, 10, col)
+        assert ctx == SyntacticContext.ATTRIBUTE_ACCESS, (
+            f"Config.from_dict: expected ATTRIBUTE_ACCESS, got {ctx.value}"
+        )
+
+    def test_staticmethod_call_is_attribute_access(self):
+        """Config.default() → Config is ATTRIBUTE_ACCESS."""
+        # Line 11: "    default = Config.default()"
+        col = self.lines[11].index("Config")
+        ctx = classify_syntactic_context(self.parsed, 11, col)
+        assert ctx == SyntacticContext.ATTRIBUTE_ACCESS, (
+            f"Config.default: expected ATTRIBUTE_ACCESS, got {ctx.value}"
+        )
+
+    def test_direct_constructor_still_call_expression(self):
+        """Config() → Config is CALL_EXPRESSION (genuine instantiation)."""
+        # Line 12: "    instance = Config()"
+        col = self.lines[12].index("Config")
+        ctx = classify_syntactic_context(self.parsed, 12, col)
+        assert ctx == SyntacticContext.CALL_EXPRESSION, (
+            f"Config(): expected CALL_EXPRESSION, got {ctx.value}"
+        )
+
+    def test_direct_constructor_edge_type_is_instantiation(self):
+        """End-to-end: Config() → EdgeType.INSTANTIATION (still correct)."""
+        col = self.lines[12].index("Config")
+        ctx = classify_syntactic_context(self.parsed, 12, col)
+        edge = resolve_edge_type(
+            ctx,
+            "scip-python python . 1.0 `myapp.config`/Config#",
+            0,
+        )
+        assert edge == EdgeType.INSTANTIATION
+
+    def test_classmethod_edge_type_not_instantiation(self):
+        """End-to-end: Config.from_dict() → NOT INSTANTIATION."""
+        col = self.lines[10].index("Config")
+        ctx = classify_syntactic_context(self.parsed, 10, col)
+        edge = resolve_edge_type(
+            ctx,
+            "scip-python python . 1.0 `myapp.config`/Config#",
+            0,
+        )
+        assert edge == EdgeType.ATTRIBUTE_ACCESS, (
+            f"Config.from_dict end-to-end: expected attribute_access, got {edge}"
+        )
+
+
 # ─── EdgeType Constants Tests ────────────────────────────────────────────────
 
 class TestEdgeTypeConstants:
