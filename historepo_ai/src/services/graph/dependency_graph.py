@@ -153,20 +153,38 @@ class RustworkxDependencyGraph:
     def _is_external_symbol(self, symbol_id: str) -> bool:
         """
         Check if a symbol is external (from stdlib or third-party).
-        
+
         External symbols are "Boundary Nodes" - we track inheritance TO them
         but don't traverse INTO their hierarchy.
-        
+
         Examples:
             Local:    "scip-python python . 1.0.0 `myapp.models`/User#"
             External: "scip-python python pydantic 1.0 `pydantic`/BaseModel#"
         """
-        # Local project symbols have these prefixes
-        is_local = (
-            symbol_id.startswith("scip-python python local") or
-            symbol_id.startswith("scip-python python . ")
+        # Python local project symbols
+        if symbol_id.startswith("scip-python python . "):
+            return False
+        if symbol_id.startswith("scip-python python local"):
+            return False
+
+        # TypeScript / JavaScript project workspace symbols
+        _TS_RUNTIME = (
+            "scip-typescript npm typescript ",
+            "scip-typescript npm @types/",
+            "scip-javascript npm typescript ",
         )
-        return not is_local
+        if symbol_id.startswith(("scip-typescript npm ", "scip-javascript npm ")):
+            for rt in _TS_RUNTIME:
+                if symbol_id.startswith(rt):
+                    return True  # runtime/stdlib = external
+            return False  # workspace package = local
+
+        # Local variable references
+        if symbol_id.startswith("local "):
+            return False
+
+        # Everything else (Python stdlib, third-party) is external
+        return True
     
     def add_symbol(
         self,

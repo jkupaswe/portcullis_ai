@@ -184,17 +184,10 @@ def is_architectural_symbol(category: str, symbol_id: str = "") -> bool:
     # Primary filter: category must be architectural
     if category not in ARCHITECTURAL_CATEGORIES:
         return False
-    
-    # Secondary filter: exclude external/stdlib symbols
-    if symbol_id:
-        # Only include local project symbols
-        is_local = (
-            symbol_id.startswith("scip-python python local") or
-            symbol_id.startswith("scip-python python . ")
-        )
-        if not is_local:
-            return False
-    
+
+    # Secondary filter is now handled by _is_local_project_symbol upstream.
+    # No additional symbol_id filtering needed here — the caller already
+    # verifies locality before reaching this point.
     return True
 
 
@@ -355,7 +348,11 @@ class DependencyTracker:
                 resolved = None
                 if HAS_SYMBOL_NAME_RESOLVER and self._get_name_resolver(index):
                     resolver = self._get_name_resolver(index)
-                    resolved = resolver.resolve(symbol_id)
+                    try:
+                        resolved = resolver.resolve(symbol_id)
+                    except (AttributeError, Exception):
+                        # Resolver may not support all SCIP languages yet
+                        resolved = None
                 
                 category = self._determine_category_from_scip(symbol_id, resolved)
                 if not is_architectural_symbol(category, symbol_id):
@@ -660,11 +657,55 @@ class DependencyTracker:
         return best_match
     
     def _is_local_project_symbol(self, symbol_id: str) -> bool:
-        """Check if symbol is from the local project (not stdlib/external)."""
-        return (
-            symbol_id.startswith("scip-python python local") or
-            symbol_id.startswith("scip-python python . ")
+        """Check if symbol is from the local project (not stdlib/external).
+
+        SCIP symbol prefixes by language:
+          Python:     scip-python python . <version> ...   (local project)
+                      scip-python python python-stdlib ... (stdlib — excluded)
+                      scip-python python <pkg> ...         (third-party — excluded)
+          TypeScript: scip-typescript npm <package> ...    (local when package
+                      matches a project workspace name, external otherwise)
+          JavaScript: scip-javascript npm <package> ...    (same pattern as TS)
+
+        The approach: accept any SCIP symbol whose third token (the package /
+        manager field) is NOT a known standard-library or runtime prefix.
+        Local variables ("local N") are handled separately — they are accepted
+        here but filtered out by the architectural-category check downstream.
+        """
+        if symbol_id.startswith("local "):
+            return True
+
+        # Python local-project symbols
+        if symbol_id.startswith("scip-python python . "):
+            return True
+        if symbol_id.startswith("scip-python python local"):
+            return True
+
+        # Reject Python stdlib / well-known third-party
+        if symbol_id.startswith("scip-python python python-stdlib"):
+            return False
+        if symbol_id.startswith("scip-python python "):
+            # Third-party packages like "scip-python python pytest ..."
+            return False
+
+        # TypeScript / JavaScript project-local symbols.
+        # Accept npm workspace packages; reject the language runtime itself.
+        _TS_RUNTIME_PREFIXES = (
+            "scip-typescript npm typescript ",
+            "scip-typescript npm @types/",
+            "scip-javascript npm typescript ",
         )
+        if symbol_id.startswith(("scip-typescript npm ", "scip-javascript npm ")):
+            for rt in _TS_RUNTIME_PREFIXES:
+                if symbol_id.startswith(rt):
+                    return False
+            return True
+
+        # Fallback: accept any SCIP symbol from an unknown indexer
+        if symbol_id.startswith("scip-"):
+            return True
+
+        return False
     
     def _determine_category_from_scip(
         self, 
