@@ -50,6 +50,12 @@ from .worktree_manager import WorktreeManager, WorktreeError
 from .worktree_indexer import WorktreeIndexer, WorktreeIndexTask, WorktreeIndexResult
 from .git_diff_utils import GitDiffUtils, FileDiffInfo
 from services.graph.commit_graph_manager import CommitGraphManager
+from services.graph.syntactic_context_classifier import (
+    FileASTCache,
+    classify_syntactic_context,
+    resolve_edge_type,
+)
+from services.graph.enrichment_telemetry import EnrichmentTelemetry
 from telemetry import telemetry
 
 try:
@@ -1905,7 +1911,7 @@ class TemporalSCIPService:
         index: Dict[str, Any],
         commit_hash: str
     ) -> List[DependencyEdge]:
-        """Extract dependency edges from a SCIP index."""
+        """Extract dependency edges from a SCIP index with tree-sitter enrichment."""
         import sys
         from collections import Counter
 
@@ -1917,6 +1923,11 @@ class TemporalSCIPService:
 
         # Cache resolved names from the index
         cached_resolved_names = index.get("_resolved_names", {})
+
+        # Initialize tree-sitter AST cache for syntactic context classification
+        enrichment_telemetry = EnrichmentTelemetry()
+        ast_cache = FileASTCache(max_size=8, telemetry=enrichment_telemetry)
+        repo_root = self.repo_path
 
         # SCIP role bits
         ROLE_DEFINITION = 1 << 0       # 1
@@ -1977,12 +1988,18 @@ class TemporalSCIPService:
 
         # Initialize counters
         stats = Counter()
-        
+        previous_file_path = None
+
         documents = index.get("documents", [])
 
         for doc in documents:
             file_path = doc.get("relative_path", "")
             file_definitions = definitions_by_file.get(file_path, [])
+
+            # Evict previous file from AST cache when moving to next document
+            if previous_file_path and previous_file_path != file_path:
+                ast_cache.evict(previous_file_path)
+            previous_file_path = file_path
             
             for occ in doc.get("occurrences", []):
                 stats['total_occs'] += 1
@@ -2018,17 +2035,28 @@ class TemporalSCIPService:
 
                 stats['references'] += 1
 
-                # Determine dependency type
-                if is_import:
-                    dep_type = "import"
-                else:
-                    dep_type = "call"
-                
                 # =========================================================================
                 # Find enclosing symbol using FULL SCIP ID
                 # =========================================================================
                 range_data = occ.get("range", [0, 0, 0])
                 occ_line = range_data[0] if range_data else 0
+                occ_col = range_data[1] if isinstance(range_data, list) and len(range_data) >= 2 else None
+
+                # Determine dependency type via tree-sitter AST context
+                if is_import:
+                    dep_type = "import"
+                elif occ_col is not None:
+                    parsed_file = ast_cache.get_or_parse(file_path, repo_root)
+                    if parsed_file is not None:
+                        ctx = classify_syntactic_context(
+                            parsed_file, occ_line, occ_col,
+                            telemetry=enrichment_telemetry,
+                        )
+                        dep_type = resolve_edge_type(ctx, symbol_id, roles)
+                    else:
+                        dep_type = "call"
+                else:
+                    dep_type = "call"
                 
                 source_symbol = self._find_enclosing_symbol_scip_id(
                     file_definitions,
@@ -2084,14 +2112,23 @@ class TemporalSCIPService:
         print(f"[TemporalSCIP]   - Local vars skipped: {stats['local_skipped']}", file=sys.stderr)
         print(f"[TemporalSCIP]   - Fallback to module: {stats['fallback_to_module']}", file=sys.stderr)
         print(f"[TemporalSCIP]   - Unique edges: {len(dependencies)}", file=sys.stderr)
-        
+
+        # Log edge type distribution from tree-sitter enrichment
+        edge_type_counts = Counter(e.dependency_type for e in dependencies)
+        print(f"[TemporalSCIP]   - Edge type distribution:", file=sys.stderr)
+        for etype, count in edge_type_counts.most_common():
+            print(f"[TemporalSCIP]       {etype}: {count}", file=sys.stderr)
+
+        # Cleanup AST cache
+        ast_cache.clear()
+
         # DEBUG: Sample some edge source symbols to verify format
         if dependencies:
             sample_sources = [e.source_symbol for e in dependencies[:5]]
             print(f"[TemporalSCIP]   - Sample source symbols:", file=sys.stderr)
             for src in sample_sources:
                 print(f"[TemporalSCIP]       {src[:70]}...", file=sys.stderr)
-        
+
         return dependencies
     
     async def _track_dependency_evolution(
