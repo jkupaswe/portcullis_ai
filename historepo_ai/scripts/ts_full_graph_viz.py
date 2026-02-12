@@ -548,15 +548,22 @@ async def run(target_file: str, output_path: str):
         if info["count"] > 1:
             label_text += f" (x{info['count']})"
 
-        dot.edge(
-            dot_safe_id(src), dot_safe_id(tgt),
+        # Contract surface edges get thicker lines and larger labels
+        is_contract_surface = dep_type in ("parameter_type", "return_type")
+        pw = "2.5" if is_contract_surface else ("1.5" if dep_type in ("inheritance", "instantiation") else "1.0")
+        fs = "10" if is_contract_surface else None  # default inherits from edge_attr
+
+        edge_attrs = dict(
             label=f"  {label_text}  ",
             color=color,
             fontcolor=color,
             style=style,
-            penwidth="1.5" if dep_type in ("inheritance", "instantiation") else "1.0",
+            penwidth=pw,
             arrowsize="0.8",
         )
+        if fs:
+            edge_attrs["fontsize"] = fs
+        dot.edge(dot_safe_id(src), dot_safe_id(tgt), **edge_attrs)
 
     # Render
     dot.render(output_path, cleanup=True)
