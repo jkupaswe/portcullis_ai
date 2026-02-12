@@ -42,6 +42,7 @@ class BreakingChangeRiskEngine:
     
     # Interaction multipliers (justified, not magic)
     SUBCLASS_MULTIPLIER = 2.0      # Breaking base class cascades to all children
+    CONTRACT_SURFACE_MULTIPLIER = 1.8  # Parameter/return type changes often break callers
     CALL_MULTIPLIER = 1.0          # Standard call-site breakage
     IMPORT_ONLY_MULTIPLIER = 0.5   # Imports often just re-export
     TYPE_REF_MULTIPLIER = 0.3      # Type annotations rarely break runtime
@@ -100,15 +101,19 @@ class BreakingChangeRiskEngine:
         # === Step 3: Calculate Interaction Multiplier ===
         # Aggregate edge types into broader categories for risk calculation:
         # call-like = call + instantiation + argument
-        # type-ref-like = type_reference + return_type + implementation
+        # contract-surface = parameter_type + return_type (breaks callers)
+        # type-ref-like = type_reference + implementation (body-internal)
         call_like_count = (
             edge_counts.get("call", 0)
             + edge_counts.get("instantiation", 0)
             + edge_counts.get("argument", 0)
         )
+        contract_surface_count = (
+            edge_counts.get("parameter_type", 0)
+            + edge_counts.get("return_type", 0)
+        )
         type_ref_like_count = (
             edge_counts.get("type_reference", 0)
-            + edge_counts.get("return_type", 0)
             + edge_counts.get("implementation", 0)
         )
         interaction_mult = self._calculate_interaction_multiplier(
@@ -116,6 +121,7 @@ class BreakingChangeRiskEngine:
             call_count=call_like_count,
             import_count=edge_counts.get("import", 0),
             type_ref_count=type_ref_like_count,
+            contract_surface_count=contract_surface_count,
             change_type=change_type
         )
         
@@ -186,10 +192,15 @@ class BreakingChangeRiskEngine:
         call_count: int,
         import_count: int,
         type_ref_count: int,
-        change_type: ChangeType
+        contract_surface_count: int = 0,
+        change_type: ChangeType = ChangeType.MODIFIED,
     ) -> float:
         """
         Calculate severity multiplier based on HOW the symbol is used.
+
+        Contract surface edges (parameter_type + return_type) are weighted
+        higher than body-internal type references because parameter/return
+        type changes break downstream callers.
         """
         # Subclasses are the most severe - breaking cascades
         if subclass_count > 0:
@@ -207,11 +218,17 @@ class BreakingChangeRiskEngine:
         if call_count > 0:
             return base * self.CALL_MULTIPLIER
 
+        # Contract surface edges (parameter_type, return_type) — higher risk
+        # than body-internal type refs. A parameter type change breaks every
+        # caller; a return type change breaks every consumer.
+        if contract_surface_count > 0:
+            return base * self.CONTRACT_SURFACE_MULTIPLIER
+
         # Import-only is less severe
         if import_count > 0 and call_count == 0:
             return base * self.IMPORT_ONLY_MULTIPLIER
 
-        # Type references only (includes return_type, type_reference)
+        # Body-internal type references only
         if type_ref_count > 0:
             return base * self.TYPE_REF_MULTIPLIER
 

@@ -36,7 +36,7 @@ class DependencyType(Enum):
     IMPLEMENTATION = "implementation"
     TYPE_REFERENCE = "type_reference"
     INSTANTIATION = "instantiation"
-    PARAMETER = "parameter"
+    PARAMETER_TYPE = "parameter_type"
     RETURN_TYPE = "return_type"
 
 

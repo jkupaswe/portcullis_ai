@@ -178,6 +178,161 @@ class TestPythonContainerNodes:
         )
 
 
+# -- Parameter Node Type Canaries -------------------------------------------
+
+
+class TestPythonParameterNodeCanaries:
+    """Verify tree-sitter-python produces expected parameter node types."""
+
+    def test_typed_parameter_node_exists(self):
+        """Verify 'typed_parameter' node type exists in Python grammar."""
+        import tree_sitter_python
+        from tree_sitter import Language, Parser
+
+        parser = Parser()
+        parser.language = Language(tree_sitter_python.language())
+
+        tree = parser.parse(b"def foo(x: int): pass\n")
+
+        # Walk tree to find typed_parameter
+        found = _find_node_type(tree.root_node, "typed_parameter")
+        assert found, (
+            "Expected 'typed_parameter' node in AST for 'def foo(x: int)'. "
+            "tree-sitter-python grammar may have changed. "
+            "Update PARAMETER_NODE_TYPES['py'] and this test."
+        )
+
+    def test_typed_default_parameter_node_exists(self):
+        """Verify 'typed_default_parameter' node type exists in Python grammar."""
+        import tree_sitter_python
+        from tree_sitter import Language, Parser
+
+        parser = Parser()
+        parser.language = Language(tree_sitter_python.language())
+
+        tree = parser.parse(b'def foo(x: int = 5): pass\n')
+
+        found = _find_node_type(tree.root_node, "typed_default_parameter")
+        assert found, (
+            "Expected 'typed_default_parameter' node in AST for 'def foo(x: int = 5)'. "
+            "tree-sitter-python grammar may have changed. "
+            "Update PARAMETER_NODE_TYPES['py'] and this test."
+        )
+
+
+class TestTypeScriptParameterNodeCanaries:
+    """Verify tree-sitter-typescript produces expected parameter node types."""
+
+    def test_required_parameter_node_exists(self):
+        """Verify 'required_parameter' node type exists in TypeScript grammar."""
+        import tree_sitter_typescript
+        from tree_sitter import Language, Parser
+
+        parser = Parser()
+        parser.language = Language(tree_sitter_typescript.language_typescript())
+
+        tree = parser.parse(b"function foo(x: number): void {}\n")
+
+        found = _find_node_type(tree.root_node, "required_parameter")
+        assert found, (
+            "Expected 'required_parameter' node in AST for 'function foo(x: number)'. "
+            "tree-sitter-typescript grammar may have changed. "
+            "Update PARAMETER_NODE_TYPES['ts'] and this test."
+        )
+
+    def test_optional_parameter_node_exists(self):
+        """Verify 'optional_parameter' node type exists in TypeScript grammar."""
+        import tree_sitter_typescript
+        from tree_sitter import Language, Parser
+
+        parser = Parser()
+        parser.language = Language(tree_sitter_typescript.language_typescript())
+
+        tree = parser.parse(b"function foo(x?: number): void {}\n")
+
+        found = _find_node_type(tree.root_node, "optional_parameter")
+        assert found, (
+            "Expected 'optional_parameter' node in AST for 'function foo(x?: number)'. "
+            "tree-sitter-typescript grammar may have changed. "
+            "Update PARAMETER_NODE_TYPES['ts'] and this test."
+        )
+
+    def test_type_annotation_after_params_is_return(self):
+        """Verify return type annotation is sibling after formal_parameters."""
+        import tree_sitter_typescript
+        from tree_sitter import Language, Parser
+
+        parser = Parser()
+        parser.language = Language(tree_sitter_typescript.language_typescript())
+
+        tree = parser.parse(b"function foo(x: number): string { return ''; }\n")
+
+        func_node = tree.root_node.children[0]
+        assert func_node.type == "function_declaration"
+
+        # Find formal_parameters and the return type annotation
+        formal_params = None
+        return_type_annotation = None
+        for child in func_node.children:
+            if child.type == "formal_parameters":
+                formal_params = child
+            elif child.type == "type_annotation" and formal_params is not None:
+                # type_annotation AFTER formal_parameters = return type
+                return_type_annotation = child
+
+        assert formal_params is not None, "Expected formal_parameters in function_declaration"
+        assert return_type_annotation is not None, (
+            "Expected type_annotation after formal_parameters for return type"
+        )
+        # The return type annotation should NOT be inside formal_parameters
+        assert not _is_child_of(return_type_annotation, formal_params)
+
+
+class TestParameterNodeTypesConsistency:
+    """Verify PARAMETER_NODE_TYPES mapping is consistent."""
+
+    def test_python_parameter_types_match(self):
+        from models.node_types import PARAMETER_NODE_TYPES
+
+        expected = {"typed_parameter", "typed_default_parameter"}
+        actual = PARAMETER_NODE_TYPES.get("py", set())
+        assert actual == expected, (
+            f"PARAMETER_NODE_TYPES['py'] is {actual}, expected {expected}."
+        )
+
+    def test_typescript_parameter_types_match(self):
+        from models.node_types import PARAMETER_NODE_TYPES
+
+        expected = {"required_parameter", "optional_parameter"}
+        actual = PARAMETER_NODE_TYPES.get("ts", set())
+        assert actual == expected, (
+            f"PARAMETER_NODE_TYPES['ts'] is {actual}, expected {expected}."
+        )
+
+
+# -- Helper ----------------------------------------------------------------
+
+
+def _find_node_type(node, target_type):
+    """Recursively find if a node of the given type exists in the tree."""
+    if node.type == target_type:
+        return True
+    for child in node.children:
+        if _find_node_type(child, target_type):
+            return True
+    return False
+
+
+def _is_child_of(node, potential_parent):
+    """Check if node is a child (any depth) of potential_parent."""
+    current = node.parent
+    while current is not None:
+        if current.id == potential_parent.id:
+            return True
+        current = current.parent
+    return False
+
+
 # -- Cross-Language Consistency --------------------------------------------
 
 

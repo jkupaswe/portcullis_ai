@@ -21,6 +21,7 @@ class EdgeType:
 
     # ── Tier 2: Newly produced by Tree-sitter enrichment ─────────────────
     TYPE_REFERENCE = "type_reference"
+    PARAMETER_TYPE = "parameter_type"
     IMPLEMENTATION = "implementation"
     RETURN_TYPE = "return_type"
     ARGUMENT = "argument"
@@ -34,7 +35,7 @@ class EdgeType:
     # ── All valid edge types (for validation) ────────────────────────────
     ALL = frozenset({
         IMPORT, CALL, INSTANTIATION, INHERITANCE,
-        TYPE_REFERENCE, IMPLEMENTATION, RETURN_TYPE,
+        TYPE_REFERENCE, PARAMETER_TYPE, IMPLEMENTATION, RETURN_TYPE,
         ARGUMENT, ASSIGNMENT, ATTRIBUTE_ACCESS,
         REFERENCE, UNKNOWN,
     })

@@ -36,6 +36,7 @@ class InteractionType(Enum):
     ATTRIBUTE_ACCESS = "attribute_access"
     ASSIGNMENT = "assignment"
     ARGUMENT = "argument"
+    PARAMETER_TYPE = "parameter_type"
     RETURN_TYPE = "return_type"
     UNKNOWN = "unknown"
 

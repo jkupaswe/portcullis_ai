@@ -90,9 +90,10 @@ def decorated():
         assert ctx == SyntacticContext.CALL_EXPRESSION
 
     def test_type_annotation(self):
+        # Line 10: `def process(handler: User) -> None:` — User is a parameter type
         col = self.lines[10].index("User")
         ctx = classify_syntactic_context(self.parsed, 10, col)
-        assert ctx == SyntacticContext.TYPE_ANNOTATION
+        assert ctx == SyntacticContext.PARAMETER_TYPE
 
     def test_decorator(self):
         col = self.lines[13].index("my_decorator")
@@ -166,9 +167,10 @@ function process(handler: User): void {
         assert ctx == SyntacticContext.CALL_EXPRESSION
 
     def test_param_type(self):
+        # Line 19 has a param type annotation — now correctly classified as PARAMETER_TYPE
         col = self.lines[19].index("User")
         ctx = classify_syntactic_context(self.parsed, 19, col)
-        assert ctx == SyntacticContext.TYPE_ANNOTATION
+        assert ctx == SyntacticContext.PARAMETER_TYPE
 
 
 # ─── Edge Type Resolution Tests ──────────────────────────────────────────────

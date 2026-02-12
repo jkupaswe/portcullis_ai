@@ -15,6 +15,7 @@ class DependencyType(Enum):
     INHERITANCE = "inheritance"          # Class extends another class
     INSTANTIATION = "instantiation"      # Object creation (ClassName())
     TYPE_REFERENCE = "type_reference"    # Type annotation only
+    PARAMETER_TYPE = "parameter_type"    # Parameter type annotation (contract surface)
     IMPLEMENTATION = "implementation"    # Implements interface (TS)
     RETURN_TYPE = "return_type"          # Return type annotation
     ARGUMENT = "argument"               # Passed as argument to a call

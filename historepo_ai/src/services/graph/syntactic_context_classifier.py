@@ -33,6 +33,11 @@ import tree_sitter_rust
 import tree_sitter_c
 
 from models.edge_types import EdgeType
+from models.node_types import (
+    PARAMETER_NODE_TYPES,
+    FUNCTION_LIKE_NODES,
+    GENERIC_ARGUMENT_NODES,
+)
 from services.scip.scip_symbol_parser import determine_symbol_type, SymbolType
 
 logger = logging.getLogger(__name__)
@@ -57,6 +62,7 @@ class SyntacticContext(Enum):
     IMPLEMENTS_CLAUSE = "implements_clause"
     ASSIGNMENT_TARGET = "assignment_target"
     ARGUMENT = "argument"
+    PARAMETER_TYPE = "parameter_type"
     RETURN_TYPE = "return_type"
     DECORATOR = "decorator"
     IMPORT_STATEMENT = "import_statement"
@@ -401,30 +407,64 @@ def classify_syntactic_context(
     # distinguished by the field name "return_type" on the parent function_definition.
     # TS/JS: return type uses "type_annotation" (same as param annotations),
     # distinguished by parent being function_declaration/method_definition directly.
-    if lang_key in ("py", "pyi"):
-        for i, ancestor in enumerate(ancestors):
-            if ancestor.type == "type" and ancestor.parent is not None:
-                parent = ancestor.parent
-                if parent.type in ("function_definition", "async_function_definition"):
-                    ret_field = parent.child_by_field_name("return_type")
-                    if ret_field is not None and ret_field.id == ancestor.id:
-                        return SyntacticContext.RETURN_TYPE
-    elif lang_key in ("ts", "tsx", "js", "jsx", "mts", "mjs"):
-        # TS: type_annotation directly under function_declaration/method_definition = return type
-        # TS: type_annotation under required_parameter/optional_parameter = param type
-        for i, ancestor in enumerate(ancestors):
-            if ancestor.type == "type_annotation" and ancestor.parent is not None:
-                parent = ancestor.parent
-                if parent.type in ("function_declaration", "method_definition",
-                                   "arrow_function", "function", "function_signature"):
-                    ret_field = parent.child_by_field_name("return_type")
-                    if ret_field is not None and ret_field.id == ancestor.id:
-                        return SyntacticContext.RETURN_TYPE
-    else:
-        return_type_set = RETURN_TYPE_PARENTS.get(lang_key, set())
-        for at in ancestor_types:
-            if at in return_type_set:
-                return SyntacticContext.RETURN_TYPE
+    #
+    # Generic Exclusion: If the reference is inside type_arguments/type_parameters
+    # (e.g., String in Map<String, Int>), it is NOT the direct return type — it's
+    # a generic argument. The guard prevents String from being classified as
+    # RETURN_TYPE when the outer Map<String, Int> is the actual return type.
+    is_inside_generic = any(a.type in GENERIC_ARGUMENT_NODES for a in ancestors)
+    if not is_inside_generic:
+        if lang_key in ("py", "pyi"):
+            for i, ancestor in enumerate(ancestors):
+                if ancestor.type == "type" and ancestor.parent is not None:
+                    parent = ancestor.parent
+                    if parent.type in ("function_definition", "async_function_definition"):
+                        ret_field = parent.child_by_field_name("return_type")
+                        if ret_field is not None and ret_field.id == ancestor.id:
+                            return SyntacticContext.RETURN_TYPE
+        elif lang_key in ("ts", "tsx", "js", "jsx", "mts", "mjs"):
+            # TS: type_annotation directly under function_declaration/method_definition = return type
+            # TS: type_annotation under required_parameter/optional_parameter = param type
+            for i, ancestor in enumerate(ancestors):
+                if ancestor.type == "type_annotation" and ancestor.parent is not None:
+                    parent = ancestor.parent
+                    if parent.type in ("function_declaration", "method_definition",
+                                       "arrow_function", "function", "function_signature"):
+                        ret_field = parent.child_by_field_name("return_type")
+                        if ret_field is not None and ret_field.id == ancestor.id:
+                            return SyntacticContext.RETURN_TYPE
+        else:
+            return_type_set = RETURN_TYPE_PARENTS.get(lang_key, set())
+            for at in ancestor_types:
+                if at in return_type_set:
+                    return SyntacticContext.RETURN_TYPE
+
+    # ── Priority 3b: PARAMETER TYPE (Contract Surface) ─────────────────
+    # Detects type references inside parameter declarations. These form the
+    # contract surface — changing a parameter type breaks all callers.
+    #
+    # Strategy: Node Set Intersection with Generic Exclusion Guard.
+    # Walk ancestors looking for parameter container nodes. If we hit a
+    # generic argument node first (type_arguments/type_parameters), break
+    # immediately — the type is inside angle brackets (e.g., String in
+    # List<String>) and should be TYPE_REFERENCE regardless of outer context.
+    #
+    # ORDERING INVARIANT: Generic guard MUST precede parameter check.
+    # Without this, String in List<String> walks past type_arguments and
+    # incorrectly hits required_parameter → PARAMETER_TYPE.
+    # Verified by test_generic_parameter_type() in test_parameter_type_classification.py
+    lang_param_containers = PARAMETER_NODE_TYPES.get(lang_key, set())
+    if lang_param_containers:  # Skip entirely for languages with no param types (e.g., JS)
+        is_inside_generic = False
+        for ancestor in ancestors:
+            # Step 0: Generic Exclusion Guard — MUST come before parameter check
+            if ancestor.type in GENERIC_ARGUMENT_NODES:
+                is_inside_generic = True
+                break
+            # Step 1: Parameter container check
+            if ancestor.type in lang_param_containers:
+                return SyntacticContext.PARAMETER_TYPE
+        # If we broke out due to generic, fall through to TYPE_ANNOTATION below
 
     # ── Priority 4: IMPLEMENTS ──────────────────────────────────────────
     # Check implements before inheritance since they're separate clauses
@@ -527,6 +567,7 @@ def resolve_edge_type(
         SyntacticContext.BASE_CLASS_LIST: EdgeType.INHERITANCE,
         SyntacticContext.IMPLEMENTS_CLAUSE: EdgeType.IMPLEMENTATION,
         SyntacticContext.TYPE_ANNOTATION: EdgeType.TYPE_REFERENCE,
+        SyntacticContext.PARAMETER_TYPE: EdgeType.PARAMETER_TYPE,
         SyntacticContext.RETURN_TYPE: EdgeType.RETURN_TYPE,
         SyntacticContext.DECORATOR: EdgeType.CALL,
         SyntacticContext.ASSIGNMENT_TARGET: EdgeType.ASSIGNMENT,
@@ -621,5 +662,46 @@ def _is_lhs_of_assignment(node: Node, assignment_node: Node, lang_key: str) -> b
         return _is_descendant_of(node, first_child)
 
     return False
+
+
+# ─── Contract Surface Telemetry ──────────────────────────────────────────────
+
+def log_classification_distribution(edge_types: list[str], file_path: str) -> None:
+    """
+    Log edge type distribution for monitoring contract surface classification.
+
+    Emits debug-level distribution for all files. Emits a warning if
+    PARAMETER_TYPE exceeds 30% of type-related edges, which may indicate
+    the generic exclusion guard is failing.
+
+    Args:
+        edge_types: List of edge type strings (one per classified edge).
+        file_path: Source file path for context in log messages.
+    """
+    from collections import Counter
+
+    counts = Counter(edge_types)
+    total = sum(counts.values())
+
+    total_type_refs = counts.get("type_reference", 0)
+    total_param_types = counts.get("parameter_type", 0)
+    total_return_types = counts.get("return_type", 0)
+
+    type_related = total_type_refs + total_param_types + total_return_types
+    if type_related > 0:
+        param_ratio = total_param_types / type_related
+        if param_ratio > 0.30:
+            logger.warning(
+                "[ContractSurface] High PARAMETER_TYPE ratio (%.0f%%) "
+                "in %s — possible generic guard failure. "
+                "Distribution: param_type=%d, return_type=%d, type_ref=%d",
+                param_ratio * 100, file_path,
+                total_param_types, total_return_types, total_type_refs,
+            )
+
+    logger.debug(
+        "[ContractSurface] %s: %s (total=%d, param_type=%d, return_type=%d)",
+        file_path, dict(counts), total, total_param_types, total_return_types,
+    )
 
 
