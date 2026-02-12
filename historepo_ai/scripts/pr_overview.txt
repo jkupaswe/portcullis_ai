@@ -1,0 +1,89 @@
+```
+PR: Deterministic Edge Classification via Tree-sitter AST
+
+BEFORE (heuristic only)
+═══════════════════════════════════════════════════════════════
+
+  SCIP Index ──► dependency_tracker ──► DependencyGraph
+  (symbols &      (heuristic guess       (4 edge types:
+   occurrences)    from symbol strings)    call, import,
+                                           instantiation,
+                                           inheritance)
+
+  Problem: ~60% of edges fell into "reference" — no signal
+
+
+AFTER (this PR)
+═══════════════════════════════════════════════════════════════
+
+  SCIP Index ─┐
+              │
+              ▼
+  ┌─────────────────────────────────┐
+  │      dependency_tracker         │  (existing, modified)
+  │                                 │
+  │  for each occurrence:           │
+  │    ┌────────────────────────┐   │
+  │    │ FileASTCache           │◄──── NEW: caches parsed ASTs
+  │    │ (tree-sitter, 9 langs) │   │        per file, LRU eviction
+  │    └──────────┬─────────────┘   │
+  │               │ parsed tree     │
+  │               ▼                 │
+  │    ┌────────────────────────┐   │
+  │    │classify_syntactic_     │◄──── NEW: walks AST ancestors
+  │    │   context()            │   │  at (line,col) to determine
+  │    │                        │   │  syntactic role of reference
+  │    │ Returns SyntacticContext│   │
+  │    │ e.g. PARAMETER_TYPE,   │   │
+  │    │ CALL_EXPRESSION,       │   │
+  │    │ BASE_CLASS_LIST, ...   │   │
+  │    └──────────┬─────────────┘   │
+  │               │                 │
+  │               ▼                 │
+  │    ┌────────────────────────┐   │
+  │    │resolve_edge_type()     │◄──── NEW: merges AST context
+  │    │                        │   │  + SCIP symbol kind into
+  │    │ context + symbol_kind  │   │  final edge type
+  │    │ ──────────────────►    │   │
+  │    │ EdgeType string        │   │
+  │    └──────────┬─────────────┘   │
+  │               │                 │
+  │               ▼                 │
+  └───────── DependencyGraph ───────┘
+                  │
+                  │ 13 edge types (was 4)
+                  ▼
+          ┌───────────────┐
+          │  risk_engine   │◄──── MODIFIED: contract surface
+          │                │      multiplier (1.8x) for
+          │  parameter_type│      parameter_type + return_type
+          │  + return_type │      edges — these break callers
+          │  = 1.8x weight │
+          └───────────────┘
+
+
+NEW EDGE TYPES (Tier 2, via tree-sitter)
+═══════════════════════════════════════════════════════════════
+
+  parameter_type ─── def f(x: Foo)         ─── contract surface
+  return_type    ─── def f() -> Foo        ─── contract surface
+  type_reference ─── x: Dict[str, Foo]     ─── body-internal
+  attribute_access ─ self.foo.bar          ─── member access
+  argument       ─── f(SomeEnum.VALUE)     ─── value flow
+  implementation ─── class C implements I  ─── TS-specific
+  assignment     ─── x = Foo()             ─── LHS target
+  decorator      ─── @app.route           ─── metaprogramming
+
+
+NEW FILES
+═══════════════════════════════════════════════════════════════
+
+  services/graph/
+    syntactic_context_classifier.py  707 lines  ← core classifier
+    enrichment_telemetry.py          143 lines  ← observability
+
+  models/
+    edge_types.py                     46 lines  ← EdgeType constants
+    node_types.py                    211 lines  ← AST node mappings
+                                                  (9 languages)
+```
