@@ -27,6 +27,7 @@ from models.temporal_schemas import (
     BreakingChangeRisk
 )
 from models.edge_types import EdgeType
+from models.node_types import CONTAINER_NODE_TYPES
 from services.git_service import GitService
 from services.breaking_change.schemas import DependencyType
 
@@ -381,18 +382,112 @@ class DependencyTracker:
                     visibility=self._determine_visibility(sym_info)
                 )
                 
+                # ── SCIP Range Interpretation ─────────────────────────────
+                # SCIP uses a compact range format:
+                #   3 elements: [line, startCol, endCol]   — single-line
+                #   4 elements: [startLine, startCol, endLine, endCol] — multi-line
+                #
+                # For single-line ranges, range_data[2] is the end COLUMN
+                # of the definition token (e.g. 24 for "def install_language"),
+                # NOT the end line. We must ask Tree-sitter for the actual
+                # scope boundary.
+                if len(range_data) == 4:
+                    # Multi-line range: range_data[2] IS the end line.
+                    end_line = range_data[2]
+                    hydration_source = "scip_multiline"
+                else:
+                    # Single-line range: range_data[2] is end COLUMN.
+                    # Hydrate from Tree-sitter below.
+                    end_line = None
+                    hydration_source = "pending"
+
+                # ── Tree-sitter Range Hydration ──────────────────────────
+                if end_line is None:
+                    parsed_file = ast_cache.get_or_parse(file_path, repo_root)
+                    if parsed_file is not None:
+                        lang_key = parsed_file.language_key
+                        container_types = CONTAINER_NODE_TYPES.get(lang_key, set())
+
+                        if container_types:
+                            col = range_data[1] if len(range_data) > 1 else 0
+                            point = (line_number, col)
+                            node = parsed_file.tree.root_node.descendant_for_point_range(
+                                point, point
+                            )
+
+                            # Soft retry for offset drift between SCIP and
+                            # Tree-sitter column encoding.
+                            MISS_INDICATORS = {
+                                "module", "program", "comment", "line_comment",
+                                "block_comment", "expression_statement", "ERROR",
+                            }
+                            if node is not None and node.type in MISS_INDICATORS:
+                                retry_succeeded = False
+                                if col > 0:
+                                    retry_node = parsed_file.tree.root_node.descendant_for_point_range(
+                                        (line_number, col - 1), (line_number, col - 1)
+                                    )
+                                    if retry_node is not None and retry_node.type not in MISS_INDICATORS:
+                                        node = retry_node
+                                        retry_succeeded = True
+                                if not retry_succeeded:
+                                    retry_node = parsed_file.tree.root_node.descendant_for_point_range(
+                                        (line_number, col + 1), (line_number, col + 1)
+                                    )
+                                    if retry_node is not None and retry_node.type not in MISS_INDICATORS:
+                                        node = retry_node
+
+                            # Walk up to the nearest container node
+                            if node is not None:
+                                container = node
+                                walk_depth = 0
+                                while container is not None and walk_depth < 10:
+                                    if container.type in container_types:
+                                        end_line = container.end_point[0]
+                                        hydration_source = "tree_sitter"
+                                        break
+                                    container = container.parent
+                                    walk_depth += 1
+
+                # Fallback: generous heuristic if hydration failed
+                if end_line is None:
+                    end_line = line_number + 200
+                    hydration_source = "fallback_heuristic"
+
                 # Track definition for enclosing-symbol lookup
                 definitions_by_file[file_path].append({
                     "symbol_id": symbol_id,
                     "line": line_number,
-                    "end_line": range_data[2] if len(range_data) > 2 else line_number + 50,
-                    "category": category
+                    "end_line": end_line,
+                    "category": category,
+                    "hydration_source": hydration_source,
                 })
         
         # Sort definitions by line for binary search
         for file_path in definitions_by_file:
             definitions_by_file[file_path].sort(key=lambda d: d["line"])
-        
+
+        # ── Hydration Telemetry ──────────────────────────────────────────
+        hydration_counts: Dict[str, int] = {}
+        for file_defs in definitions_by_file.values():
+            for defn in file_defs:
+                src = defn.get("hydration_source", "unknown")
+                hydration_counts[src] = hydration_counts.get(src, 0) + 1
+        total_defs = sum(hydration_counts.values())
+        ts_hydrated = hydration_counts.get("tree_sitter", 0)
+        logger.info(
+            f"[Range Hydration] total_definitions={total_defs} "
+            f"tree_sitter={ts_hydrated} ({ts_hydrated / max(total_defs, 1) * 100:.1f}%) "
+            f"scip_multiline={hydration_counts.get('scip_multiline', 0)} "
+            f"fallback={hydration_counts.get('fallback_heuristic', 0)}"
+        )
+        if total_defs > 0 and ts_hydrated / total_defs < 0.90:
+            logger.warning(
+                f"[Range Hydration] LOW HYDRATION: Only {ts_hydrated / total_defs * 100:.1f}% "
+                f"of definitions hydrated via Tree-sitter. Expected >90%% for supported languages. "
+                f"Check CONTAINER_NODE_TYPES mapping and file readability."
+            )
+
         # ==================== PASS 2: Create Edges from References ====================
         previous_file_path = None
         for doc in index.get("documents", []):
