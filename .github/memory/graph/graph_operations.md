@@ -434,3 +434,45 @@ class CommitGraphManager:
 | `unhashable type: 'dict'` | Treating `most_depended_on` items as strings | They're already dicts - just slice them |
 | Single commit fails | Code required 2+ commits for evolution | Handle `len(commits) == 1` as snapshot case |
 | Graph not persisted | `_persist_graph` was a stub | Implement with `store.save_commit_graph()` |
+
+---
+
+### 16. Package Graph (Option B: Separate Graph)
+
+The package graph is a separate Rustworkx/NetworkX DiGraph stored in
+`_package_graph`, parallel to `_inheritance_graph`. It contains:
+
+- **PACKAGE nodes**: One per discovered package (Python: directory with `__init__.py`, TypeScript: directory with `package.json`)
+- **DEPENDS_ON edges**: Derived from symbol-level cross-package edges, with aggregated type counts
+
+**Key files:**
+- `services/graph/package_discovery.py` - Discovery logic (pure functions, no side effects)
+- `services/graph/dependency_graph.py` - Package graph storage and query methods
+- `models/package_schema.py` - TypedDict contracts for package node/edge metadata
+
+**Key methods:**
+| Method | Returns | Notes |
+|--------|---------|-------|
+| `build_package_graph(pkg_data)` | None | Batch-builds from PackageGraphData |
+| `package_count` | int | Number of packages |
+| `package_edge_count` | int | Number of DEPENDS_ON edges |
+| `get_package_for_symbol(sym_id)` | Optional[str] | Package containing a symbol |
+| `get_package_for_file(file_path)` | Optional[str] | Package containing a file |
+| `get_package_dependencies(pkg_id)` | List[Dict] | Outgoing DEPENDS_ON with type breakdown |
+| `get_package_dependents(pkg_id)` | List[Dict] | Incoming DEPENDS_ON with type breakdown |
+| `get_symbols_in_package(pkg_id)` | List[str] | All symbol IDs in package |
+| `iter_packages()` | Iterator | All (pkg_id, data) tuples |
+| `iter_package_dependencies()` | Iterator | All (source, target, data) tuples |
+
+**Serialization:** Stored as `package_nodes`, `package_edges`, and
+`file_to_package` keys in `to_dict()`. Old graphs without these keys
+load with zero packages (backward compatible).
+
+**Pipeline insertion:** Runs as "Pass 3" in `_build_graph_from_index()`,
+after all symbol nodes and edges. Non-blocking -- failures are logged
+and do not prevent graph construction.
+
+**Edge metadata serialization:** Extra metadata on edges (e.g., `edge_types_aggregated`)
+is serialized under a nested `metadata` key in `to_dict()` and un-nested back into
+the flat edge data dict in `from_dict()`. This prevents key collision in JSON while
+keeping in-memory access simple (`edge_data.get("edge_types_aggregated")`).

@@ -17,6 +17,7 @@ Excludes implementation details:
 - constant: Configuration values
 """
 import logging
+import os
 import sys
 from typing import Dict, List, Optional, Set, Tuple, Any
 from collections import defaultdict
@@ -350,6 +351,7 @@ class DependencyTracker:
                     line_number=line_number,
                     category=category,
                     qualified_name=qualified_name,
+                    module_path=self._extract_module_path(symbol_id, file_path),
                     visibility=self._determine_visibility(sym_info)
                 )
                 
@@ -539,6 +541,26 @@ class DependencyTracker:
         # Cleanup and log telemetry
         ast_cache.clear()
         telemetry.log_summary(logger, repo_root=repo_root)
+
+        # ==================== PASS 3: Package Discovery ====================
+        # Runs after all symbol nodes and edges are built.
+        try:
+            from services.graph.package_discovery import discover_packages_and_build_graph_data
+
+            if repo_root and os.path.isdir(repo_root):
+                package_data = discover_packages_and_build_graph_data(
+                    graph=graph,
+                    source_root=repo_root,
+                )
+                graph.build_package_graph(package_data)
+                logger.info(
+                    f"[DependencyTracker] Package discovery: "
+                    f"{graph.package_count} packages, "
+                    f"{graph.package_edge_count} cross-package edges"
+                )
+        except Exception as e:
+            # Package discovery is non-blocking -- log and continue
+            logger.warning(f"[DependencyTracker] Package discovery failed: {e}")
 
         return graph
     
