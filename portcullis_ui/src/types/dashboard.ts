@@ -118,6 +118,8 @@ export interface FileHotspot {
  * Mirrors the URL search params but with proper typing.
  */
 export interface DashboardFilters {
+  /** Normalized repository name used for filtering */
+  repo?: string;
   /** Time range filter: 24h, 7d, or 30d */
   timeRange: TimeRange;
   /** Risk levels to filter by (empty array = show all) */

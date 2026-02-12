@@ -235,3 +235,9 @@ Thumbs.db
 historepo-vscode/bundled/
 historepo-vscode/node_modules/
 historepo-vscode/out/
+
+# Playwright (E2E)
+portcullis_ui/test-results/
+portcullis_ui/playwright-report/
+portcullis_ui/blob-report/
+portcullis_ui/.playwright-artifacts/
