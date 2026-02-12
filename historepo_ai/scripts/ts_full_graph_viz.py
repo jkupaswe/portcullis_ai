@@ -68,9 +68,15 @@ def canonicalize(scip_id: str) -> str:
 
 
 def short_name(scip_id: str) -> str:
-    parts = scip_id.rstrip("#.()").split("/")
+    parts = scip_id.rstrip("#.()/ ").split("/")
     name = parts[-1] if parts else scip_id
     name = name.strip("`").rstrip("#.()")
+    # For module symbols ending with /, the last split part may be empty.
+    # Fall back to the second-to-last part (the file name).
+    if not name and len(parts) >= 2:
+        name = parts[-2].strip("`").rstrip("#.()")
+    if not name:
+        name = scip_id.split("/")[-1] or scip_id[:30]
     if len(parts) >= 2:
         parent = parts[-2].strip("`").rstrip("#.()")
         if parent and parent[0].isupper():
@@ -122,6 +128,7 @@ EDGE_COLORS_ANSI = {
     "implementation":   "\033[95m",
     "import":           "\033[90m",
     "type_reference":   "\033[34m",
+    "parameter_type":   "\033[94m",
     "return_type":      "\033[34m",
     "argument":         "\033[32m",
     "attribute_access": "\033[32m",
@@ -136,6 +143,7 @@ EDGE_ARROWS = {
     "implementation":   "-.|>",
     "import":           "..>",
     "type_reference":   "~~>",
+    "parameter_type":   "~=>",
     "return_type":      "<~~",
     "argument":         "o->",
     "attribute_access": ".->",
@@ -151,6 +159,7 @@ EDGE_DOT_COLORS = {
     "implementation":   "#c026d3",    # fuchsia-600
     "import":           "#9ca3af",    # gray-400
     "type_reference":   "#2563eb",    # blue-600
+    "parameter_type":   "#e11d48",    # rose-600 — contract surface
     "return_type":      "#3b82f6",    # blue-500
     "argument":         "#16a34a",    # green-600
     "attribute_access": "#22c55e",    # green-500
@@ -166,6 +175,7 @@ EDGE_DOT_STYLES = {
     "implementation":   "dashed",
     "import":           "dotted",
     "type_reference":   "dashed",
+    "parameter_type":   "solid",      # contract surface — solid to stand out
     "return_type":      "dashed",
     "argument":         "solid",
     "attribute_access": "solid",
@@ -559,7 +569,7 @@ async def run(target_file: str, output_path: str):
     print(f"    \033[35m[folder]\033[0m  module       \033[34m[component]\033[0m  class")
     print(f"    \033[36m[box]\033[0m     method       \033[33m[box]\033[0m        function")
     print(f"  Edge styles:")
-    for etype in ("call", "instantiation", "inheritance", "type_reference", "import", "attribute_access"):
+    for etype in ("call", "instantiation", "inheritance", "parameter_type", "return_type", "type_reference", "import", "attribute_access"):
         c = EDGE_COLORS_ANSI.get(etype, "")
         style_desc = EDGE_DOT_STYLES.get(etype, "solid")
         arrow = EDGE_ARROWS.get(etype, "-->")
