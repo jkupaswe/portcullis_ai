@@ -241,12 +241,12 @@ class DependencyTracker:
         """Get or create symbol name resolver for an index."""
         if not HAS_SYMBOL_NAME_RESOLVER:
             return None
-        
+
         if self._name_resolver is None:
             self._name_resolver = SymbolNameResolver(index)
-        else:
+        elif self._name_resolver._index is not index:
             self._name_resolver.update_index(index)
-        
+
         return self._name_resolver
     
     async def build_graph_at_commit(
