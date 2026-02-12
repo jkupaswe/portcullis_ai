@@ -279,7 +279,7 @@ for src, tgt, data in edges:
     )
 
 # ── Render ─────────────────────────────────────────────────────────
-output_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'scripts', 'package_graph')
+output_path = os.path.join(os.path.dirname(_SCRIPT_DIR), 'package_graph')
 dot.render(output_path, cleanup=True)
 svg_file = output_path + '.svg'
 print(f'SVG written to: {svg_file}')
