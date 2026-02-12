@@ -152,61 +152,37 @@ def canonicalize_scip_id(symbol_id: str) -> str:
     
     return s
 
-# ==================== Architectural Category Filter ====================
+# ==================== Symbol Category Constants ====================
 
-# Only these categories represent architectural components
+# Legacy constant kept for backward compatibility — no longer used as a filter gate.
+# All symbol categories now flow through the graph; AST enrichment provides
+# fine-grained edge typing that makes architectural-only filtering unnecessary.
 ARCHITECTURAL_CATEGORIES = frozenset({'module', 'class', 'function', 'method'})
 
 def is_architectural_symbol(category: str, symbol_id: str = "") -> bool:
     """
-    Determine if a symbol represents an architectural component.
-    
-    Architectural symbols are the building blocks of system design:
-    - module: File/package containers
-    - class: Object definitions
-    - function: Standalone logic units
-    - method: Class behaviors
-    
-    Non-architectural (implementation details):
-    - parameter: Function arguments
-    - variable: State containers
-    - local: Block-scoped variables
-    - constant: Configuration values
-    - property: Class attributes (getters/setters)
-    
-    Args:
-        category: Symbol category from SCIP
-        symbol_id: Full SCIP symbol ID for additional context
-        
-    Returns:
-        True if the symbol should be included in the dependency graph
-    """
-    # Primary filter: category must be architectural
-    if category not in ARCHITECTURAL_CATEGORIES:
-        return False
+    Legacy shim — always returns True.
 
-    # Secondary filter is now handled by _is_local_project_symbol upstream.
-    # No additional symbol_id filtering needed here — the caller already
-    # verifies locality before reaching this point.
+    Architectural filtering has been removed. All symbol categories (class,
+    function, method, module, parameter, variable, property, constant, etc.)
+    now flow into the dependency graph. Edge classification is handled by
+    tree-sitter AST enrichment via resolve_edge_type().
+
+    Kept for backward compatibility with callers that import this function.
+    """
     return True
 
 
 class DependencyTracker:
     """
     Tracks and analyzes code dependencies over time using NetworkX.
-    
-    ARCHITECTURAL FOCUS:
-    This class only tracks dependencies between architectural components:
-    - Classes, Functions, Methods, Modules
-    
-    It excludes implementation details like:
-    - Parameters, Variables, Locals, Constants
-    
-    This provides:
-    - Clean dependency graphs for impact analysis
-    - Accurate hotspot detection (no noise from builtins)
-    - Meaningful coupling metrics
-    - Human-friendly symbol name resolution
+
+    All local project symbols (any category) are included in the graph.
+    Edge classification is handled by tree-sitter AST enrichment which
+    provides fine-grained edge types (call, parameter_type, return_type,
+    etc.) instead of relying on coarse architectural filtering.
+
+    Locality checks (stdlib / external package exclusion) remain active.
     """
     
     def __init__(self, git_service: GitService, scip_service):
@@ -355,8 +331,6 @@ class DependencyTracker:
                         resolved = None
                 
                 category = self._determine_category_from_scip(symbol_id, resolved)
-                if not is_architectural_symbol(category, symbol_id):
-                    continue
                 
                 # Extract metadata
                 sym_info = doc_symbols.get(symbol_id, {})

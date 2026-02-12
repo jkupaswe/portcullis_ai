@@ -1019,18 +1019,8 @@ class TemporalSCIPService:
                           file=sys.stderr)
 
     def _count_architectural_symbols(self, timelines: Dict[str, SymbolTimeline]) -> int:
-        """
-        Count only architectural symbols in the timelines.
-        
-        Architectural symbols are: class, function, method, module
-        Excludes: parameter, variable, local, constant, property
-        """
-        count = 0
-        for timeline in timelines.values():
-            kind = self._determine_kind_from_scip_id(timeline.symbol_id)
-            if kind in ('class', 'function', 'method', 'module'):
-                count += 1
-        return count
+        """Count all tracked symbols in the timelines."""
+        return len(timelines)
 
     def _calculate_analysis_stats(self, deltas: List[SemanticDelta]) -> Dict[str, int]:
         """
@@ -1542,11 +1532,6 @@ class TemporalSCIPService:
                 # Determine kind from SCIP ID pattern FIRST
                 kind = self._determine_kind_from_scip_id(symbol_id)
                 
-                # Skip non-architectural symbols at extraction time
-                if kind not in ('class', 'function', 'method', 'module'):
-                    diag["skip_non_architectural"] += 1
-                    continue
-                
                 if symbol_id in cached_resolved_names:
                     cached_info = cached_resolved_names[symbol_id]
                     # Override kind with our determination
@@ -1613,13 +1598,8 @@ class TemporalSCIPService:
                 
                 # Determine kind from SCIP ID pattern
                 kind = self._determine_kind_from_scip_id(symbol_id)
-                
-                # Skip non-architectural symbols
-                if kind not in ('class', 'function', 'method', 'module'):
-                    diag["skip_non_architectural_occ"] += 1
-                    continue
-                
-                diag["architectural_symbols"] += 1
+
+                diag["accepted_symbols"] += 1
                 
                 # Get resolved info from cache or resolve now
                 if symbol_id in symbol_info_map:
@@ -1681,8 +1661,7 @@ class TemporalSCIPService:
         print(f"[TemporalSCIP]   Documents: {diag['docs_seen']}", file=sys.stderr)
         print(f"[TemporalSCIP]   Occurrences seen: {diag['occ_seen']}", file=sys.stderr)
         print(f"[TemporalSCIP]   Definitions: {diag['definitions_seen']}", file=sys.stderr)
-        print(f"[TemporalSCIP]   Architectural symbols: {diag['architectural_symbols']}", file=sys.stderr)
-        print(f"[TemporalSCIP]   Skipped non-architectural: {diag['skip_non_architectural'] + diag['skip_non_architectural_occ']}", file=sys.stderr)
+        print(f"[TemporalSCIP]   Accepted symbols: {diag['accepted_symbols']}", file=sys.stderr)
         print(f"[TemporalSCIP]   Final symbols extracted: {len(symbols)}", file=sys.stderr)
         
         # Persist newly resolved names back to the index
@@ -2856,27 +2835,16 @@ class TemporalSCIPService:
         """
         import sys
         
-        def is_architectural(sym: SymbolSnapshot) -> bool:
-            """Check if symbol is architectural (not parameter/variable/local)."""
-            kind = getattr(sym, 'kind', '').lower()
-            return kind in ARCHITECTURAL_CATEGORIES
-        
-        # Filter to architectural symbols only BEFORE comparison
-        prev_arch_symbols = {
-            sid: sym for sid, sym in prev_commit.symbols.items()
-            if is_architectural(sym)
-        }
-        curr_arch_symbols = {
-            sid: sym for sid, sym in curr_commit.symbols.items()
-            if is_architectural(sym)
-        }
-        
+        # Use all symbols — no architectural category restriction
+        prev_arch_symbols = dict(prev_commit.symbols) if prev_commit.symbols else {}
+        curr_arch_symbols = dict(curr_commit.symbols) if curr_commit.symbols else {}
+
         prev_ids = set(prev_arch_symbols.keys())
         curr_ids = set(curr_arch_symbols.keys())
-        
+
         # DIAGNOSTIC: Log symbol set comparison
         print(f"[SemanticDelta] {prev_commit.commit_hash[:8]} -> {curr_commit.commit_hash[:8]}", file=sys.stderr)
-        print(f"[SemanticDelta]   Prev symbols: {len(prev_commit.symbols)} total, {len(prev_ids)} architectural", file=sys.stderr)
+        print(f"[SemanticDelta]   Prev symbols: {len(prev_commit.symbols)} total, {len(prev_ids)} included", file=sys.stderr)
         print(f"[SemanticDelta]   Curr symbols: {len(curr_commit.symbols)} total, {len(curr_ids)} architectural", file=sys.stderr)
         
         # Symbols added (new in current, not in previous)
@@ -3384,28 +3352,23 @@ class TemporalSCIPService:
     
     # ============== Dependency Evolution Tracking ==============
     
-    def _is_valid_arch_symbol(self, snap: "SymbolSnapshot") -> bool:
+    def _is_valid_project_symbol(self, snap: "SymbolSnapshot") -> bool:
         """
-        Apply the same intent as DependencyTracker:
-        - only architectural categories
-        - only symbols with a real repo file path (filters builtins/external stubs)
+        Check that a symbol is a local project symbol (not stdlib/external).
+
+        With tree-sitter AST enrichment, we no longer restrict to
+        architectural categories — all symbol kinds (property, parameter,
+        variable, constant, etc.) carry useful type-flow information.
+        The only filtering we keep is locality: exclude stdlib, external
+        packages, and symbols without a real repo file path.
         """
         if not snap:
             return False
 
-        # Get the kind/category - SymbolSnapshot.kind should be like "class", "function", etc.
-        kind = (getattr(snap, "kind", "") or "").lower()
         symbol_id = getattr(snap, "symbol_id", "") or ""
         file_path = getattr(snap, "file_path", "") or ""
 
-        # Debug: Log what we're checking
-        # print(f"[ArchFilter] Checking: kind={kind}, file={file_path[:30] if file_path else 'None'}, id={symbol_id[:50]}...", file=sys.stderr)
-
-        # PRIMARY CHECK: kind must be architectural
-        if kind not in ARCHITECTURAL_CATEGORIES:
-            return False
-
-        # SECONDARY CHECK: Must be a local project symbol (not external/stdlib)
+        # Must be a local project symbol (not external/stdlib)
         if symbol_id:
             is_local = (
                 symbol_id.startswith("scip-python python local") or
@@ -3429,13 +3392,13 @@ class TemporalSCIPService:
         symbols: Dict[str, "SymbolSnapshot"],
         dependencies: List["DependencyEdge"],
     ) -> Tuple[Dict[str, "SymbolSnapshot"], List["DependencyEdge"]]:
-        """Filter symbols and dependencies to only architectural components."""
+        """Filter symbols and dependencies to local project symbols only."""
         import sys
-        
-        # Filter symbols to architectural only
+
+        # Filter to local project symbols (no architectural category restriction)
         filtered_symbols = {
             sid: snap for sid, snap in (symbols or {}).items()
-            if self._is_valid_arch_symbol(snap)
+            if self._is_valid_project_symbol(snap)
         }
         allowed_symbol_ids = set(filtered_symbols.keys())
         
@@ -4317,39 +4280,28 @@ class TemporalSCIPService:
     async def get_unstable_symbols(self, threshold: float = 0.5) -> List[SymbolTimeline]:
         """
         Get symbols with stability score below threshold.
-        
-        Only returns architecturally meaningful symbols (classes, functions, 
-        methods, modules) - excludes parameters, variables, locals, constants.
+
+        Returns all local project symbols regardless of kind — with AST
+        enrichment, properties and variables carry meaningful type-flow info.
         """
-        from services.temporal.dependency_tracker import ARCHITECTURAL_CATEGORIES, is_architectural_symbol
-        
         # Try multiple sources for timelines
         timelines = self._symbol_timelines
-        
+
         # Fallback to current context if direct attribute is empty
         if not timelines and self._current_context and hasattr(self._current_context, 'symbol_timelines'):
             timelines = self._current_context.symbol_timelines or {}
-        
+
         if not timelines:
             return []
-        
+
         unstable = []
         for timeline in timelines.values():
             # Check stability threshold
             if timeline.stability_score >= threshold:
                 continue
-                
-            # Filter to architectural symbols only
-            kind = getattr(timeline, 'kind', None) or self._determine_kind_from_id(timeline.symbol_id)
-            if kind not in ARCHITECTURAL_CATEGORIES:
-                continue
-                
-            # Also verify it's a local project symbol
-            if not is_architectural_symbol(kind, timeline.symbol_id):
-                continue
-                
+
             unstable.append(timeline)
-        
+
         return sorted(unstable, key=lambda t: t.stability_score)
 
     def _determine_kind_from_id(self, symbol_id: str) -> str:

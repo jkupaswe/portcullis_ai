@@ -289,10 +289,6 @@ class BreakingChangeDetector:
         
         # Check removed symbols (deletions are potentially breaking)
         for sym in removed:
-            # Skip non-architectural symbols
-            if not self._is_architectural_symbol(sym):
-                continue
-            
             # Count dependents to assess risk
             dependent_count = self._count_dependents(sym.symbol_id, prev_commit)
             
@@ -325,10 +321,6 @@ class BreakingChangeDetector:
         
         # Check modified symbols for signature changes
         for before, after in modified:
-            # Skip non-architectural symbols
-            if not self._is_architectural_symbol(before):
-                continue
-            
             # Check for signature changes
             old_sig = before.signature or ""
             new_sig = after.signature or ""
@@ -399,8 +391,8 @@ class BreakingChangeDetector:
         return breaking_changes
 
     def _is_architectural_symbol(self, sym: SymbolSnapshot) -> bool:
-        """Check if a symbol is architectural (class, function, method, module)."""
-        return sym.kind in ARCHITECTURAL_CATEGORIES
+        """Legacy shim — always returns True. All symbols are now included."""
+        return True
 
     def _is_breaking_signature_change(self, old_sig: str, new_sig: str) -> bool:
         """

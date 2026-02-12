@@ -34,7 +34,7 @@ from .commit_graph_manager import (
     CommitGraphInfo,
 )
 
-# Export architectural filter from dependency_tracker for reuse
+# Export legacy constants from dependency_tracker (no longer used as filter gate)
 try:
     from services.temporal.dependency_tracker import (
         ARCHITECTURAL_CATEGORIES,
@@ -43,15 +43,7 @@ try:
 except ImportError:
     ARCHITECTURAL_CATEGORIES = {'module', 'class', 'function', 'method'}
     def is_architectural_symbol(category: str, symbol_id: str = "") -> bool:
-        if category not in ARCHITECTURAL_CATEGORIES:
-            return False
-        if symbol_id:
-            is_local = (
-                symbol_id.startswith("scip-python python local") or
-                symbol_id.startswith("scip-python python . ")
-            )
-            if not is_local:
-                return False
+        """Legacy shim — always returns True."""
         return True
 
 
