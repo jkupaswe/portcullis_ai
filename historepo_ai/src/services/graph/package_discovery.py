@@ -144,15 +144,205 @@ def discover_python_packages(
 
 # ==================== TypeScript Package Discovery ====================
 
+# Known source directories within TS projects (used for sub-package detection)
+_TS_SRC_CANDIDATES = ('src', 'lib', 'app')
+
+# Directories that never represent real sub-packages
+_TS_SKIP_DIRS = frozenset({
+    'node_modules', 'dist', '.git', '__pycache__', '.next',
+    'build', 'out', '.cache', 'coverage',
+})
+
+# TS/JS file extensions
+_TS_FILE_EXTENSIONS = ('.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs')
+
+
+def _parse_ts_scip_package_name(symbol_id: str) -> Optional[str]:
+    """
+    Extract the npm package name from a TypeScript SCIP symbol ID.
+
+    Format: scip-typescript npm {package_name} {version} {path}/`{file}`/{symbol}
+
+    Scoped packages (@org/name) use a single token with the slash included.
+
+    Returns:
+        Package name (e.g., "portcullis-vscode", "@portcullis-ai/codex-cli")
+        or None if not a TS/JS SCIP symbol.
+    """
+    if not symbol_id.startswith(("scip-typescript npm ", "scip-javascript npm ")):
+        return None
+
+    # Skip runtime/stdlib symbols — they are external, not project-local
+    _RUNTIME_PREFIXES = (
+        "scip-typescript npm typescript ",
+        "scip-typescript npm @types/",
+        "scip-javascript npm typescript ",
+    )
+    for rt in _RUNTIME_PREFIXES:
+        if symbol_id.startswith(rt):
+            return None
+
+    # Split: ["scip-typescript", "npm", package_name, version, ...]
+    parts = symbol_id.split(" ", 4)
+    if len(parts) < 4:
+        return None
+
+    return parts[2]
+
+
+def derive_typescript_packages_from_symbols(
+    graph: Any,
+) -> Tuple[Dict[str, PackageInfo], Dict[str, str]]:
+    """
+    Pattern B: Derive TypeScript packages entirely from symbol attributes
+    in the graph, without any filesystem access.
+
+    Parses SCIP symbol IDs to extract the npm package name (token 3).
+    Groups file_path values by their top-level project directory and the
+    first sub-directory under src/lib/app to form sub-packages.
+
+    Returns:
+        Tuple of (packages dict, file_to_package mapping)
+    """
+    packages: Dict[str, PackageInfo] = {}
+    file_to_package: Dict[str, str] = {}
+
+    # Phase 1: Collect (package_name, file_path) pairs from all TS symbols
+    # pkg_name -> set of file_paths
+    pkg_files: Dict[str, Set[str]] = defaultdict(set)
+    # pkg_name -> set of top-level project directories
+    pkg_project_dirs: Dict[str, Set[str]] = defaultdict(set)
+
+    for symbol_id, data in graph.iter_symbols():
+        pkg_name = _parse_ts_scip_package_name(symbol_id)
+        if not pkg_name:
+            continue
+
+        fp = data.get("file_path", "")
+        if not fp or not any(fp.endswith(ext) for ext in _TS_FILE_EXTENSIONS):
+            continue
+
+        pkg_files[pkg_name].add(fp)
+
+        # Track the top-level directory (e.g., "historepo-vscode" from
+        # "historepo-vscode/src/mcp/protocol.ts")
+        parts = fp.split("/")
+        if len(parts) > 1:
+            pkg_project_dirs[pkg_name].add(parts[0])
+
+    if not pkg_files:
+        return packages, file_to_package
+
+    # Phase 2: For each package_name, determine project_dir and create packages
+    for pkg_name, files in pkg_files.items():
+        # Determine the project directory (most common top-level dir)
+        project_dirs = pkg_project_dirs.get(pkg_name, set())
+        if len(project_dirs) == 1:
+            project_dir = next(iter(project_dirs))
+        elif project_dirs:
+            # Pick the dir with the most files
+            dir_counts = defaultdict(int)
+            for fp in files:
+                top = fp.split("/")[0]
+                dir_counts[top] += 1
+            project_dir = max(dir_counts, key=dir_counts.get)
+        else:
+            project_dir = "."
+
+        # Create root package
+        domain = classify_domain(project_dir + "/")
+        packages[pkg_name] = PackageInfo(
+            package_id=pkg_name,
+            package_path=project_dir,
+            language="typescript",
+            domain=domain,
+            parent_package_id=None,
+        )
+
+        # Phase 3: Detect sub-packages from directory structure
+        # Group files by the first directory under src/lib/app
+        sub_dirs: Dict[str, Set[str]] = defaultdict(set)  # sub_dir_name -> files
+
+        for fp in files:
+            parts = fp.split("/")
+            # Look for src/lib/app directory in the path
+            src_idx = None
+            for j, part in enumerate(parts):
+                if part in _TS_SRC_CANDIDATES:
+                    src_idx = j
+                    break
+
+            if src_idx is not None and src_idx + 1 < len(parts) - 1:
+                # There's a sub-directory after src/ and before the file
+                sub_dir = parts[src_idx + 1]
+                if sub_dir not in _TS_SKIP_DIRS and not sub_dir.startswith("."):
+                    sub_dirs[sub_dir].add(fp)
+
+        # Create sub-packages for directories with TS files
+        for sub_dir, sub_files in sorted(sub_dirs.items()):
+            sub_pkg_id = f"{pkg_name}/{sub_dir}"
+
+            # Build sub_path: project_dir/src_dir/sub_dir
+            # Find the src_dir used by these files
+            src_dir_name = "src"  # default
+            for fp in sub_files:
+                parts = fp.split("/")
+                for part in parts:
+                    if part in _TS_SRC_CANDIDATES:
+                        src_dir_name = part
+                        break
+                break
+
+            sub_path = (
+                f"{project_dir}/{src_dir_name}/{sub_dir}"
+                if project_dir != "."
+                else f"{src_dir_name}/{sub_dir}"
+            )
+            sub_domain = classify_domain(f"{sub_dir}/")
+            packages[sub_pkg_id] = PackageInfo(
+                package_id=sub_pkg_id,
+                package_path=sub_path,
+                language="typescript",
+                domain=sub_domain,
+                parent_package_id=pkg_name,
+            )
+
+    # Phase 4: Build file-to-package mapping
+    # Sort packages by path depth (deepest first) so sub-packages match first
+    sorted_pkgs = sorted(
+        packages.values(),
+        key=lambda p: p.package_path.count("/"),
+        reverse=True,
+    )
+    for pkg_name, files in pkg_files.items():
+        for fp in files:
+            for pkg in sorted_pkgs:
+                pkg_prefix = pkg.package_path
+                if pkg_prefix == ".":
+                    file_to_package[fp] = pkg.package_id
+                    break
+                if fp.startswith(pkg_prefix + "/"):
+                    file_to_package[fp] = pkg.package_id
+                    break
+
+    logger.info(
+        f"[PackageDiscovery] TS Pattern B: {len(packages)} packages, "
+        f"{len(file_to_package)} files mapped from symbol IDs"
+    )
+
+    return packages, file_to_package
+
+
 def discover_typescript_packages(
     file_paths: Set[str],
     source_root: str
 ) -> Dict[str, PackageInfo]:
     """
-    Discover TypeScript packages by finding package.json files.
+    Discover TypeScript packages by finding package.json files (filesystem).
 
-    For single-package repos: one package at the root.
-    For monorepos: one package per package.json with a "name" field.
+    This is the legacy filesystem-based approach. For the temporal pipeline
+    where worktrees are cleaned up, use derive_typescript_packages_from_symbols()
+    instead (Pattern B).
 
     Args:
         file_paths: Set of repo-relative file paths from graph nodes
@@ -165,9 +355,8 @@ def discover_typescript_packages(
 
     # Collect unique directory paths from TS/JS files
     dir_paths: Set[str] = set()
-    ts_extensions = ('.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs')
     for fp in file_paths:
-        if any(fp.endswith(ext) for ext in ts_extensions):
+        if any(fp.endswith(ext) for ext in _TS_FILE_EXTENSIONS):
             parent = str(Path(fp).parent)
             dir_paths.add(parent)
             # Walk up to find package.json
@@ -205,8 +394,7 @@ def discover_typescript_packages(
 
         # Discover directory-level sub-packages under each project's src/
         # (e.g., historepo-vscode/src/mcp/ -> "portcullis-vscode/mcp")
-        src_candidates = ['src', 'lib', 'app']
-        for src_name in src_candidates:
+        for src_name in _TS_SRC_CANDIDATES:
             abs_src = os.path.join(source_root, dir_path, src_name)
             if not os.path.isdir(abs_src):
                 continue
@@ -214,12 +402,12 @@ def discover_typescript_packages(
                 entry_abs = os.path.join(abs_src, entry)
                 if not os.path.isdir(entry_abs):
                     continue
-                if entry in ('node_modules', 'dist', '.git', '__pycache__', '.next'):
+                if entry in _TS_SKIP_DIRS:
                     continue
                 # Check if directory has any TS/JS files (directly or nested)
                 has_ts = False
                 for _, _, fnames in os.walk(entry_abs):
-                    if any(fn.endswith(ext) for fn in fnames for ext in ts_extensions):
+                    if any(fn.endswith(ext) for fn in fnames for ext in _TS_FILE_EXTENSIONS):
                         has_ts = True
                         break
                 if not has_ts:
@@ -1213,12 +1401,23 @@ def discover_packages_and_build_graph_data(
                      f"{len(py_mapping)} files mapped")
 
     if has_typescript:
-        ts_packages = discover_typescript_packages(file_paths, source_root)
+        # Pattern B (primary): derive packages from SCIP symbol IDs in the graph.
+        # This works without filesystem access — critical for the temporal
+        # pipeline where worktrees are cleaned up after indexing.
+        ts_packages, ts_mapping = derive_typescript_packages_from_symbols(graph)
+
+        if not ts_packages:
+            # Fallback: filesystem-based detection (only works at HEAD)
+            ts_packages = discover_typescript_packages(file_paths, source_root)
+            ts_mapping = build_file_to_package_map(file_paths, ts_packages, "typescript")
+            logger.info(f"[PackageDiscovery] TypeScript (filesystem fallback): "
+                         f"{len(ts_packages)} packages, {len(ts_mapping)} files mapped")
+        else:
+            logger.info(f"[PackageDiscovery] TypeScript (Pattern B): "
+                         f"{len(ts_packages)} packages, {len(ts_mapping)} files mapped")
+
         all_packages.update(ts_packages)
-        ts_mapping = build_file_to_package_map(file_paths, ts_packages, "typescript")
         file_to_package.update(ts_mapping)
-        logger.info(f"[PackageDiscovery] TypeScript: {len(ts_packages)} packages, "
-                     f"{len(ts_mapping)} files mapped")
 
     # Derive cross-package edges
     cross_edges = derive_cross_package_edges(graph, file_to_package)

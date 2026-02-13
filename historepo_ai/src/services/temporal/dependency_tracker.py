@@ -861,21 +861,41 @@ class DependencyTracker:
         return EdgeType.TYPE_REFERENCE
     
     def _extract_module_path(self, symbol_id: str, file_path: str) -> str:
-        """Extract module path from symbol ID or file path."""
+        """Extract module path from symbol ID or file path.
+
+        For Python, the backtick content in the SCIP ID is the dot-separated
+        module path (e.g., ``services.graph.dependency_graph``).
+
+        For TypeScript, the backtick content is just the filename
+        (e.g., ``protocol.ts``), so we fall through to the file_path branch
+        which builds a full dot-separated path and strips the extension.
+        """
         import re
-        
+
+        _TS_EXTENSIONS = ('.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs')
+
         # Try to extract from backticks in symbol ID
         module_match = re.search(r'`([^`]+)`', symbol_id)
         if module_match:
-            return module_match.group(1)
-        
-        # Fall back to file path
+            backtick_val = module_match.group(1)
+            # For TS, the backtick value is just the filename — skip it and
+            # fall through to the file_path-based module path below.
+            if not any(backtick_val.endswith(ext) for ext in _TS_EXTENSIONS):
+                return backtick_val
+
+        # Fall back to file path (works for both Python and TypeScript)
         if file_path:
             module = file_path.replace('/', '.').replace('\\', '.')
+            # Strip known source-code extensions
             if module.endswith('.py'):
                 module = module[:-3]
+            else:
+                for ext in _TS_EXTENSIONS:
+                    if module.endswith(ext):
+                        module = module[:-len(ext)]
+                        break
             return module
-        
+
         return ""
     
     def _build_qualified_name(self, symbol_id: str, file_path: str) -> str:

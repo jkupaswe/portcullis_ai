@@ -2395,21 +2395,32 @@ class TemporalSCIPService:
     def _make_module_symbol_id(self, file_path: str) -> str:
         """
         Create a SCIP-style module symbol ID from a file path.
-        
+
         Args:
-            file_path: e.g., "src/utils/helper.py" or "app.py"
-            
+            file_path: e.g., "src/utils/helper.py" or "src/mcp/protocol.ts"
+
         Returns:
             e.g., "scip-python python . 1.0.0 `src.utils.helper`/"
         """
+        _TS_EXTENSIONS = ('.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs')
+
         # Convert file path to module path
         module_path = file_path.replace("/", ".").replace("\\", ".")
         if module_path.endswith(".py"):
             module_path = module_path[:-3]
-        
+        else:
+            for ext in _TS_EXTENSIONS:
+                if module_path.endswith(ext):
+                    module_path = module_path[:-len(ext)]
+                    break
+
         # Remove leading dots
         module_path = module_path.lstrip(".")
-        
+
+        # Detect language from file extension
+        if any(file_path.endswith(ext) for ext in _TS_EXTENSIONS):
+            return f"scip-typescript npm . 0.0.0 `{module_path}`/"
+
         return f"scip-python python . 1.0.0 `{module_path}`/"
 
     
