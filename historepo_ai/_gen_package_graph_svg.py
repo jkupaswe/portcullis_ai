@@ -5,7 +5,7 @@ Auto-discovers all projects by scanning the repository root for language
 markers (package.json for TypeScript, __init__.py / pyproject.toml for Python).
 No hardcoded project list -- works on any repo layout.
 """
-import sys, os, re, json
+import sys, os, json
 
 # Resolve paths relative to this script so it works from any working directory
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -65,13 +65,8 @@ for rel_path, language, project in file_entries:
             kind='module', file_path=rel_path, module_path=mod_path, category='module',
         )
 
-# ── Auto-extract import edges from source files ──────────────────
-_PY_IMPORT_RE = re.compile(
-    r'^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))', re.MULTILINE
-)
-_TS_IMPORT_RE = re.compile(
-    r'''(?:import\s+.*?from\s+['"]([./][^'"]+)['"]|require\s*\(\s*['"]([./][^'"]+)['"]\s*\))'''
-)
+# ── Auto-extract import edges from source files (tree-sitter) ─────
+from services.graph.package_discovery import extract_import_module_paths
 
 
 def _resolve_ts_import(importing_file: str, import_path: str) -> str:
@@ -100,8 +95,10 @@ for rel_path, language, project in file_entries:
     except (IOError, OSError):
         continue
 
+    # Extract imports via tree-sitter AST parsing
+    module_paths = extract_import_module_paths(content, language, rel_path)
+
     if language == 'python':
-        # Extract Python imports
         parts = rel_path.split('/')
         if 'src' in parts:
             src_idx = parts.index('src')
@@ -111,21 +108,18 @@ for rel_path, language, project in file_entries:
         src_mod = '/'.join(src_mod_parts).replace('/', '.').replace('.py', '')
         src_sym = _py_module_to_sym(src_mod)
 
-        for match in _PY_IMPORT_RE.finditer(content):
-            imported = match.group(1) or match.group(2)
-            if not imported:
-                continue
+        for imported in module_paths:
+            if not imported or imported.startswith('.'):
+                continue  # Skip relative imports (intra-package)
             tgt_sym = _py_module_to_sym(imported)
             if graph.has_symbol(src_sym) and graph.has_symbol(tgt_sym) and src_sym != tgt_sym:
                 graph.add_dependency(src_sym, tgt_sym, 'import', rel_path, 1)
                 import_edge_count += 1
     else:
-        # Extract TS relative imports
         src_mod = rel_path.replace('/', '.').replace('.ts', '').replace('.tsx', '')
         src_sym = f'scip-typescript npm {project} 1.0.0 {BT}{src_mod}{BT}/'
 
-        for match in _TS_IMPORT_RE.finditer(content):
-            import_path = match.group(1) or match.group(2)
+        for import_path in module_paths:
             if not import_path or not import_path.startswith('.'):
                 continue  # Skip node_modules imports
             resolved = _resolve_ts_import(rel_path, import_path)
@@ -135,7 +129,7 @@ for rel_path, language, project in file_entries:
                 graph.add_dependency(src_sym, tgt_sym, 'import', rel_path, 1)
                 import_edge_count += 1
 
-print(f'  Import edges extracted: {import_edge_count}')
+print(f'  Import edges extracted: {import_edge_count} (tree-sitter)')
 
 # ── Run package discovery ─────────────────────────────────────────
 # Python discovery needs the Python source root for __init__.py checks

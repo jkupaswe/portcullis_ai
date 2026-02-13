@@ -711,6 +711,186 @@ def detect_cross_project_boundaries(
     return result
 
 
+# ==================== Tree-Sitter Import Extraction ====================
+
+# Lazy-initialized tree-sitter parsers keyed by language variant
+_TS_IMPORT_PARSERS: Dict[str, Any] = {}
+
+
+def _get_import_parser(parser_key: str):
+    """Get a cached tree-sitter parser for import extraction.
+
+    Uses the same version-detection pattern as TreeSitterExtractor.
+    """
+    if parser_key in _TS_IMPORT_PARSERS:
+        return _TS_IMPORT_PARSERS[parser_key]
+
+    try:
+        from tree_sitter import Language, Parser
+
+        if parser_key == 'python':
+            import tree_sitter_python
+            lang_obj = Language(tree_sitter_python.language())
+        elif parser_key == 'ts':
+            import tree_sitter_typescript
+            lang_obj = Language(tree_sitter_typescript.language_typescript())
+        elif parser_key == 'tsx':
+            import tree_sitter_typescript
+            lang_obj = Language(tree_sitter_typescript.language_tsx())
+        else:
+            _TS_IMPORT_PARSERS[parser_key] = None
+            return None
+
+        # Handle tree-sitter API version differences (same as TreeSitterExtractor)
+        try:
+            parser = Parser(lang_obj)
+        except TypeError:
+            parser = Parser()
+            if hasattr(parser, 'set_language'):
+                parser.set_language(lang_obj)
+            else:
+                parser.language = lang_obj
+
+        _TS_IMPORT_PARSERS[parser_key] = parser
+        return parser
+    except ImportError:
+        _TS_IMPORT_PARSERS[parser_key] = None
+        return None
+
+
+def _extract_python_imports(node, code: str, out: List[str]):
+    """Extract module paths from Python import AST nodes.
+
+    Walks the AST and appends the source module path for each import:
+      import X.Y.Z         → 'X.Y.Z'
+      from X.Y import Z    → 'X.Y'
+      import X as alias    → 'X'
+      from .foo import bar  → '.foo'  (relative, usually intra-package)
+    """
+    if node.type == 'import_statement':
+        for child in node.children:
+            if child.type == 'dotted_name':
+                out.append(code[child.start_byte:child.end_byte])
+            elif child.type == 'aliased_import':
+                for sub in child.children:
+                    if sub.type == 'dotted_name':
+                        out.append(code[sub.start_byte:sub.end_byte])
+                        break
+
+    elif node.type == 'import_from_statement':
+        for child in node.children:
+            if child.type == 'dotted_name':
+                # First dotted_name direct child is the module path
+                out.append(code[child.start_byte:child.end_byte])
+                break
+            elif child.type == 'relative_import':
+                # from .X import Y  or  from ..X.Y import Z
+                dots = ''
+                dotted = None
+                for sub in child.children:
+                    if sub.type == 'import_prefix':
+                        dots = code[sub.start_byte:sub.end_byte]
+                    elif sub.type == 'dotted_name':
+                        dotted = code[sub.start_byte:sub.end_byte]
+                if dotted:
+                    out.append(dots + dotted)
+                break
+
+    for child in node.children:
+        _extract_python_imports(child, code, out)
+
+
+def _extract_typescript_imports(node, code: str, out: List[str]):
+    """Extract source paths from TypeScript/JavaScript import AST nodes.
+
+    Walks the AST and appends the source module path for each import:
+      import { X } from '../utils/logger'  → '../utils/logger'
+      export { Y } from './config'         → './config'   (re-export)
+      require('../utils/logger')           → '../utils/logger'
+      export * from './module'             → './module'
+    """
+    if node.type in ('import_statement', 'export_statement'):
+        for child in node.children:
+            if child.type == 'string':
+                text = code[child.start_byte:child.end_byte]
+                source = text.strip("'\"")
+                if source:
+                    out.append(source)
+                break
+
+    elif node.type == 'call_expression':
+        # Handle require() calls
+        fn_node = node.children[0] if node.children else None
+        if fn_node and fn_node.type == 'identifier' and \
+                code[fn_node.start_byte:fn_node.end_byte] == 'require':
+            for child in node.children:
+                if child.type == 'arguments':
+                    for arg in child.children:
+                        if arg.type == 'string':
+                            text = code[arg.start_byte:arg.end_byte]
+                            source = text.strip("'\"")
+                            if source:
+                                out.append(source)
+                            break
+                    break
+
+    for child in node.children:
+        _extract_typescript_imports(child, code, out)
+
+
+def extract_import_module_paths(
+    code: str,
+    language: str,
+    file_path: str = '',
+) -> List[str]:
+    """
+    Extract imported module paths from source code using tree-sitter AST parsing.
+
+    Returns the source module path for each import statement:
+      Python:     'from models.edge_types import X' → 'models.edge_types'
+                  'import os.path' → 'os.path'
+      TypeScript: 'import { X } from "../utils/logger"' → '../utils/logger'
+                  'export { Y } from "./config"' → './config'
+
+    Uses tree-sitter for accuracy -- handles multi-line imports, imports
+    inside try/except blocks, re-exports, conditional requires, etc.
+
+    Falls back to empty list if tree-sitter is unavailable.
+
+    Args:
+        code: Source code content
+        language: 'python' or 'typescript'
+        file_path: File path (used to select tsx vs ts grammar)
+
+    Returns:
+        List of module path strings (one per import statement)
+    """
+    if language == 'typescript' and file_path.endswith('.tsx'):
+        parser_key = 'tsx'
+    elif language == 'typescript':
+        parser_key = 'ts'
+    else:
+        parser_key = language
+
+    parser = _get_import_parser(parser_key)
+    if not parser:
+        return []
+
+    try:
+        tree = parser.parse(bytes(code, 'utf-8'))
+    except Exception:
+        return []
+
+    module_paths: List[str] = []
+
+    if language == 'python':
+        _extract_python_imports(tree.root_node, code, module_paths)
+    else:
+        _extract_typescript_imports(tree.root_node, code, module_paths)
+
+    return module_paths
+
+
 # ==================== Auto-Discovery from Repo Root ====================
 
 # Directories to skip during repo-root scanning
