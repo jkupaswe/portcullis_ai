@@ -1573,21 +1573,6 @@ class TemporalSCIPService:
                     diag["skip_builtin"] += 1
                     continue
                 
-                # Local-project filter
-                is_local_project = (
-                    symbol_id.startswith("scip-python python local") or
-                    symbol_id.startswith("scip-python python . ")
-                )
-                if not is_local_project:
-                    diag["skip_not_local_project"] += 1
-                    if diag["sample_not_local_project"] < 5:
-                        print(
-                            f"[TemporalSCIP][diag] not-local-project: {symbol_id[:120]}",
-                            file=sys.stderr,
-                        )
-                        diag["sample_not_local_project"] += 1
-                    continue
-
                 # Definition-role filter
                 roles = occ.get("symbol_roles", 0)
                 if not (roles & ROLE_DEFINITION):
@@ -3376,28 +3361,24 @@ class TemporalSCIPService:
     
     def _is_valid_project_symbol(self, snap: "SymbolSnapshot") -> bool:
         """
-        Check that a symbol is a local project symbol (not stdlib/external).
+        Check that a symbol belongs to the local project (not stdlib/external).
 
         With tree-sitter AST enrichment, we no longer restrict to
         architectural categories — all symbol kinds (property, parameter,
         variable, constant, etc.) carry useful type-flow information.
-        The only filtering we keep is locality: exclude stdlib, external
-        packages, and symbols without a real repo file path.
+
+        Locality is enforced by file_path: symbols must come from a real
+        repo file (not <stdlib>, site-packages, etc.).  The old
+        scip-python-only prefix check has been removed so that TypeScript
+        symbols (scip-typescript npm ...) also flow into the graph.
+        External runtime symbols (e.g. scip-typescript npm typescript)
+        are already excluded upstream by the definition-role filter —
+        they only appear as references, never definitions.
         """
         if not snap:
             return False
 
-        symbol_id = getattr(snap, "symbol_id", "") or ""
         file_path = getattr(snap, "file_path", "") or ""
-
-        # Must be a local project symbol (not external/stdlib)
-        if symbol_id:
-            is_local = (
-                symbol_id.startswith("scip-python python local") or
-                symbol_id.startswith("scip-python python . ")
-            )
-            if not is_local:
-                return False
 
         # Must come from a real repo document path
         if not file_path or file_path.startswith("<"):
