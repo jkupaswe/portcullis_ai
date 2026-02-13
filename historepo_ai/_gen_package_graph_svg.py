@@ -56,6 +56,15 @@ for rel_path, language, project in file_entries:
             symbol_id=sym_id, name=mod_path.split('.')[-1],
             kind='module', file_path=file_path, module_path=mod_path, category='module',
         )
+        # For __init__.py, also register the bare package name so that
+        # "from services.graph import X" resolves (not just "services.graph.__init__")
+        if mod_path.endswith('.__init__'):
+            pkg_mod = mod_path[:-len('.__init__')]
+            pkg_sym = f'scip-python python . 1.0.0 {BT}{pkg_mod}{BT}/'
+            graph.add_symbol(
+                symbol_id=pkg_sym, name=pkg_mod.split('.')[-1],
+                kind='module', file_path=file_path, module_path=pkg_mod, category='module',
+            )
     else:
         # TS: use repo-relative path as file_path for sub-package mapping
         mod_path = rel_path.replace('/', '.').replace('.ts', '').replace('.tsx', '')
