@@ -191,7 +191,7 @@ def discover_typescript_packages(
             except (json.JSONDecodeError, IOError):
                 logger.warning(f"Failed to parse {abs_pkg_json}")
 
-    # Create package entries
+    # Create package entries + discover directory-level sub-packages
     for dir_path, pkg_name in pkg_json_dirs:
         domain = classify_domain(dir_path + '/')
         packages[pkg_name] = PackageInfo(
@@ -199,8 +199,42 @@ def discover_typescript_packages(
             package_path=dir_path,
             language="typescript",
             domain=domain,
-            parent_package_id=None,  # TS monorepo hierarchy is flat
+            parent_package_id=None,
         )
+
+        # Discover directory-level sub-packages under each project's src/
+        # (e.g., historepo-vscode/src/mcp/ -> "portcullis-vscode/mcp")
+        src_candidates = ['src', 'lib', 'app']
+        for src_name in src_candidates:
+            abs_src = os.path.join(source_root, dir_path, src_name)
+            if not os.path.isdir(abs_src):
+                continue
+            for entry in sorted(os.listdir(abs_src)):
+                entry_abs = os.path.join(abs_src, entry)
+                if not os.path.isdir(entry_abs):
+                    continue
+                if entry in ('node_modules', 'dist', '.git', '__pycache__', '.next'):
+                    continue
+                # Check if directory has any TS/JS files (directly or nested)
+                has_ts = False
+                for _, _, fnames in os.walk(entry_abs):
+                    if any(fn.endswith(ext) for fn in fnames for ext in ts_extensions):
+                        has_ts = True
+                        break
+                if not has_ts:
+                    continue
+
+                sub_pkg_id = f'{pkg_name}/{entry}'
+                sub_path = f'{dir_path}/{src_name}/{entry}' if dir_path != '.' else f'{src_name}/{entry}'
+                sub_domain = classify_domain(f'{entry}/')
+                packages[sub_pkg_id] = PackageInfo(
+                    package_id=sub_pkg_id,
+                    package_path=sub_path,
+                    language="typescript",
+                    domain=sub_domain,
+                    parent_package_id=pkg_name,
+                )
+            break  # Only use the first matching src candidate
 
     # If no packages found, treat the entire project as one package
     if not packages and dir_paths:
@@ -265,14 +299,14 @@ def build_file_to_package_map(
                 file_to_pkg[fp] = matched_pkg
 
     elif language == "typescript":
-        # Sort packages by path depth (deepest first) for monorepo support
+        # Sort packages by path depth (deepest first) so sub-packages match before parents
         sorted_pkgs = sorted(
             packages.values(),
             key=lambda p: p.package_path.count('/'),
             reverse=True
         )
+        ts_extensions = ('.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs')
         for fp in file_paths:
-            ts_extensions = ('.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs')
             if not any(fp.endswith(ext) for ext in ts_extensions):
                 continue
             for pkg in sorted_pkgs:
@@ -368,6 +402,105 @@ def derive_cross_package_edges(
         }
 
     return result
+
+
+# ==================== Auto-Discovery from Repo Root ====================
+
+# Directories to skip during repo-root scanning
+_SKIP_DIRS = frozenset({
+    '.git', 'node_modules', 'dist', '__pycache__', '.venv', 'venv',
+    '.tox', '.mypy_cache', '.pytest_cache', '.next', 'build', 'out',
+    '.eggs', '*.egg-info',
+})
+
+# Known source directories within a project
+_SRC_DIR_NAMES = ('src', 'lib', 'app')
+
+# Python file extensions
+_PY_EXTENSIONS = ('.py',)
+
+# TypeScript/JavaScript file extensions
+_TS_EXTENSIONS = ('.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs')
+
+
+def discover_repo_source_files(
+    repo_root: str,
+) -> Tuple[List[Tuple[str, str, str]], int]:
+    """
+    Auto-discover all source files in a repository by scanning from the root.
+
+    Finds projects by looking for language markers:
+      - Python: directories containing __init__.py or .py files under src/
+      - TypeScript: directories containing package.json with a 'name' field
+
+    Returns file entries as (repo_relative_path, language, project_name)
+    and a total file count.
+
+    Args:
+        repo_root: Absolute path to the repository root
+
+    Returns:
+        Tuple of (file_entries, total_count)
+    """
+    files: List[Tuple[str, str, str]] = []  # (rel_path, language, project)
+
+    for entry in sorted(os.listdir(repo_root)):
+        entry_abs = os.path.join(repo_root, entry)
+        if not os.path.isdir(entry_abs):
+            continue
+        if entry in _SKIP_DIRS or entry.startswith('.'):
+            continue
+
+        # Determine project type by checking for language markers
+        has_package_json = os.path.isfile(os.path.join(entry_abs, 'package.json'))
+        has_py_src = any(
+            os.path.isdir(os.path.join(entry_abs, sd))
+            for sd in _SRC_DIR_NAMES
+        ) or os.path.isfile(os.path.join(entry_abs, 'setup.py')) or \
+            os.path.isfile(os.path.join(entry_abs, 'pyproject.toml'))
+
+        # Find the source directory
+        src_dir = None
+        for sd in _SRC_DIR_NAMES:
+            candidate = os.path.join(entry_abs, sd)
+            if os.path.isdir(candidate):
+                src_dir = candidate
+                break
+
+        if not src_dir:
+            # Some projects put source at root level
+            src_dir = entry_abs
+
+        # Determine language
+        if has_package_json and not has_py_src:
+            language = 'typescript'
+        elif has_py_src and not has_package_json:
+            language = 'python'
+        else:
+            # Mixed or ambiguous: detect from file extensions
+            py_count = 0
+            ts_count = 0
+            for root, dirs, fnames in os.walk(src_dir):
+                dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
+                for fn in fnames:
+                    if any(fn.endswith(ext) for ext in _PY_EXTENSIONS):
+                        py_count += 1
+                    elif any(fn.endswith(ext) for ext in _TS_EXTENSIONS):
+                        ts_count += 1
+            language = 'python' if py_count >= ts_count else 'typescript'
+
+        extensions = _PY_EXTENSIONS if language == 'python' else _TS_EXTENSIONS
+
+        # Walk source directory and collect files
+        for root, dirs, fnames in os.walk(src_dir):
+            dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
+            for fn in fnames:
+                if any(fn.endswith(ext) for ext in extensions):
+                    abs_path = os.path.join(root, fn)
+                    rel_path = os.path.relpath(abs_path, repo_root)
+                    files.append((rel_path, language, entry))
+
+    return files, len(files)
 
 
 # ==================== Orchestrator ====================

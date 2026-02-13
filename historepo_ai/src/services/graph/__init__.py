@@ -36,6 +36,7 @@ from .commit_graph_manager import (
 
 from .package_discovery import (
     discover_packages_and_build_graph_data,
+    discover_repo_source_files,
     discover_python_packages,
     discover_typescript_packages,
     build_file_to_package_map,
@@ -89,6 +90,7 @@ __all__ = [
 
     # Package discovery
     "discover_packages_and_build_graph_data",
+    "discover_repo_source_files",
     "discover_python_packages",
     "discover_typescript_packages",
     "build_file_to_package_map",
