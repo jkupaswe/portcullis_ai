@@ -137,7 +137,14 @@ class WorktreeIndexer:
         self._index_cache: Dict[str, Dict[str, Any]] = {}
 
         # TypeScript worktree tier tracking (reset per analysis run)
-        self._ts_tier_counts: Dict[str, int] = {"symlink": 0, "tree_sitter": 0, "skip": 0}
+        # Outcome-based tiers:
+        #   scip_full    — SCIP succeeded AND node_modules was available
+        #   scip_partial — SCIP succeeded WITHOUT node_modules (internal only)
+        #   tree_sitter  — SCIP failed/empty, tree-sitter fallback used
+        #   skip         — no TypeScript files
+        self._ts_tier_counts: Dict[str, int] = {
+            "scip_full": 0, "scip_partial": 0, "tree_sitter": 0, "skip": 0
+        }
         
         print(f"[WorktreeIndexer] Initialized with {self.max_workers} workers", file=sys.stderr)
         print(f"[WorktreeIndexer] Repo path: {self.repo_path}", file=sys.stderr)
@@ -156,13 +163,16 @@ class WorktreeIndexer:
         """
         Prepare a worktree for TypeScript SCIP indexing by resolving node_modules.
 
-        Returns the tier used: "symlink", "tree_sitter", or "skip".
+        Returns the preparation-layer result: "symlink", "no_symlink", or "skip".
+        These describe what happened to node_modules, NOT what the extractor produced.
+        The actual outcome tier (scip_full/scip_partial/tree_sitter) is determined
+        after indexing by _determine_actual_tier().
 
-        Binary strategy:
+        Strategy:
         1. No TypeScript files in worktree → "skip"
-        2. No HEAD node_modules → "tree_sitter"
+        2. No HEAD node_modules → "no_symlink"
         3. Lockfile hash matches HEAD → symlink → "symlink"
-        4. Lockfile hash differs → "tree_sitter"
+        4. Lockfile hash differs → "no_symlink"
         """
         # Step 1: Check for TypeScript files in worktree
         ts_extensions = (".ts", ".tsx", ".mts", ".cts")
@@ -174,7 +184,6 @@ class WorktreeIndexer:
                 break
 
         if not has_ts_files:
-            self._ts_tier_counts["skip"] += 1
             return "skip"
 
         head_node_modules = os.path.join(repo_root, "node_modules")
@@ -182,10 +191,9 @@ class WorktreeIndexer:
 
         # Step 2: Check HEAD node_modules exists
         if not os.path.isdir(head_node_modules):
-            print(f"[TSWorktree] {commit_hash[:8]}: No HEAD node_modules, "
-                  f"using tree-sitter", file=sys.stderr)
-            self._ts_tier_counts["tree_sitter"] += 1
-            return "tree_sitter"
+            print(f"[TSWorktree] {commit_hash[:8]}: No HEAD node_modules",
+                  file=sys.stderr)
+            return "no_symlink"
 
         # Step 3: Compare lockfile hashes
         lockfile_names = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml"]
@@ -198,19 +206,55 @@ class WorktreeIndexer:
                 os.symlink(head_node_modules, worktree_node_modules)
                 print(f"[TSWorktree] {commit_hash[:8]}: Symlinked HEAD node_modules",
                       file=sys.stderr)
-                self._ts_tier_counts["symlink"] += 1
                 return "symlink"
             except OSError as e:
-                print(f"[TSWorktree] {commit_hash[:8]}: Symlink failed ({e}), "
-                      f"using tree-sitter", file=sys.stderr)
-                self._ts_tier_counts["tree_sitter"] += 1
-                return "tree_sitter"
+                print(f"[TSWorktree] {commit_hash[:8]}: Symlink failed ({e})",
+                      file=sys.stderr)
+                return "no_symlink"
 
-        # Step 4: Lockfile differs — tree-sitter fallback
-        print(f"[TSWorktree] {commit_hash[:8]}: Lockfile drift detected, "
-              f"using tree-sitter", file=sys.stderr)
-        self._ts_tier_counts["tree_sitter"] += 1
-        return "tree_sitter"
+        # Step 4: Lockfile differs
+        print(f"[TSWorktree] {commit_hash[:8]}: Lockfile drift detected",
+              file=sys.stderr)
+        return "no_symlink"
+
+    def _determine_actual_tier(
+        self, prep_tier: str, index_result: Optional[Dict[str, Any]]
+    ) -> Tuple[str, int]:
+        """
+        Determine actual indexing tier based on extractor outcome.
+
+        Args:
+            prep_tier: what _prepare_typescript_worktree returned
+                       ("symlink", "no_symlink", "skip")
+            index_result: the merged index data returned by the extractor
+
+        Returns:
+            (tier, ts_doc_count) where tier is one of:
+              "scip_full"    — SCIP succeeded with node_modules
+              "scip_partial" — SCIP succeeded without node_modules
+              "tree_sitter"  — SCIP produced nothing useful for TS
+              "skip"         — no TS files
+        """
+        if prep_tier == "skip":
+            return "skip", 0
+
+        # Count TypeScript documents with real content (occurrences)
+        ts_doc_count = 0
+        if index_result:
+            for doc in index_result.get("documents", []):
+                rel_path = doc.get("relative_path", "")
+                if any(rel_path.endswith(ext) for ext in (".ts", ".tsx", ".mts", ".cts")):
+                    if doc.get("occurrences"):
+                        ts_doc_count += 1
+
+        if ts_doc_count == 0:
+            return "tree_sitter", 0
+
+        # SCIP produced real TS documents — was it with or without node_modules?
+        if prep_tier == "symlink":
+            return "scip_full", ts_doc_count
+        else:
+            return "scip_partial", ts_doc_count
 
     def _check_lockfile_match(
         self,
@@ -299,7 +343,9 @@ class WorktreeIndexer:
                     print(f"[WorktreeIndexer] Progress callback error: {e}", file=sys.stderr)
         
         # Reset TypeScript tier tracking for this run
-        self._ts_tier_counts = {"symlink": 0, "tree_sitter": 0, "skip": 0}
+        self._ts_tier_counts = {
+            "scip_full": 0, "scip_partial": 0, "tree_sitter": 0, "skip": 0
+        }
 
         report_progress(0.0, f"Starting PARALLEL indexing of {len(commits)} commits")
         print(f"[WorktreeIndexer] Max workers: {self.max_workers}", file=sys.stderr)
@@ -386,12 +432,13 @@ class WorktreeIndexer:
         report_progress(1.0, f"Parallel indexing complete: {len(indexed_data)}/{len(tasks)} successful")
         print(f"[WorktreeIndexer]   - Errors: {len(errors)}", file=sys.stderr)
 
-        # TypeScript worktree tier summary
+        # TypeScript worktree tier summary (outcome-based)
         tc = self._ts_tier_counts
-        total_ts = tc["symlink"] + tc["tree_sitter"] + tc["skip"]
+        total_ts = tc["scip_full"] + tc["scip_partial"] + tc["tree_sitter"] + tc["skip"]
         if total_ts > 0:
             print(f"[TSWorktree] Summary: {total_ts} commits — "
-                  f"{tc['symlink']} symlink, "
+                  f"{tc['scip_full']} scip_full, "
+                  f"{tc['scip_partial']} scip_partial, "
                   f"{tc['tree_sitter']} tree-sitter, "
                   f"{tc['skip']} skip (no TS)",
                   file=sys.stderr)
@@ -535,7 +582,7 @@ class WorktreeIndexer:
                 worktree_path = wt_path
 
                 # Prepare TypeScript node_modules resolution
-                ts_tier = await self._prepare_typescript_worktree(
+                prep_tier = await self._prepare_typescript_worktree(
                     worktree_path=wt_path,
                     repo_root=self.repo_path,
                     commit_hash=commit_hash
@@ -554,7 +601,16 @@ class WorktreeIndexer:
                     ),
                     timeout=self.timeout_seconds
                 )
-                
+
+                # Determine actual TypeScript tier from extractor outcome
+                actual_tier, ts_doc_count = self._determine_actual_tier(
+                    prep_tier, index_data
+                )
+                self._ts_tier_counts[actual_tier] += 1
+                if actual_tier != "skip":
+                    print(f"[TSWorktree] {commit_hash[:8]}: {actual_tier} "
+                          f"({ts_doc_count} TS docs)", file=sys.stderr)
+
                 duration = time.time() - start_time
                 duration_ms = duration * 1000
 
@@ -1456,7 +1512,7 @@ class WorktreeIndexer:
                 worktree_path = wt_path
 
                 # Prepare TypeScript node_modules resolution
-                await self._prepare_typescript_worktree(
+                prep_tier = await self._prepare_typescript_worktree(
                     worktree_path=wt_path,
                     repo_root=self.repo_path,
                     commit_hash=commit_hash
@@ -1481,7 +1537,7 @@ class WorktreeIndexer:
                 else:
                     # FULL: Index everything
                     print(f"[WorktreeIndexer] Full indexing {commit_hash[:8]}", file=sys.stderr)
-                    
+
                     index_data = await asyncio.wait_for(
                         self._run_indexer_in_worktree(
                             worktree_path=wt_path,
@@ -1491,9 +1547,18 @@ class WorktreeIndexer:
                         ),
                         timeout=self.timeout_seconds
                     )
-                
+
+                # Determine actual TypeScript tier from extractor outcome
+                actual_tier, ts_doc_count = self._determine_actual_tier(
+                    prep_tier, index_data
+                )
+                self._ts_tier_counts[actual_tier] += 1
+                if actual_tier != "skip":
+                    print(f"[TSWorktree] {commit_hash[:8]}: {actual_tier} "
+                          f"({ts_doc_count} TS docs)", file=sys.stderr)
+
                 duration = time.time() - start_time
-                
+
                 if index_data:
                     return WorktreeIndexResult(
                         commit_hash=commit_hash,
