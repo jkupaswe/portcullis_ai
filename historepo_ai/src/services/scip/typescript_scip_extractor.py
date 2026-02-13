@@ -7,9 +7,17 @@ scip-typescript provides:
 - Module resolution
 - Declaration file (.d.ts) support
 """
-from typing import Optional
+import os
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Optional, List, Dict
+
 from .base_scip_extractor import SCIPExtractor, SCIPIndexerConfig
-from models.scip_schemas import Language, Document, SymbolInformation, Occurrence, SymbolRole, Index, Metadata
+from models.scip_schemas import (
+    Language, Document, SymbolInformation, Occurrence, SymbolRole,
+    Index, Metadata, Range, Position, SCIPSymbol
+)
 
 # Import SymbolType from extractors
 try:
@@ -141,7 +149,10 @@ class JavaScriptSCIPExtractor(TypeScriptSCIPExtractor):
 class TypeScriptSCIPExtractorWithFallback(TypeScriptSCIPExtractor):
     """
     TypeScript SCIP extractor with Tree-sitter fallback.
-    Uses SCIP when available, falls back to Tree-sitter otherwise.
+
+    Uses SCIP when available and produces documents. Falls back to
+    Tree-sitter structural extraction when SCIP is unavailable or
+    produces empty output (e.g. missing node_modules in worktrees).
     """
 
     def __init__(self, repo_path: str = ".", include_js: bool = True):
@@ -156,8 +167,6 @@ class TypeScriptSCIPExtractorWithFallback(TypeScriptSCIPExtractor):
                 from services.extractors.languages.typescript_extractor import TypeScriptExtractor
                 self._tree_sitter_fallback = TypeScriptExtractor()
             except ImportError:
-                # Tree-sitter fallback not available; _tree_sitter_fallback remains None
-                # which is checked by callers before use
                 pass
         return self._tree_sitter_fallback
 
@@ -166,47 +175,234 @@ class TypeScriptSCIPExtractorWithFallback(TypeScriptSCIPExtractor):
         commit_hash: Optional[str] = None,
         incremental: bool = True
     ) -> Index:
-        """
-        Index the repository with fallback to Tree-sitter.
-        """
-        import sys
+        """Index with SCIP, falling back to Tree-sitter if empty/unavailable."""
+        import traceback
 
         # Try SCIP first if available
         if self.is_available():
             try:
                 self._using_fallback = False
-                print(f"[TypeScriptSCIP] Using SCIP indexer (full semantic analysis)", file=sys.stderr)
-                return await super().index_repository(commit_hash, incremental)
+                print(f"[TypeScriptSCIP] Using SCIP indexer (full semantic analysis)",
+                      file=sys.stderr)
+                result = await super().index_repository(commit_hash, incremental)
+                # Check if SCIP actually produced documents
+                if result and hasattr(result, 'documents') and len(result.documents) > 0:
+                    return result
+                print(f"[TypeScriptSCIP] SCIP produced empty output, "
+                      f"falling back to tree-sitter", file=sys.stderr)
             except Exception as e:
-                print(f"[TypeScriptSCIP] SCIP indexing failed: {e}, trying fallback", file=sys.stderr)
+                print(f"[TypeScriptSCIP] SCIP failed: {e}, "
+                      f"falling back to tree-sitter", file=sys.stderr)
+                traceback.print_exc(file=sys.stderr)
 
         # Fall back to Tree-sitter
-        fallback = self._get_tree_sitter_fallback()
-        if fallback:
-            self._using_fallback = True
-            print(f"[TypeScriptSCIP] Using Tree-sitter fallback (scip-typescript not available)", file=sys.stderr)
-            # Tree-sitter extractors work differently, need to adapt
-            # For now, return empty index with metadata
-            return Index(
-                metadata=Metadata(
-                    version=1,
-                    tool_info={"name": "tree-sitter-typescript", "version": "fallback"},
-                    project_root=self.repo_path
-                ),
-                documents=[],
-                commit_hash=commit_hash or ""
-            )
+        self._using_fallback = True
+        return await self._index_with_tree_sitter(commit_hash)
 
-        # No fallback available - return empty index
-        print(f"[TypeScriptSCIP] No SCIP or fallback available, returning empty index", file=sys.stderr)
+    async def _index_with_tree_sitter(
+        self, commit_hash: Optional[str] = None
+    ) -> Index:
+        """Index all TypeScript/JavaScript files using Tree-sitter."""
+        fallback = self._get_tree_sitter_fallback()
+
+        if commit_hash is None:
+            commit_hash = self._get_head_commit()
+
+        documents: List[Document] = []
+        repo_path = Path(self.repo_path)
+
+        ignore_dirs = {
+            'node_modules', 'dist', 'build', '.git', '.next',
+            'coverage', '.turbo', '.cache', 'out', '__pycache__',
+        }
+
+        ts_files: List[Path] = []
+        for ext in self.config.supported_extensions:
+            for f in repo_path.rglob(f"*{ext}"):
+                if not any(ignored in f.parts for ignored in ignore_dirs):
+                    ts_files.append(f)
+
+        print(f"[TypeScriptSCIP] Tree-sitter fallback: "
+              f"indexing {len(ts_files)} TypeScript/JS files", file=sys.stderr)
+
+        for file_path in ts_files:
+            try:
+                content = file_path.read_text(encoding='utf-8', errors='ignore')
+                relative_path = str(file_path.relative_to(repo_path))
+
+                if fallback:
+                    try:
+                        symbols = fallback.extract_symbols(content)
+                        doc = self._symbols_to_document(relative_path, content, symbols)
+                    except Exception as e:
+                        print(f"[TypeScriptSCIP] Tree-sitter extraction failed "
+                              f"for {relative_path}: {e}", file=sys.stderr)
+                        doc = Document(
+                            relative_path=relative_path,
+                            language=Language.TYPESCRIPT,
+                            text=content
+                        )
+                else:
+                    doc = Document(
+                        relative_path=relative_path,
+                        language=Language.TYPESCRIPT,
+                        text=content
+                    )
+
+                documents.append(doc)
+            except Exception as e:
+                print(f"[TypeScriptSCIP] Error indexing {file_path}: {e}",
+                      file=sys.stderr)
+                continue
+
+        print(f"[TypeScriptSCIP] Tree-sitter produced "
+              f"{len(documents)} documents", file=sys.stderr)
+
         return Index(
             metadata=Metadata(
                 version=1,
-                tool_info={"name": "typescript-extractor", "version": "unavailable"},
-                project_root=self.repo_path
+                tool_info={"name": "tree-sitter", "version": "fallback-ts"},
+                project_root=str(repo_path)
             ),
-            documents=[],
-            commit_hash=commit_hash or ""
+            documents=documents,
+            external_symbols=[],
+            commit_hash=commit_hash or "",
+            indexed_at=datetime.utcnow(),
+            parent_index_hash=""
+        )
+
+    def _symbols_to_document(
+        self,
+        file_path: str,
+        content: str,
+        symbols: dict
+    ) -> Document:
+        """
+        Convert Tree-sitter extracted symbols to a SCIP Document.
+
+        Extraction priority: imports > functions/classes > variables/constants.
+        Partial results are always emitted — never discard a document because
+        one category failed.
+        """
+        occurrences: List[Occurrence] = []
+        symbol_infos: List[SymbolInformation] = []
+
+        # Functions (includes methods via tree-sitter)
+        for func in symbols.get("functions", []):
+            symbol_str = SCIPSymbol.create(
+                "scip-typescript",
+                "typescript local",
+                f"`{file_path}`/",
+                f"{func.name}()."
+            )
+            col = getattr(func, 'column', 0)
+            occurrences.append(Occurrence(
+                range=Range(
+                    start=Position(func.line_number - 1, col),
+                    end=Position(func.line_number - 1, col + len(func.name))
+                ),
+                symbol=symbol_str,
+                symbol_roles=SymbolRole.DEFINITION
+            ))
+            symbol_infos.append(SymbolInformation(
+                symbol=symbol_str,
+                documentation=[func.docstring] if getattr(func, 'docstring', None) else [],
+                display_name=func.name
+            ))
+
+        # Classes (includes interfaces, type aliases, enums from TS extractor)
+        for cls in symbols.get("classes", []):
+            symbol_str = SCIPSymbol.create(
+                "scip-typescript",
+                "typescript local",
+                f"`{file_path}`/",
+                f"`{cls.name}`#"
+            )
+            col = getattr(cls, 'column', 0)
+            occurrences.append(Occurrence(
+                range=Range(
+                    start=Position(cls.line_number - 1, col),
+                    end=Position(cls.line_number - 1, col + len(cls.name))
+                ),
+                symbol=symbol_str,
+                symbol_roles=SymbolRole.DEFINITION
+            ))
+            symbol_infos.append(SymbolInformation(
+                symbol=symbol_str,
+                documentation=[cls.docstring] if getattr(cls, 'docstring', None) else [],
+                display_name=cls.name
+            ))
+
+        # Imports — CRITICAL for package graph cross-package edges
+        for imp in symbols.get("imports", []):
+            # TypeScriptExtractor._extract_import returns SymbolInfo objects
+            # with name (imported symbol name) and line_number/column
+            name = getattr(imp, 'name', None) or str(imp)
+            col = getattr(imp, 'column', 0)
+            line = getattr(imp, 'line_number', 1)
+
+            import_symbol = SCIPSymbol.create(
+                "scip-typescript",
+                "typescript local",
+                f"`{file_path}`/",
+                f"`{name}`."
+            )
+            occurrences.append(Occurrence(
+                range=Range(
+                    start=Position(line - 1, col),
+                    end=Position(line - 1, col + len(name))
+                ),
+                symbol=import_symbol,
+                symbol_roles=SymbolRole.IMPORT | SymbolRole.READ_ACCESS
+            ))
+
+        # Constants
+        for const in symbols.get("constants", []):
+            symbol_str = SCIPSymbol.create(
+                "scip-typescript",
+                "typescript local",
+                f"`{file_path}`/",
+                f"{const.name}."
+            )
+            col = getattr(const, 'column', 0)
+            occurrences.append(Occurrence(
+                range=Range(
+                    start=Position(const.line_number - 1, col),
+                    end=Position(const.line_number - 1, col + len(const.name))
+                ),
+                symbol=symbol_str,
+                symbol_roles=SymbolRole.DEFINITION
+            ))
+            symbol_infos.append(SymbolInformation(
+                symbol=symbol_str,
+                documentation=[],
+                display_name=const.name
+            ))
+
+        # Variables
+        for var in symbols.get("variables", []):
+            symbol_str = SCIPSymbol.create(
+                "scip-typescript",
+                "typescript local",
+                f"`{file_path}`/",
+                f"{var.name}."
+            )
+            col = getattr(var, 'column', 0)
+            occurrences.append(Occurrence(
+                range=Range(
+                    start=Position(var.line_number - 1, col),
+                    end=Position(var.line_number - 1, col + len(var.name))
+                ),
+                symbol=symbol_str,
+                symbol_roles=SymbolRole.DEFINITION
+            ))
+
+        return Document(
+            relative_path=file_path,
+            language=Language.TYPESCRIPT,
+            occurrences=occurrences,
+            symbols=symbol_infos,
+            text=content
         )
 
 

@@ -275,21 +275,43 @@ class WorktreeGarbageCollector:
         
         return stale
     
+    @staticmethod
+    def _unlink_symlinked_node_modules(base_path: str):
+        """
+        Remove any symlinked node_modules in worktree subdirectories
+        before rmtree, to prevent traversing into HEAD's node_modules.
+        """
+        try:
+            for entry in os.listdir(base_path):
+                entry_path = os.path.join(base_path, entry)
+                if os.path.isdir(entry_path) or os.path.islink(entry_path):
+                    nm = os.path.join(entry_path, "node_modules")
+                    if os.path.islink(nm):
+                        try:
+                            os.unlink(nm)
+                        except OSError:
+                            pass
+        except OSError:
+            pass
+
     async def _remove_directory(self, path: str) -> bool:
         """
         Remove a directory and all its contents.
-        
+
         Uses multiple strategies:
         1. shutil.rmtree (fast)
         2. git worktree remove if it's a worktree
         3. Force remove with error handling
-        
+
         Args:
             path: Directory path to remove
-            
+
         Returns:
             True if successfully removed
         """
+        # Protect HEAD's node_modules from symlink traversal
+        self._unlink_symlinked_node_modules(path)
+
         # Strategy 1: Simple rmtree
         try:
             shutil.rmtree(path, ignore_errors=False)

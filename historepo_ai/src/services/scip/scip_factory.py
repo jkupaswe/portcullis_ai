@@ -30,11 +30,13 @@ def _register_scip_extractors():
     except ImportError:
         pass
     
-    # TypeScript/JavaScript
+    # TypeScript/JavaScript (with Tree-sitter fallback)
     try:
-        from .typescript_scip_extractor import TypeScriptSCIPExtractor, JavaScriptSCIPExtractor
-        _SCIP_EXTRACTOR_REGISTRY["typescript"] = TypeScriptSCIPExtractor
-        _SCIP_EXTRACTOR_REGISTRY["javascript"] = JavaScriptSCIPExtractor
+        from .typescript_scip_extractor import (
+            TypeScriptSCIPExtractorWithFallback, JavaScriptSCIPExtractorWithFallback
+        )
+        _SCIP_EXTRACTOR_REGISTRY["typescript"] = TypeScriptSCIPExtractorWithFallback
+        _SCIP_EXTRACTOR_REGISTRY["javascript"] = JavaScriptSCIPExtractorWithFallback
     except ImportError:
         pass
     

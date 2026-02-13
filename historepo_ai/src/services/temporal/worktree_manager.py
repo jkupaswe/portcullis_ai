@@ -175,6 +175,20 @@ class WorktreeManager:
         print(f"[WorktreeManager] ✓ Created worktree for {short_hash}", file=sys.stderr)
         return worktree
     
+    @staticmethod
+    def _unlink_symlinked_node_modules(worktree_path: str):
+        """
+        If node_modules is a symlink (created by TSWorktree preparation),
+        remove the symlink BEFORE any rmtree to prevent traversing into
+        HEAD's node_modules.
+        """
+        node_modules = os.path.join(worktree_path, "node_modules")
+        if os.path.islink(node_modules):
+            try:
+                os.unlink(node_modules)
+            except OSError:
+                pass
+
     async def remove_worktree(self, worktree: Worktree, force: bool = False) -> bool:
         """
         Remove a worktree.
@@ -190,6 +204,9 @@ class WorktreeManager:
         commit_hash = worktree.commit_hash
 
         print(f"[WorktreeManager] Removing worktree for {commit_hash[:8]}", file=sys.stderr)
+
+        # Unlink symlinked node_modules before removal to protect HEAD's
+        self._unlink_symlinked_node_modules(path)
 
         # Remove from git
         args = ["worktree", "remove"]
@@ -366,6 +383,16 @@ class WorktreeManager:
         await self._run_git("worktree", "prune")
         
         # Third: force remove the entire base directory
+        # First unlink any symlinked node_modules in worktree subdirectories
+        if os.path.exists(self.base_dir):
+            try:
+                for entry in os.listdir(self.base_dir):
+                    entry_path = os.path.join(self.base_dir, entry)
+                    if os.path.isdir(entry_path) and entry.startswith("wt_"):
+                        self._unlink_symlinked_node_modules(entry_path)
+            except OSError:
+                pass
+
         if os.path.exists(self.base_dir):
             try:
                 shutil.rmtree(self.base_dir, ignore_errors=False)
