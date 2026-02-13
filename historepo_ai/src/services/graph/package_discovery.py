@@ -14,6 +14,7 @@ import os
 import re
 import json
 import logging
+import tomllib
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple, Any, FrozenSet
 from collections import defaultdict
@@ -406,15 +407,185 @@ def derive_cross_package_edges(
 
 # ==================== Cross-Project Boundary Detection ====================
 
-# Regex: string literal containing ../ (matches '../foo/bar' or "../foo/bar")
-_RELATIVE_PATH_LITERAL_RE = re.compile(r'''['"](\.\./[^'"]+)['"]''')
+# File extension -> tree-sitter parser key for string literal extraction
+_EXT_TO_PARSER_KEY: Dict[str, str] = {
+    '.py': 'python',
+    '.js': 'ts', '.mjs': 'ts', '.cjs': 'ts',
+    '.ts': 'ts', '.tsx': 'tsx',
+}
 
-# Regex: path construction calls with '..' as a separate arg followed by a name
-# Matches: path.resolve(x, '..', 'name'), path.join('..', 'name'),
-#          os.path.join('..', 'name'), Path('..') / 'name'
-_PATH_CONSTRUCT_RE = re.compile(
-    r'''(?:path\.(?:resolve|join)|os\.path\.join)\s*\([^)]*['"]\.\.['"][,\s]+['"]([\w][\w.-]*)['"]'''
-)
+
+def _node_text(code_bytes: bytes, node) -> str:
+    """Extract text from a tree-sitter node using byte offsets."""
+    return code_bytes[node.start_byte:node.end_byte].decode('utf-8', errors='replace')
+
+
+def extract_string_literals(
+    code: str,
+    parser_key: str,
+) -> Set[str]:
+    """
+    Parse code with tree-sitter and return all string literal values.
+
+    Used to find '../sibling-project' references in build scripts without
+    regex. Only parses languages that have a tree-sitter grammar loaded
+    (Python, JS/TS); returns empty set for unsupported languages.
+
+    Args:
+        code: Source code content
+        parser_key: Tree-sitter parser key ('python', 'ts', 'tsx')
+
+    Returns:
+        Set of unquoted string literal values
+    """
+    parser = _get_import_parser(parser_key)
+    if not parser:
+        return set()
+
+    code_bytes = code.encode('utf-8')
+    try:
+        tree = parser.parse(code_bytes)
+    except Exception:
+        return set()
+
+    # Node types that represent string literals by language
+    _STRING_TYPES = {
+        'python': {'string'},
+        'ts': {'string', 'template_string'},
+        'tsx': {'string', 'template_string'},
+    }
+    target_types = _STRING_TYPES.get(parser_key, set())
+    strings: Set[str] = set()
+
+    def _walk(node):
+        if node.type in target_types:
+            text = _node_text(code_bytes, node)
+            if len(text) >= 2 and text[0] in ("'", '"', '`'):
+                strings.add(text.strip("'\"`"))
+        # For JS/TS template literals, also extract string_fragment children
+        elif node.type == 'string_fragment':
+            strings.add(_node_text(code_bytes, node))
+        for child in node.children:
+            _walk(child)
+
+    _walk(tree.root_node)
+    return strings
+
+
+def extract_path_construct_targets(
+    code: str,
+    parser_key: str,
+    candidate_names: FrozenSet[str],
+) -> Set[str]:
+    """
+    Find sibling-project references in path construction calls.
+
+    Detects patterns like:
+      path.join(__dirname, '..', '..', 'historepo_ai')
+      path.resolve(base, '..', 'sibling_project')
+      os.path.join(base, '..', 'sibling_project')
+
+    Walks the AST for call expressions whose function is path.join,
+    path.resolve, or os.path.join, extracts the string arguments,
+    and checks if any argument after a '..' matches a candidate
+    sibling project name.
+
+    Args:
+        code: Source code content
+        parser_key: Tree-sitter parser key ('python', 'ts', 'tsx')
+        candidate_names: Frozenset of sibling project directory names
+
+    Returns:
+        Set of matched sibling project directory names
+    """
+    parser = _get_import_parser(parser_key)
+    if not parser:
+        return set()
+
+    code_bytes = code.encode('utf-8')
+    try:
+        tree = parser.parse(code_bytes)
+    except Exception:
+        return set()
+
+    targets: Set[str] = set()
+
+    # Functions that construct file paths
+    _PATH_FNS = {
+        'path.join', 'path.resolve',       # JS/TS
+        'os.path.join', 'os.path.abspath',  # Python
+    }
+
+    def _get_call_fn_name(node) -> str:
+        """Extract the dotted function name from a call expression."""
+        fn = node.children[0] if node.children else None
+        if not fn:
+            return ''
+        if fn.type == 'member_expression' or fn.type == 'attribute':
+            return _node_text(code_bytes, fn)
+        if fn.type == 'identifier':
+            return _node_text(code_bytes, fn)
+        return ''
+
+    def _extract_string_args(node) -> List[str]:
+        """Extract string literal values from call arguments."""
+        args = []
+        for child in node.children:
+            if child.type == 'arguments' or child.type == 'argument_list':
+                for arg in child.children:
+                    if arg.type == 'string':
+                        text = _node_text(code_bytes, arg)
+                        if len(text) >= 2 and text[0] in ("'", '"'):
+                            args.append(text.strip("'\""))
+        return args
+
+    def _walk(node):
+        if node.type == 'call_expression' or node.type == 'call':
+            fn_name = _get_call_fn_name(node)
+            if fn_name in _PATH_FNS:
+                str_args = _extract_string_args(node)
+                # Check if '..' appears and a sibling name follows it
+                has_dotdot = False
+                for arg in str_args:
+                    if arg == '..':
+                        has_dotdot = True
+                    elif has_dotdot and arg in candidate_names:
+                        targets.add(arg)
+        for child in node.children:
+            _walk(child)
+
+    _walk(tree.root_node)
+    return targets
+
+
+def _parse_package_json(path: str) -> Dict[str, Any]:
+    """Parse a package.json file using json.load."""
+    try:
+        with open(path, 'r') as f:
+            return json.load(f)
+    except (json.JSONDecodeError, IOError):
+        return {}
+
+
+def _parse_tsconfig_json(path: str) -> Dict[str, Any]:
+    """Parse a tsconfig.json file (JSONC with // comments)."""
+    try:
+        with open(path, 'r') as f:
+            raw = f.read()
+        # Standard JSONC sanitization: strip single-line comments
+        raw = re.sub(r'//.*', '', raw)
+        return json.loads(raw)
+    except (json.JSONDecodeError, IOError):
+        return {}
+
+
+def _parse_pyproject_toml(path: str) -> Dict[str, Any]:
+    """Parse a pyproject.toml file using tomllib (stdlib)."""
+    try:
+        with open(path, 'rb') as f:
+            return tomllib.load(f)
+    except (tomllib.TOMLDecodeError, IOError):
+        return {}
 
 
 def _build_project_to_package_map(
@@ -446,8 +617,9 @@ def _build_manifest_name_index(
     """
     Build exact manifest-name -> project-directory mappings.
 
-    Reads package.json 'name' fields and pyproject.toml 'name' fields
-    to create an index of published package names to project directories.
+    Reads package.json 'name' fields (via json.load) and pyproject.toml
+    'name' fields (via tomllib) to create an index of published package
+    names to project directories.
 
     Returns:
         (npm_name_to_project, pypi_name_to_project) dicts
@@ -457,30 +629,23 @@ def _build_manifest_name_index(
 
     for proj in project_names:
         # npm name from package.json
-        pkg_json = os.path.join(repo_root, proj, 'package.json')
-        if os.path.isfile(pkg_json):
-            try:
-                with open(pkg_json, 'r') as f:
-                    data = json.load(f)
-                name = data.get('name', '')
-                if name:
-                    npm_names[name] = proj
-            except (json.JSONDecodeError, IOError):
-                pass
+        pkg_json_path = os.path.join(repo_root, proj, 'package.json')
+        if os.path.isfile(pkg_json_path):
+            data = _parse_package_json(pkg_json_path)
+            name = data.get('name', '')
+            if name:
+                npm_names[name] = proj
 
         # PyPI name from pyproject.toml
-        pyproject = os.path.join(repo_root, proj, 'pyproject.toml')
-        if os.path.isfile(pyproject):
-            try:
-                with open(pyproject, 'r') as f:
-                    for line in f:
-                        if line.strip().startswith('name'):
-                            m = re.search(r'name\s*=\s*["\']([^"\']+)["\']', line)
-                            if m:
-                                pypi_names[m.group(1)] = proj
-                            break
-            except IOError:
-                pass
+        pyproject_path = os.path.join(repo_root, proj, 'pyproject.toml')
+        if os.path.isfile(pyproject_path):
+            data = _parse_pyproject_toml(pyproject_path)
+            name = data.get('project', {}).get('name', '')
+            if not name:
+                # Poetry uses [tool.poetry].name
+                name = data.get('tool', {}).get('poetry', {}).get('name', '')
+            if name:
+                pypi_names[name] = proj
 
     return npm_names, pypi_names
 
@@ -525,13 +690,9 @@ def detect_cross_project_boundaries(
     # --- Strategy 1: Manifest dependency declarations ---
     for proj in project_names:
         # Check package.json dependencies
-        pkg_json = os.path.join(repo_root, proj, 'package.json')
-        if os.path.isfile(pkg_json):
-            try:
-                with open(pkg_json, 'r') as f:
-                    data = json.load(f)
-            except (json.JSONDecodeError, IOError):
-                data = {}
+        pkg_json_path = os.path.join(repo_root, proj, 'package.json')
+        if os.path.isfile(pkg_json_path):
+            data = _parse_package_json(pkg_json_path)
 
             for dep_section in ('dependencies', 'devDependencies', 'peerDependencies'):
                 deps = data.get(dep_section, {})
@@ -570,42 +731,47 @@ def detect_cross_project_boundaries(
                         if src_pkg and tgt_pkg:
                             edges[(src_pkg, tgt_pkg)]['manifest_dependency'] += 1
 
-        # Check pyproject.toml for local path dependencies
-        pyproject = os.path.join(repo_root, proj, 'pyproject.toml')
-        if os.path.isfile(pyproject):
-            try:
-                with open(pyproject, 'r') as f:
-                    content = f.read()
-                # Match path = "../sibling" in dependency tables
-                for m in re.finditer(r'path\s*=\s*["\'](\.\./[^"\']+)["\']', content):
-                    resolved = os.path.normpath(
-                        os.path.join(repo_root, proj, m.group(1))
-                    )
-                    for other in project_names:
-                        if other == proj:
-                            continue
-                        other_abs = os.path.join(repo_root, other)
-                        if resolved == other_abs or resolved.startswith(other_abs + '/'):
-                            src_pkg = proj_to_pkg.get(proj)
-                            tgt_pkg = proj_to_pkg.get(other)
-                            if src_pkg and tgt_pkg:
-                                edges[(src_pkg, tgt_pkg)]['manifest_dependency'] += 1
-                            break
-            except IOError:
-                pass
+        # Check pyproject.toml for local path dependencies (via tomllib)
+        pyproject_path = os.path.join(repo_root, proj, 'pyproject.toml')
+        if os.path.isfile(pyproject_path):
+            toml_data = _parse_pyproject_toml(pyproject_path)
+            # Walk all dependency tables looking for {path = "../sibling"}
+            dep_tables = []
+            # PEP 621: [project.dependencies] is a list of strings (no path deps)
+            # PEP 621: [project.optional-dependencies] likewise
+            # Poetry: [tool.poetry.dependencies] has {path = "..."} entries
+            poetry_deps = toml_data.get('tool', {}).get('poetry', {}).get('dependencies', {})
+            if isinstance(poetry_deps, dict):
+                dep_tables.append(poetry_deps)
+            poetry_dev = toml_data.get('tool', {}).get('poetry', {}).get('dev-dependencies', {})
+            if isinstance(poetry_dev, dict):
+                dep_tables.append(poetry_dev)
+
+            for dep_table in dep_tables:
+                for dep_name, dep_spec in dep_table.items():
+                    if isinstance(dep_spec, dict) and 'path' in dep_spec:
+                        path_val = dep_spec['path']
+                        resolved = os.path.normpath(
+                            os.path.join(repo_root, proj, path_val)
+                        )
+                        for other in project_names:
+                            if other == proj:
+                                continue
+                            other_abs = os.path.join(repo_root, other)
+                            if resolved == other_abs or resolved.startswith(other_abs + '/'):
+                                src_pkg = proj_to_pkg.get(proj)
+                                tgt_pkg = proj_to_pkg.get(other)
+                                if src_pkg and tgt_pkg:
+                                    edges[(src_pkg, tgt_pkg)]['manifest_dependency'] += 1
+                                break
 
     # --- Strategy 2: TypeScript project references ---
     for proj in project_names:
-        tsconfig = os.path.join(repo_root, proj, 'tsconfig.json')
-        if not os.path.isfile(tsconfig):
+        tsconfig_path = os.path.join(repo_root, proj, 'tsconfig.json')
+        if not os.path.isfile(tsconfig_path):
             continue
-        try:
-            with open(tsconfig, 'r') as f:
-                raw = f.read()
-            # Strip single-line comments for JSON parsing
-            raw = re.sub(r'//.*', '', raw)
-            data = json.loads(raw)
-        except (json.JSONDecodeError, IOError):
+        data = _parse_tsconfig_json(tsconfig_path)
+        if not data:
             continue
 
         for ref in data.get('references', []):
@@ -624,15 +790,10 @@ def detect_cross_project_boundaries(
                         edges[(src_pkg, tgt_pkg)]['project_reference'] += 1
                     break
 
-    # --- Strategy 3: Resolved relative path references ---
-    # Scan source files AND build/config files for path references that
-    # resolve into sibling project directories.
-
-    # Build the full list of files to scan: source entries + build scripts
-    _scan_extensions = frozenset((
-        '.js', '.ts', '.tsx', '.py', '.sh', '.yml', '.yaml',
-        '.toml', '.cfg', '.mjs', '.cjs',
-    ))
+    # --- Strategy 3: Resolved relative path references (tree-sitter) ---
+    # Two sub-strategies:
+    #   3a. Single string literals containing '../' that resolve to siblings
+    #   3b. path.join/resolve calls with '..' and sibling name as separate args
     _scan_skip = frozenset((
         'node_modules', 'dist', '.git', '__pycache__', '.venv',
         'venv', 'build', 'out', '.next',
@@ -647,22 +808,28 @@ def detect_cross_project_boundaries(
     # Also include build/config files from each project's root and scripts/
     for proj in project_names:
         proj_abs = os.path.join(repo_root, proj)
-        # Root-level config/build files
         if os.path.isdir(proj_abs):
             for fn in os.listdir(proj_abs):
                 fp = os.path.join(proj_abs, fn)
-                if os.path.isfile(fp) and os.path.splitext(fn)[1] in _scan_extensions:
+                if os.path.isfile(fp) and os.path.splitext(fn)[1] in _EXT_TO_PARSER_KEY:
                     scan_files.append((fp, proj))
-            # scripts/ directory
             scripts_dir = os.path.join(proj_abs, 'scripts')
             if os.path.isdir(scripts_dir):
                 for root, dirs, fnames in os.walk(scripts_dir):
                     dirs[:] = [d for d in dirs if d not in _scan_skip]
                     for fn in fnames:
-                        if os.path.splitext(fn)[1] in _scan_extensions:
+                        if os.path.splitext(fn)[1] in _EXT_TO_PARSER_KEY:
                             scan_files.append((os.path.join(root, fn), proj))
 
+    # Build a frozen set of other project names for path construct detection
+    candidate_names = frozenset(project_names)
+
     for abs_path, source_project in scan_files:
+        ext = os.path.splitext(abs_path)[1]
+        parser_key = _EXT_TO_PARSER_KEY.get(ext)
+        if not parser_key:
+            continue
+
         try:
             with open(abs_path, 'r', errors='ignore') as f:
                 content = f.read()
@@ -672,10 +839,12 @@ def detect_cross_project_boundaries(
         file_dir = os.path.dirname(abs_path)
         targets_found: Set[str] = set()
 
-        # 3a: String literals containing '../' -- resolve and check
-        for match in _RELATIVE_PATH_LITERAL_RE.finditer(content):
-            rel_ref = match.group(1)
-            resolved = os.path.normpath(os.path.join(file_dir, rel_ref))
+        # 3a. Single string literals containing '../' that resolve to siblings
+        strings = extract_string_literals(content, parser_key)
+        for s in strings:
+            if '../' not in s:
+                continue
+            resolved = os.path.normpath(os.path.join(file_dir, s))
             for target_proj in project_names:
                 if target_proj == source_project:
                     continue
@@ -684,11 +853,13 @@ def detect_cross_project_boundaries(
                     targets_found.add(target_proj)
                     break
 
-        # 3b: path.resolve/join calls with '..' and dirname as separate args
-        for match in _PATH_CONSTRUCT_RE.finditer(content):
-            dir_ref = match.group(1)
-            if dir_ref in project_names and dir_ref != source_project:
-                targets_found.add(dir_ref)
+        # 3b. path.join/resolve(base, '..', 'sibling_project') calls
+        path_targets = extract_path_construct_targets(
+            content, parser_key, candidate_names,
+        )
+        for t in path_targets:
+            if t != source_project:
+                targets_found.add(t)
 
         # Record edges for all detected targets
         for target_proj in targets_found:
@@ -758,7 +929,7 @@ def _get_import_parser(parser_key: str):
         return None
 
 
-def _extract_python_imports(node, code: str, out: List[str]):
+def _extract_python_imports(node, code_bytes: bytes, out: List[str]):
     """Extract module paths from Python import AST nodes.
 
     Walks the AST and appends the source module path for each import:
@@ -770,37 +941,35 @@ def _extract_python_imports(node, code: str, out: List[str]):
     if node.type == 'import_statement':
         for child in node.children:
             if child.type == 'dotted_name':
-                out.append(code[child.start_byte:child.end_byte])
+                out.append(_node_text(code_bytes, child))
             elif child.type == 'aliased_import':
                 for sub in child.children:
                     if sub.type == 'dotted_name':
-                        out.append(code[sub.start_byte:sub.end_byte])
+                        out.append(_node_text(code_bytes, sub))
                         break
 
     elif node.type == 'import_from_statement':
         for child in node.children:
             if child.type == 'dotted_name':
-                # First dotted_name direct child is the module path
-                out.append(code[child.start_byte:child.end_byte])
+                out.append(_node_text(code_bytes, child))
                 break
             elif child.type == 'relative_import':
-                # from .X import Y  or  from ..X.Y import Z
                 dots = ''
                 dotted = None
                 for sub in child.children:
                     if sub.type == 'import_prefix':
-                        dots = code[sub.start_byte:sub.end_byte]
+                        dots = _node_text(code_bytes, sub)
                     elif sub.type == 'dotted_name':
-                        dotted = code[sub.start_byte:sub.end_byte]
+                        dotted = _node_text(code_bytes, sub)
                 if dotted:
                     out.append(dots + dotted)
                 break
 
     for child in node.children:
-        _extract_python_imports(child, code, out)
+        _extract_python_imports(child, code_bytes, out)
 
 
-def _extract_typescript_imports(node, code: str, out: List[str]):
+def _extract_typescript_imports(node, code_bytes: bytes, out: List[str]):
     """Extract source paths from TypeScript/JavaScript import AST nodes.
 
     Walks the AST and appends the source module path for each import:
@@ -812,7 +981,7 @@ def _extract_typescript_imports(node, code: str, out: List[str]):
     if node.type in ('import_statement', 'export_statement'):
         for child in node.children:
             if child.type == 'string':
-                text = code[child.start_byte:child.end_byte]
+                text = _node_text(code_bytes, child)
                 source = text.strip("'\"")
                 if source:
                     out.append(source)
@@ -822,12 +991,12 @@ def _extract_typescript_imports(node, code: str, out: List[str]):
         # Handle require() calls
         fn_node = node.children[0] if node.children else None
         if fn_node and fn_node.type == 'identifier' and \
-                code[fn_node.start_byte:fn_node.end_byte] == 'require':
+                _node_text(code_bytes, fn_node) == 'require':
             for child in node.children:
                 if child.type == 'arguments':
                     for arg in child.children:
                         if arg.type == 'string':
-                            text = code[arg.start_byte:arg.end_byte]
+                            text = _node_text(code_bytes, arg)
                             source = text.strip("'\"")
                             if source:
                                 out.append(source)
@@ -835,7 +1004,7 @@ def _extract_typescript_imports(node, code: str, out: List[str]):
                     break
 
     for child in node.children:
-        _extract_typescript_imports(child, code, out)
+        _extract_typescript_imports(child, code_bytes, out)
 
 
 def extract_import_module_paths(
@@ -876,17 +1045,18 @@ def extract_import_module_paths(
     if not parser:
         return []
 
+    code_bytes = code.encode('utf-8')
     try:
-        tree = parser.parse(bytes(code, 'utf-8'))
+        tree = parser.parse(code_bytes)
     except Exception:
         return []
 
     module_paths: List[str] = []
 
     if language == 'python':
-        _extract_python_imports(tree.root_node, code, module_paths)
+        _extract_python_imports(tree.root_node, code_bytes, module_paths)
     else:
-        _extract_typescript_imports(tree.root_node, code, module_paths)
+        _extract_typescript_imports(tree.root_node, code_bytes, module_paths)
 
     return module_paths
 
