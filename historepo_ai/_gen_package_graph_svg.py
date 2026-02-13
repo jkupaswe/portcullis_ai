@@ -147,6 +147,7 @@ from services.graph.package_discovery import (
     PackageInfo, PackageGraphData, classify_domain,
     discover_python_packages, discover_typescript_packages,
     build_file_to_package_map, derive_cross_package_edges,
+    detect_cross_project_boundaries,
 )
 from collections import defaultdict
 
@@ -195,8 +196,73 @@ for proj in ts_projects:
     ts_mapping = build_file_to_package_map(ts_file_paths, ts_packages, 'typescript')
     all_file_to_pkg.update(ts_mapping)
 
-# Derive cross-package edges
+# Derive cross-package edges (import-level)
 all_cross_edges = derive_cross_package_edges(graph, all_file_to_pkg)
+
+# Ensure each project has a top-level package node for cross-project edges
+project_names = set(projects_found.keys())
+for proj_name in project_names:
+    # Check if this project dir already maps to a package
+    has_pkg = False
+    for pkg_id, pkg_info in all_packages.items():
+        top_dir = pkg_info.package_path.split('/')[0] if '/' in pkg_info.package_path else pkg_info.package_path
+        if top_dir == proj_name and pkg_info.parent_package_id is None:
+            has_pkg = True
+            break
+    if not has_pkg:
+        # Create a synthetic project-level package
+        # (e.g., for historepo_ai whose packages are "server", "services", etc.)
+        all_packages[proj_name] = PackageInfo(
+            package_id=proj_name,
+            package_path=proj_name,
+            language=projects_found[proj_name]['language'],
+            domain='source',
+            parent_package_id=None,
+        )
+        # Set existing top-level packages as children of this project package
+        for pkg_id in list(all_packages.keys()):
+            pkg_info = all_packages[pkg_id]
+            if pkg_info.parent_package_id is None and pkg_id != proj_name:
+                # Check if this package belongs to this project by file mapping
+                for fp, mapped_pkg in all_file_to_pkg.items():
+                    if mapped_pkg == pkg_id:
+                        # This file is in this project
+                        file_proj = None
+                        for rp, lang, p in file_entries:
+                            if rp == fp or fp in rp:
+                                file_proj = p
+                                break
+                        if file_proj == proj_name:
+                            all_packages[pkg_id] = PackageInfo(
+                                package_id=pkg_id,
+                                package_path=pkg_info.package_path,
+                                language=pkg_info.language,
+                                domain=pkg_info.domain,
+                                parent_package_id=proj_name,
+                            )
+                            break
+
+# Detect cross-project runtime boundaries
+cross_project_edges = detect_cross_project_boundaries(
+    _REPO_ROOT, file_entries, project_names, all_packages,
+)
+# Merge cross-project edges into cross-package edges
+for key, data in cross_project_edges.items():
+    if key in all_cross_edges:
+        # Merge edge type counts
+        existing = all_cross_edges[key]
+        for edge_type, count in data['edge_types_aggregated'].items():
+            existing['edge_types_aggregated'][edge_type] = \
+                existing['edge_types_aggregated'].get(edge_type, 0) + count
+        existing['cross_boundary_edge_count'] += data['cross_boundary_edge_count']
+        existing['coupling_strength'] = min(1.0, existing['cross_boundary_edge_count'] / 10)
+    else:
+        all_cross_edges[key] = data
+
+cross_proj_count = len(cross_project_edges)
+print(f'  Cross-project boundaries detected: {cross_proj_count}')
+for (src, tgt), data in sorted(cross_project_edges.items()):
+    print(f'    {src} --> {tgt} ({data["cross_boundary_edge_count"]} refs)')
 
 # Build containment
 all_containment = defaultdict(set)

@@ -404,6 +404,313 @@ def derive_cross_package_edges(
     return result
 
 
+# ==================== Cross-Project Boundary Detection ====================
+
+# Regex: string literal containing ../ (matches '../foo/bar' or "../foo/bar")
+_RELATIVE_PATH_LITERAL_RE = re.compile(r'''['"](\.\./[^'"]+)['"]''')
+
+# Regex: path construction calls with '..' as a separate arg followed by a name
+# Matches: path.resolve(x, '..', 'name'), path.join('..', 'name'),
+#          os.path.join('..', 'name'), Path('..') / 'name'
+_PATH_CONSTRUCT_RE = re.compile(
+    r'''(?:path\.(?:resolve|join)|os\.path\.join)\s*\([^)]*['"]\.\.['"][,\s]+['"]([\w][\w.-]*)['"]'''
+)
+
+
+def _build_project_to_package_map(
+    project_names: Set[str],
+    packages: Dict[str, Any],
+) -> Dict[str, str]:
+    """Map project directory names to their top-level package IDs."""
+    proj_to_pkg: Dict[str, str] = {}
+    for pkg_id, pkg_info in packages.items():
+        pkg_path = pkg_info.package_path if hasattr(pkg_info, 'package_path') else ''
+        top_dir = pkg_path.split('/')[0] if '/' in pkg_path else pkg_path
+        parent = pkg_info.parent_package_id if hasattr(pkg_info, 'parent_package_id') else None
+        if top_dir in project_names and parent is None:
+            proj_to_pkg.setdefault(top_dir, pkg_id)
+
+    # Fallback for projects without a matching top-level package
+    # (e.g., Python projects whose packages are "services", "models", etc.)
+    for proj_name in project_names:
+        if proj_name not in proj_to_pkg:
+            proj_to_pkg[proj_name] = proj_name
+
+    return proj_to_pkg
+
+
+def _build_manifest_name_index(
+    repo_root: str,
+    project_names: Set[str],
+) -> Tuple[Dict[str, str], Dict[str, str]]:
+    """
+    Build exact manifest-name -> project-directory mappings.
+
+    Reads package.json 'name' fields and pyproject.toml 'name' fields
+    to create an index of published package names to project directories.
+
+    Returns:
+        (npm_name_to_project, pypi_name_to_project) dicts
+    """
+    npm_names: Dict[str, str] = {}
+    pypi_names: Dict[str, str] = {}
+
+    for proj in project_names:
+        # npm name from package.json
+        pkg_json = os.path.join(repo_root, proj, 'package.json')
+        if os.path.isfile(pkg_json):
+            try:
+                with open(pkg_json, 'r') as f:
+                    data = json.load(f)
+                name = data.get('name', '')
+                if name:
+                    npm_names[name] = proj
+            except (json.JSONDecodeError, IOError):
+                pass
+
+        # PyPI name from pyproject.toml
+        pyproject = os.path.join(repo_root, proj, 'pyproject.toml')
+        if os.path.isfile(pyproject):
+            try:
+                with open(pyproject, 'r') as f:
+                    for line in f:
+                        if line.strip().startswith('name'):
+                            m = re.search(r'name\s*=\s*["\']([^"\']+)["\']', line)
+                            if m:
+                                pypi_names[m.group(1)] = proj
+                            break
+            except IOError:
+                pass
+
+    return npm_names, pypi_names
+
+
+def detect_cross_project_boundaries(
+    repo_root: str,
+    file_entries: List[Tuple[str, str, str]],
+    project_names: Set[str],
+    packages: Dict[str, Any],
+) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """
+    Deterministic detection of cross-project dependencies.
+
+    Uses only structured, parseable signals -- no fuzzy name matching
+    or name variant generation.
+
+    Detection strategies:
+      1. Manifest dependency declarations: package.json dependencies that
+         use workspace:/file:/link: protocols or whose key exactly matches
+         a sibling project's published package name.
+      2. TypeScript project references: tsconfig.json 'references' array
+         entries that resolve to a sibling project directory.
+      3. Resolved relative paths: string literals containing '../' that,
+         when resolved relative to the source file, land inside a sibling
+         project directory. Also detects path.resolve/join calls with
+         '..' and a sibling directory name as separate arguments.
+
+    Args:
+        repo_root: Absolute path to the repository root
+        file_entries: List of (rel_path, language, project_name) tuples
+        project_names: Set of all discovered project directory names
+        packages: Dict of package_id -> PackageInfo
+
+    Returns:
+        Dict of (source_pkg_id, target_pkg_id) -> edge metadata
+    """
+    proj_to_pkg = _build_project_to_package_map(project_names, packages)
+    npm_names, pypi_names = _build_manifest_name_index(repo_root, project_names)
+
+    edges: Dict[Tuple[str, str], Dict[str, int]] = defaultdict(lambda: defaultdict(int))
+
+    # --- Strategy 1: Manifest dependency declarations ---
+    for proj in project_names:
+        # Check package.json dependencies
+        pkg_json = os.path.join(repo_root, proj, 'package.json')
+        if os.path.isfile(pkg_json):
+            try:
+                with open(pkg_json, 'r') as f:
+                    data = json.load(f)
+            except (json.JSONDecodeError, IOError):
+                data = {}
+
+            for dep_section in ('dependencies', 'devDependencies', 'peerDependencies'):
+                deps = data.get(dep_section, {})
+                if not isinstance(deps, dict):
+                    continue
+                for dep_name, dep_value in deps.items():
+                    target_proj = None
+
+                    # Check workspace:/file:/link: protocols
+                    if isinstance(dep_value, str):
+                        for protocol in ('workspace:', 'file:', 'link:'):
+                            if dep_value.startswith(protocol):
+                                path_part = dep_value[len(protocol):]
+                                if path_part.startswith('.') or path_part.startswith('/'):
+                                    resolved = os.path.normpath(
+                                        os.path.join(repo_root, proj, path_part)
+                                    )
+                                    for other in project_names:
+                                        if other == proj:
+                                            continue
+                                        other_abs = os.path.join(repo_root, other)
+                                        if resolved == other_abs or resolved.startswith(other_abs + '/'):
+                                            target_proj = other
+                                            break
+                                break
+
+                    # Check exact npm name match against sibling projects
+                    if not target_proj and dep_name in npm_names:
+                        other = npm_names[dep_name]
+                        if other != proj:
+                            target_proj = other
+
+                    if target_proj:
+                        src_pkg = proj_to_pkg.get(proj)
+                        tgt_pkg = proj_to_pkg.get(target_proj)
+                        if src_pkg and tgt_pkg:
+                            edges[(src_pkg, tgt_pkg)]['manifest_dependency'] += 1
+
+        # Check pyproject.toml for local path dependencies
+        pyproject = os.path.join(repo_root, proj, 'pyproject.toml')
+        if os.path.isfile(pyproject):
+            try:
+                with open(pyproject, 'r') as f:
+                    content = f.read()
+                # Match path = "../sibling" in dependency tables
+                for m in re.finditer(r'path\s*=\s*["\'](\.\./[^"\']+)["\']', content):
+                    resolved = os.path.normpath(
+                        os.path.join(repo_root, proj, m.group(1))
+                    )
+                    for other in project_names:
+                        if other == proj:
+                            continue
+                        other_abs = os.path.join(repo_root, other)
+                        if resolved == other_abs or resolved.startswith(other_abs + '/'):
+                            src_pkg = proj_to_pkg.get(proj)
+                            tgt_pkg = proj_to_pkg.get(other)
+                            if src_pkg and tgt_pkg:
+                                edges[(src_pkg, tgt_pkg)]['manifest_dependency'] += 1
+                            break
+            except IOError:
+                pass
+
+    # --- Strategy 2: TypeScript project references ---
+    for proj in project_names:
+        tsconfig = os.path.join(repo_root, proj, 'tsconfig.json')
+        if not os.path.isfile(tsconfig):
+            continue
+        try:
+            with open(tsconfig, 'r') as f:
+                raw = f.read()
+            # Strip single-line comments for JSON parsing
+            raw = re.sub(r'//.*', '', raw)
+            data = json.loads(raw)
+        except (json.JSONDecodeError, IOError):
+            continue
+
+        for ref in data.get('references', []):
+            ref_path = ref.get('path', '') if isinstance(ref, dict) else ''
+            if not ref_path:
+                continue
+            resolved = os.path.normpath(os.path.join(repo_root, proj, ref_path))
+            for other in project_names:
+                if other == proj:
+                    continue
+                other_abs = os.path.join(repo_root, other)
+                if resolved == other_abs or resolved.startswith(other_abs + '/'):
+                    src_pkg = proj_to_pkg.get(proj)
+                    tgt_pkg = proj_to_pkg.get(other)
+                    if src_pkg and tgt_pkg:
+                        edges[(src_pkg, tgt_pkg)]['project_reference'] += 1
+                    break
+
+    # --- Strategy 3: Resolved relative path references ---
+    # Scan source files AND build/config files for path references that
+    # resolve into sibling project directories.
+
+    # Build the full list of files to scan: source entries + build scripts
+    _scan_extensions = frozenset((
+        '.js', '.ts', '.tsx', '.py', '.sh', '.yml', '.yaml',
+        '.toml', '.cfg', '.mjs', '.cjs',
+    ))
+    _scan_skip = frozenset((
+        'node_modules', 'dist', '.git', '__pycache__', '.venv',
+        'venv', 'build', 'out', '.next',
+    ))
+
+    scan_files: List[Tuple[str, str]] = []  # (abs_path, project_name)
+
+    # Include source entries
+    for rel_path, language, source_project in file_entries:
+        scan_files.append((os.path.join(repo_root, rel_path), source_project))
+
+    # Also include build/config files from each project's root and scripts/
+    for proj in project_names:
+        proj_abs = os.path.join(repo_root, proj)
+        # Root-level config/build files
+        if os.path.isdir(proj_abs):
+            for fn in os.listdir(proj_abs):
+                fp = os.path.join(proj_abs, fn)
+                if os.path.isfile(fp) and os.path.splitext(fn)[1] in _scan_extensions:
+                    scan_files.append((fp, proj))
+            # scripts/ directory
+            scripts_dir = os.path.join(proj_abs, 'scripts')
+            if os.path.isdir(scripts_dir):
+                for root, dirs, fnames in os.walk(scripts_dir):
+                    dirs[:] = [d for d in dirs if d not in _scan_skip]
+                    for fn in fnames:
+                        if os.path.splitext(fn)[1] in _scan_extensions:
+                            scan_files.append((os.path.join(root, fn), proj))
+
+    for abs_path, source_project in scan_files:
+        try:
+            with open(abs_path, 'r', errors='ignore') as f:
+                content = f.read()
+        except (IOError, OSError):
+            continue
+
+        file_dir = os.path.dirname(abs_path)
+        targets_found: Set[str] = set()
+
+        # 3a: String literals containing '../' -- resolve and check
+        for match in _RELATIVE_PATH_LITERAL_RE.finditer(content):
+            rel_ref = match.group(1)
+            resolved = os.path.normpath(os.path.join(file_dir, rel_ref))
+            for target_proj in project_names:
+                if target_proj == source_project:
+                    continue
+                target_abs = os.path.join(repo_root, target_proj)
+                if resolved == target_abs or resolved.startswith(target_abs + '/'):
+                    targets_found.add(target_proj)
+                    break
+
+        # 3b: path.resolve/join calls with '..' and dirname as separate args
+        for match in _PATH_CONSTRUCT_RE.finditer(content):
+            dir_ref = match.group(1)
+            if dir_ref in project_names and dir_ref != source_project:
+                targets_found.add(dir_ref)
+
+        # Record edges for all detected targets
+        for target_proj in targets_found:
+            src_pkg = proj_to_pkg.get(source_project)
+            tgt_pkg = proj_to_pkg.get(target_proj)
+            if src_pkg and tgt_pkg:
+                edges[(src_pkg, tgt_pkg)]['path_reference'] += 1
+
+    # Convert to edge metadata
+    result: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for key, type_counts in edges.items():
+        total = sum(type_counts.values())
+        result[key] = {
+            "edge_types_aggregated": dict(type_counts),
+            "cross_boundary_edge_count": total,
+            "coupling_strength": min(1.0, total / COUPLING_NORMALIZER),
+            "has_inheritance": False,
+        }
+
+    return result
+
+
 # ==================== Auto-Discovery from Repo Root ====================
 
 # Directories to skip during repo-root scanning
