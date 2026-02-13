@@ -73,6 +73,12 @@ def _resolve_ts_import(importing_file: str, import_path: str) -> str:
     """Resolve a relative TS import to a repo-relative file path."""
     base_dir = os.path.dirname(importing_file)
     resolved = os.path.normpath(os.path.join(base_dir, import_path))
+    # Strip .js/.jsx — TypeScript ESM emits .js in import specifiers
+    # even though the source file is .ts
+    for js_ext in ('.js', '.jsx'):
+        if resolved.endswith(js_ext):
+            resolved = resolved[:-len(js_ext)]
+            break
     # Try common extensions
     for ext in ('.ts', '.tsx', '/index.ts', '/index.tsx'):
         candidate = resolved + ext
