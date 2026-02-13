@@ -562,6 +562,13 @@ def derive_cross_package_edges(
     """
     cross_edges: Dict[Tuple[str, str], Dict[str, int]] = defaultdict(lambda: defaultdict(int))
 
+    # Edge types that indicate explicit, intentional cross-project dependencies.
+    # Inferred edges (call, type_reference, etc.) across project boundaries
+    # are almost always namespace collisions from SCIP symbol merging.
+    _CROSS_PROJECT_ALLOWED_TYPES = {"import"}
+
+    cross_project_filtered = 0
+
     for source_id, target_id, edge_data in graph.iter_dependencies():
         source_data = graph.get_symbol(source_id)
         target_data = graph.get_symbol(target_id)
@@ -577,11 +584,55 @@ def derive_cross_package_edges(
 
         if source_pkg and target_pkg and source_pkg != target_pkg:
             dep_type = edge_data.get("dependency_type", "unknown")
+
+            # Project boundary enforcement: if source and target symbols
+            # belong to different sub-projects, only allow explicit imports.
+            # This eliminates phantom edges caused by SCIP namespace collisions
+            # (e.g., portcullis-vscode/mcp → portcullis/components).
+            source_project = source_data.get("project_root", "")
+            target_project = target_data.get("project_root", "")
+            if (source_project and target_project
+                    and source_project != target_project
+                    and dep_type not in _CROSS_PROJECT_ALLOWED_TYPES):
+                cross_project_filtered += 1
+                continue
+
             cross_edges[(source_pkg, target_pkg)][dep_type] += 1
+
+    if cross_project_filtered:
+        logger.info(
+            f"[PackageDiscovery] Filtered {cross_project_filtered} "
+            f"inferred cross-project edges (kept explicit imports only)"
+        )
+
+    # ── Fix 2: Test Direction Rule ──────────────────────────────────────
+    # Tests ALWAYS depend on code, never the reverse. If we accumulated
+    # edges from code → tests, re-key them as tests → code.
+    _TEST_MARKERS = ("test", "tests", "testing", "spec", "__tests__")
+
+    normalized_edges: Dict[Tuple[str, str], Dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    test_reversals = 0
+    for (src_pkg, tgt_pkg), type_counts in cross_edges.items():
+        src_is_test = any(m in src_pkg.lower() for m in _TEST_MARKERS)
+        tgt_is_test = any(m in tgt_pkg.lower() for m in _TEST_MARKERS)
+        if not src_is_test and tgt_is_test:
+            # Claimed code → tests. Reverse to tests → code.
+            for dep_type, count in type_counts.items():
+                normalized_edges[(tgt_pkg, src_pkg)][dep_type] += count
+            test_reversals += 1
+        else:
+            for dep_type, count in type_counts.items():
+                normalized_edges[(src_pkg, tgt_pkg)][dep_type] += count
+
+    if test_reversals:
+        logger.info(
+            f"[PackageDiscovery] Reversed {test_reversals} code→test edges "
+            f"to test→code direction"
+        )
 
     # Convert to typed edge metadata with derived fields
     result: Dict[Tuple[str, str], Dict[str, Any]] = {}
-    for key, type_counts in cross_edges.items():
+    for key, type_counts in normalized_edges.items():
         total = sum(type_counts.values())
         result[key] = {
             "edge_types_aggregated": dict(type_counts),

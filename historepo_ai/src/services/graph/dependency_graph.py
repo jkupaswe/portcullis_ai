@@ -215,7 +215,8 @@ class RustworkxDependencyGraph:
         qualified_name: str = "",
         module_path: str = "",
         visibility: str = "public",
-        documentation: str = ""
+        documentation: str = "",
+        project_root: str = "",
     ) -> int:
         """
         Add a symbol (node) to the graph.
@@ -244,7 +245,8 @@ class RustworkxDependencyGraph:
             "module_path": module_path,
             "visibility": visibility,
             "documentation": documentation,
-            "is_external": is_external  # NEW: Flag for boundary nodes
+            "is_external": is_external,  # Flag for boundary nodes
+            "project_root": project_root,  # Sub-project identifier for boundary enforcement
         }
         
         if HAS_RUSTWORKX:

@@ -37,6 +37,7 @@ from services.graph.syntactic_context_classifier import (
     SyntacticContext,
     classify_syntactic_context,
     resolve_edge_type,
+    resolve_enclosing_scope,
 )
 from services.graph.enrichment_telemetry import EnrichmentTelemetry
 
@@ -352,7 +353,8 @@ class DependencyTracker:
                     category=category,
                     qualified_name=qualified_name,
                     module_path=self._extract_module_path(symbol_id, file_path),
-                    visibility=self._determine_visibility(sym_info)
+                    visibility=self._determine_visibility(sym_info),
+                    project_root=self._extract_project_root(symbol_id, file_path),
                 )
                 
                 # ── SCIP Range Interpretation ─────────────────────────────
@@ -461,6 +463,19 @@ class DependencyTracker:
                 f"Check CONTAINER_NODE_TYPES mapping and file readability."
             )
 
+        # ── SCIP Definition Line Map (join table for AST scope resolver) ──
+        # Maps {file_path: {start_line: scip_symbol_id}} so that when the
+        # tree-sitter AST tells us "the enclosing scope starts at line N",
+        # we can look up the SCIP symbol ID for that definition.
+        # Both tree-sitter and SCIP use 0-indexed lines.
+        scip_def_line_map: Dict[str, Dict[int, str]] = defaultdict(dict)
+        for fp, defs in definitions_by_file.items():
+            for defn in defs:
+                scip_def_line_map[fp][defn["line"]] = defn["symbol_id"]
+
+        scope_resolver_hits = 0
+        scope_resolver_misses = 0
+
         # ==================== PASS 2: Create Edges from References ====================
         previous_file_path = None
         for doc in index.get("documents", []):
@@ -497,15 +512,41 @@ class DependencyTracker:
                 ref_line = range_data[0] if isinstance(range_data, list) else 0
                 ref_column = range_data[1] if isinstance(range_data, list) and len(range_data) > 1 else 0
 
-                # Find enclosing source symbol (the caller)
-                source_symbol = self._find_enclosing_definition(
-                    file_path=file_path,
-                    line=ref_line,
-                    definitions=definitions_by_file.get(file_path, [])
-                )
+                # Find enclosing source symbol (the caller) using AST scope
+                # resolver → SCIP definition line map → heuristic fallback.
+                source_symbol = None
+
+                # Parse the current file for AST-based resolution (both scope
+                # resolution and edge classification share this parsed file).
+                parsed_file = ast_cache.get_or_parse(file_path, repo_root)
+
+                # Preferred path: AST-based structural scope resolution
+                if parsed_file is not None:
+                    scope = resolve_enclosing_scope(parsed_file, ref_line, ref_column)
+                    if scope.enclosing_scope_line is not None:
+                        # Look up the SCIP symbol at the scope's start line.
+                        # Check range(-1, +2) for decorator/export keyword offset.
+                        file_defs = scip_def_line_map.get(file_path, {})
+                        for offset in (0, -1, 1):
+                            candidate = file_defs.get(scope.enclosing_scope_line + offset)
+                            if candidate:
+                                source_symbol = candidate
+                                scope_resolver_hits += 1
+                                break
+                        if not source_symbol:
+                            scope_resolver_misses += 1
+                    # else: module-level → falls through to module symbol below
+
+                # Fallback: old heuristic (line-number nearest definition)
+                if not source_symbol:
+                    source_symbol = self._find_enclosing_definition(
+                        file_path=file_path,
+                        line=ref_line,
+                        definitions=definitions_by_file.get(file_path, [])
+                    )
 
                 if not source_symbol:
-                    # Fallback: attribute to module
+                    # Last resort: attribute to module
                     source_symbol = self._make_module_symbol_id(file_path)
 
                 # Don't create self-edges
@@ -514,7 +555,6 @@ class DependencyTracker:
 
                 # Classify edge type using Tree-sitter syntactic context + SCIP symbol kind
                 classification_source = "heuristic"
-                parsed_file = ast_cache.get_or_parse(file_path, repo_root)
                 if parsed_file is not None and ref_column is not None:
                     syntactic_ctx = classify_syntactic_context(
                         parsed_file, ref_line, ref_column, telemetry=telemetry
@@ -540,6 +580,13 @@ class DependencyTracker:
 
         # Cleanup and log telemetry
         ast_cache.clear()
+        total_scope_attempts = scope_resolver_hits + scope_resolver_misses
+        if total_scope_attempts > 0:
+            logger.info(
+                f"[Scope Resolver] AST hits={scope_resolver_hits} "
+                f"({scope_resolver_hits / total_scope_attempts * 100:.1f}%) "
+                f"misses={scope_resolver_misses} (fell back to heuristic)"
+            )
         telemetry.log_summary(logger, repo_root=repo_root)
 
         # ==================== PASS 3: Package Discovery ====================
@@ -652,6 +699,31 @@ class DependencyTracker:
         
         return best_match
     
+    def _extract_project_root(self, symbol_id: str, file_path: str) -> str:
+        """
+        Extract the sub-project root for a symbol.
+
+        For TypeScript: SCIP symbol ID token 3 (npm package name)
+          e.g., "scip-typescript npm portcullis-vscode 1.0.0 ..." → "portcullis-vscode"
+
+        For Python: first path component from file_path
+          e.g., "historepo_ai/src/services/graph/..." → "historepo_ai"
+
+        This assumes a flat structure of projects at the repo root (historepo_ai,
+        historepo-vscode, portcullis-codex, portcullis_ui).
+        """
+        # TypeScript: extract npm package name from SCIP symbol ID
+        if symbol_id.startswith(("scip-typescript npm ", "scip-javascript npm ")):
+            parts = symbol_id.split(" ", 4)
+            if len(parts) >= 4:
+                return parts[2]  # npm package name
+
+        # Python: extract first path component
+        if file_path and "/" in file_path:
+            return file_path.split("/")[0]
+
+        return "unknown"
+
     def _is_local_project_symbol(self, symbol_id: str) -> bool:
         """Check if symbol is from the local project (not stdlib/external).
 
