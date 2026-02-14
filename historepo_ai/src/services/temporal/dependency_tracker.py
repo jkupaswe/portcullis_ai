@@ -60,6 +60,15 @@ except ImportError:
     SourceResolver = None
     DocumentSourceResolver = None
 
+# Import symbol table extractor for bare-reference resolution
+try:
+    from services.extractors.symbol_table_extractor import SymbolTableExtractor, ImportBinding
+    HAS_SYMBOL_TABLE = True
+except ImportError:
+    HAS_SYMBOL_TABLE = False
+    SymbolTableExtractor = None
+    ImportBinding = None
+
 # Import unified symbol name resolver
 try:
     from .symbol_name_resolver import SymbolNameResolver, ResolvedSymbolInfo, SymbolCategory
@@ -317,7 +326,14 @@ class DependencyTracker:
                 
                 if not symbol_id or not self._is_local_project_symbol(symbol_id):
                     continue
-                
+
+                # Skip bare local variable symbols (no module-qualified path).
+                # These have non-unique IDs like "result", "e", "data" that
+                # collide across files, causing first-writer-wins in
+                # add_symbol() to assign the wrong file_path.
+                if '`' not in symbol_id:
+                    continue
+
                 # Only create nodes from definitions
                 if not is_definition(symbol_roles):
                     continue
@@ -476,6 +492,95 @@ class DependencyTracker:
         scope_resolver_hits = 0
         scope_resolver_misses = 0
 
+        # ==================== PASS 1.5: Extract Import Bindings ====================
+        # Build per-file binding tables for bare symbol resolution in Pass 2.
+        # Each file's AST is parsed to extract {local_name → module_path}
+        # mappings from import statements.
+        import re as _re
+        file_bindings: Dict[str, Dict[str, 'ImportBinding']] = {}
+        module_symbol_index: Dict[str, Dict[str, str]] = defaultdict(dict)
+        source_roots: List[str] = [""]
+        bare_resolved_count = 0
+        bare_dropped_count = 0
+        bare_no_table_count = 0
+
+        if HAS_SYMBOL_TABLE and repo_root and os.path.isdir(repo_root):
+            symbol_table = SymbolTableExtractor()
+            for doc in index.get("documents", []):
+                fp = doc.get("relative_path", "")
+                if fp:
+                    bindings = symbol_table.extract_bindings_for_file(
+                        fp, source_root=repo_root
+                    )
+                    if bindings:
+                        file_bindings[fp] = bindings
+
+            if file_bindings:
+                total_bindings = sum(len(b) for b in file_bindings.values())
+                logger.info(
+                    f"[SymbolTable] Extracted {total_bindings} bindings "
+                    f"from {len(file_bindings)} files"
+                )
+
+            # ==================== PASS 1.75: Source Root Detection + Module-Keyed Index ====================
+            # Detect source roots so we can normalize SCIP physical paths to logical paths.
+            # SCIP stores: historepo_ai.src.services.graph.dependency_graph
+            # Imports use: services.graph
+            # Source root "historepo_ai/src" bridges this gap.
+            source_roots = self._detect_source_roots(index)
+
+            # Build the normalized, barrel-file-aware index for O(1) resolution.
+            # Structure: { "logical_module_path": { "symbol_name": "full_scip_id" } }
+            for sym_id in graph._symbol_to_idx:
+                backtick_match = _re.search(r'`([^`]+)`', sym_id)
+                if not backtick_match:
+                    continue
+
+                raw_module = backtick_match.group(1)
+
+                # Extract symbol name from after the backtick section
+                after_backtick = sym_id[backtick_match.end():]
+                name_part = after_backtick.lstrip("/").rstrip("().#")
+                if "#" in name_part:
+                    name_part = name_part.split("#")[-1]
+                if not name_part:
+                    continue
+
+                # Source root normalization: physical → logical paths
+                logical_paths = {raw_module}
+                for root in source_roots:
+                    dotted_root = root.replace("/", ".")
+                    if raw_module.startswith(dotted_root + "."):
+                        logical_paths.add(raw_module[len(dotted_root) + 1:])
+                    elif raw_module == dotted_root:
+                        logical_paths.add("")
+
+                # Index under ALL logical path variants
+                for logical_module in logical_paths:
+                    if not logical_module:
+                        continue
+                    module_symbol_index[logical_module][name_part] = sym_id
+                    slash_path = logical_module.replace(".", "/")
+                    if slash_path != logical_module:
+                        module_symbol_index[slash_path][name_part] = sym_id
+
+                    # Ancestor package indexing for barrel files (re-exports)
+                    # "services.graph.dependency_graph" exports "DependencyGraph"
+                    # → also index under "services.graph" and "services"
+                    parts = logical_module.split(".")
+                    for depth in range(len(parts) - 1, 0, -1):
+                        ancestor = ".".join(parts[:depth])
+                        if name_part not in module_symbol_index[ancestor]:
+                            module_symbol_index[ancestor][name_part] = sym_id
+
+            if module_symbol_index:
+                total_entries = sum(len(v) for v in module_symbol_index.values())
+                logger.info(
+                    f"[SymbolTable] Module-keyed index: "
+                    f"{len(module_symbol_index)} modules, {total_entries} entries, "
+                    f"{len(source_roots)} source roots"
+                )
+
         # ==================== PASS 2: Create Edges from References ====================
         previous_file_path = None
         for doc in index.get("documents", []):
@@ -500,6 +605,38 @@ class DependencyTracker:
 
                 if not target_symbol:
                     continue
+
+                # ── Three-Outcome Bare Symbol Resolution ──────────────
+                # OUTCOME A: Qualified reference (has backtick) — use directly
+                # OUTCOME B: Bare reference + binding table — resolve or drop
+                # OUTCOME C: No binding table — backtick filter safety net
+                if '`' not in target_symbol:
+                    bare_name = target_symbol.strip()
+                    if file_path in file_bindings:
+                        # OUTCOME B: binding table available
+                        binding = file_bindings[file_path].get(bare_name)
+                        if binding:
+                            # Binding HIT — resolve through module-keyed index
+                            resolved = self._resolve_binding_to_scip_id(
+                                binding, bare_name, module_symbol_index,
+                                importing_file_path=file_path,
+                                source_roots=source_roots if HAS_SYMBOL_TABLE else None,
+                            )
+                            if resolved:
+                                target_symbol = resolved
+                                bare_resolved_count += 1
+                            else:
+                                # Target module/name not in graph (external)
+                                bare_dropped_count += 1
+                                continue
+                        else:
+                            # Binding MISS — local variable, drop it
+                            bare_dropped_count += 1
+                            continue
+                    else:
+                        # OUTCOME C: no binding table, backtick filter
+                        bare_no_table_count += 1
+                        continue
 
                 # Filter: only track calls to methods/functions/classes (not variable reads)
                 from services.scip.scip_symbol_parser import determine_symbol_type, SymbolType
@@ -589,6 +726,15 @@ class DependencyTracker:
             )
         telemetry.log_summary(logger, repo_root=repo_root)
 
+        # Log bare symbol resolution telemetry
+        if bare_resolved_count or bare_dropped_count or bare_no_table_count:
+            logger.info(
+                f"[SymbolTable] Bare symbol resolution: "
+                f"resolved={bare_resolved_count} "
+                f"dropped={bare_dropped_count} "
+                f"no_table={bare_no_table_count}"
+            )
+
         # ==================== PASS 3: Package Discovery ====================
         # Runs after all symbol nodes and edges are built.
         try:
@@ -647,6 +793,136 @@ class DependencyTracker:
             module_path = module_path[:-3]
         return f"scip-python python . 1.0.0 `{module_path}`/"
     
+    def _resolve_binding_to_scip_id(
+        self,
+        binding: 'ImportBinding',
+        bare_name: str,
+        module_symbol_index: Dict[str, Dict[str, str]],
+        importing_file_path: str = "",
+        source_roots: Optional[List[str]] = None,
+    ) -> Optional[str]:
+        """
+        Resolve an import binding to a SCIP symbol ID using the
+        source-root-normalized, barrel-file-aware module-keyed index.
+
+        O(1) lookup. No fuzzy matching. No prefix guessing.
+        Source root normalization and ancestor indexing in Pass 1.75
+        ensure that logical import paths match index keys directly.
+        """
+        module = binding.module_path
+        name = binding.original_name or bare_name
+
+        # Handle Python relative imports
+        if module.startswith(".") and importing_file_path:
+            module = self._resolve_relative_import(
+                module, importing_file_path, source_roots=source_roots
+            )
+
+        # Direct lookup (handles both direct and barrel/ancestor imports)
+        if module in module_symbol_index and name in module_symbol_index[module]:
+            return module_symbol_index[module][name]
+
+        # Try dotted <-> slash variants (cross-language normalization)
+        slash_module = module.replace(".", "/")
+        dotted_module = module.replace("/", ".")
+        for variant in (slash_module, dotted_module):
+            if variant != module and variant in module_symbol_index:
+                if name in module_symbol_index[variant]:
+                    return module_symbol_index[variant][name]
+
+        return None
+
+    @staticmethod
+    def _detect_source_roots(index: dict) -> List[str]:
+        """
+        Detect Python source roots from __init__.py boundaries in the SCIP index.
+
+        A source root is a directory that contains Python packages (subdirs with
+        __init__.py) but is NOT itself a Python package (no __init__.py in parent).
+        """
+        # Collect all __init__.py paths from the index
+        init_paths = set()
+        for doc in index.get("documents", []):
+            fp = doc.get("relative_path", "")
+            if fp.endswith("__init__.py"):
+                init_paths.add(fp)
+
+        # Find directories that contain packages but aren't packages themselves
+        roots = set()
+        for init_path in init_paths:
+            # This directory is a Python package
+            pkg_dir = "/".join(init_path.split("/")[:-1])
+            if not pkg_dir:
+                continue
+
+            # Walk up to find the source root boundary
+            parts = pkg_dir.split("/")
+            for i in range(len(parts) - 1, -1, -1):
+                parent = "/".join(parts[:i]) if i > 0 else ""
+                parent_init = f"{parent}/__init__.py" if parent else "__init__.py"
+                if parent_init not in init_paths:
+                    # Parent is NOT a package → this level is the source root
+                    root = "/".join(parts[:i + 1]) if i >= 0 else ""
+                    if root:
+                        roots.add(root)
+                    break
+
+        # Also check common patterns
+        py_dirs = set()
+        for doc in index.get("documents", []):
+            fp = doc.get("relative_path", "")
+            if fp.endswith(".py"):
+                parts = fp.split("/")
+                for i in range(1, len(parts)):
+                    py_dirs.add("/".join(parts[:i]))
+        for d in py_dirs:
+            if d.endswith("/src") or d == "src":
+                roots.add(d)
+
+        detected = sorted(roots, key=len)
+        if detected:
+            logger.info(f"[SourceRoots] Detected: {detected}")
+        return detected if detected else [""]
+
+    @staticmethod
+    def _resolve_relative_import(
+        module: str, importing_file_path: str,
+        source_roots: Optional[List[str]] = None,
+    ) -> str:
+        """
+        Resolve Python relative import to absolute LOGICAL module path.
+
+        Source roots are stripped so the output matches the normalized index.
+
+        Examples (with source_root="historepo_ai/src"):
+          "."      + "historepo_ai/src/services/temporal/tracker.py" → "services.temporal"
+          ".utils" + "historepo_ai/src/services/temporal/tracker.py" → "services.temporal.utils"
+          ".."     + "historepo_ai/src/services/temporal/tracker.py" → "services"
+        """
+        dots = len(module) - len(module.lstrip("."))
+        remainder = module[dots:]
+
+        # Strip source root from importing file path to get logical path
+        logical_path = importing_file_path.replace("\\", "/")
+        if source_roots:
+            for root in sorted(source_roots, key=len, reverse=True):
+                prefix = root + "/" if root else ""
+                if logical_path.startswith(prefix):
+                    logical_path = logical_path[len(prefix):]
+                    break
+
+        parts = logical_path.split("/")
+        parts = parts[:-1]  # Remove filename
+
+        levels_up = dots - 1
+        if levels_up > 0 and levels_up < len(parts):
+            parts = parts[:-levels_up]
+
+        base = ".".join(parts)
+        if remainder:
+            return f"{base}.{remainder}" if base else remainder
+        return base
+
     def _determine_dependency_type_from_target(
         self,
         target_symbol: str,
