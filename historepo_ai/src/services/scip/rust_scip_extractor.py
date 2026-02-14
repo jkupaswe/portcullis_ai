@@ -3,9 +3,10 @@ import subprocess
 import json
 from pathlib import Path
 from typing import Dict, List, Optional
-from .base_scip_extractor import BaseSCIPExtractor, SCIPSymbol, SCIPReference, SCIPDocument
+from .base_scip_extractor import SCIPExtractor, SCIPIndexerConfig
+from models.scip_schemas import SCIPSymbol, Document
 
-class RustSCIPExtractor(BaseSCIPExtractor):
+class RustSCIPExtractor(SCIPExtractor):
     """Extract SCIP index from Rust projects using rust-analyzer."""
     
     INDEXER_COMMAND = "rust-analyzer"
@@ -39,7 +40,7 @@ class RustSCIPExtractor(BaseSCIPExtractor):
             current = current.parent
         return None
     
-    def index_file(self, file_path: str) -> Optional[SCIPDocument]:
+    def index_file(self, file_path: str) -> Optional[Document]:
         """Index a single Rust file within its cargo context."""
         path = Path(file_path)
         workspace_root = self._get_cargo_workspace_root(path)
