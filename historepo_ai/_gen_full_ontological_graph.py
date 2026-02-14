@@ -26,9 +26,10 @@ Renders an SVG with:
 Usage:
     python _gen_full_ontological_graph.py
 """
-import sys, os, re, time, pathlib
+import sys, os, re, ast, time, pathlib, logging
 from collections import defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Dict, List, Tuple, Optional, Set
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -465,20 +466,113 @@ def get_package_for_file(filepath: str, file_to_pkg: Dict[str, str]) -> str:
 
 
 # ── Import extraction (for visibility filter) ────────────────────
-def extract_import_targets(filepath: str, content: str, all_files: List[str]) -> Set[str]:
-    """Extract import targets from a Python file to build import file pairs.
+_import_logger = logging.getLogger(__name__ + '.import_extraction')
 
-    Parses import/from-import statements and resolves them to repo-relative
-    file paths.  Returns a set of target file paths that *filepath* imports.
+
+@dataclass
+class ImportExtractionStats:
+    """Track import extraction metrics for the summary log."""
+    total_files: int = 0
+    parse_failures: int = 0
+    absolute_imports: int = 0
+    relative_imports: int = 0
+    plain_imports: int = 0
+    total_pairs: int = 0
+    unresolved: List[Tuple[str, int, Optional[str], str]] = field(
+        default_factory=list)  # (filepath, level, module, reason)
+
+
+def _resolve_relative_import(
+    source_file: str,
+    module: Optional[str],
+    level: int,
+    repo_root: str,
+) -> Optional[str]:
+    """Resolve a relative import to a repo-relative target file path.
+
+    Args:
+        source_file: Repo-relative path of the importing file.
+        module: The module path after the dots (None for ``from . import X``).
+        level: Number of leading dots (1 = current package, 2 = parent, …).
+        repo_root: Absolute path to the repository root.
+
+    Returns:
+        Repo-relative path to the resolved target file, or None if
+        resolution fails (target does not exist on disk).
     """
-    targets: Set[str] = set()
-    lines = content.split('\n')
+    source_abs = Path(repo_root).resolve() / source_file
+    source_dir = source_abs.parent
 
-    # Build reverse lookup: module_stem -> repo-relative file paths
-    # e.g. "services.graph.dependency_graph" -> "historepo_ai/src/services/graph/dependency_graph.py"
+    # Go up (level - 1) directories from source_dir.
+    # level=1 → same directory (current package).
+    # level=2 → one directory up (parent package).  etc.
+    base_dir = source_dir
+    for _ in range(level - 1):
+        base_dir = base_dir.parent
+
+    if module:
+        module_path = module.replace('.', os.sep)
+        target_path = base_dir / module_path
+    else:
+        target_path = base_dir
+
+    repo_root_resolved = Path(repo_root).resolve()
+
+    # Candidates: direct .py file or package __init__.py
+    candidates = [
+        target_path.with_suffix('.py'),
+        target_path / '__init__.py',
+    ]
+    if module is None:
+        # ``from . import X`` → current package __init__.py
+        candidates.append(base_dir / '__init__.py')
+
+    for candidate in candidates:
+        if candidate.exists():
+            try:
+                return str(candidate.relative_to(repo_root_resolved))
+            except ValueError:
+                continue
+
+    return None
+
+
+def extract_import_targets(
+    filepath: str,
+    content: str,
+    all_files: List[str],
+    stats: Optional[ImportExtractionStats] = None,
+    repo_root: Optional[str] = None,
+) -> Set[str]:
+    """Extract import targets from a Python file using ``ast.parse``.
+
+    Handles absolute imports, relative imports (any level), multi-line
+    imports, parenthesised import groups, and ``import X`` statements.
+    Returns a set of repo-relative target file paths that *filepath* imports.
+
+    Args:
+        repo_root: Override for _REPO_ROOT (used by tests). If None, uses
+            the module-level _REPO_ROOT.
+    """
+    _effective_root = repo_root if repo_root is not None else _REPO_ROOT
+    targets: Set[str] = set()
+
+    # Parse the AST — gracefully handle syntax errors / encoding issues.
+    try:
+        tree = ast.parse(content, filename=filepath)
+    except (SyntaxError, ValueError, UnicodeDecodeError) as exc:
+        _import_logger.warning(
+            'Failed to parse %s for import extraction: %s', filepath, exc,
+        )
+        if stats is not None:
+            stats.parse_failures += 1
+        return targets
+
+    # Build reverse lookup: module_stem → repo-relative file paths.
+    # e.g. "services.graph.dependency_graph"
+    #   → "historepo_ai/src/services/graph/dependency_graph.py"
     _module_to_files: Dict[str, List[str]] = defaultdict(list)
     for fp in all_files:
-        # Derive module path from file path
         if 'src/' in fp:
             idx = fp.index('src/') + len('src/')
             rel = fp[idx:]
@@ -486,39 +580,82 @@ def extract_import_targets(filepath: str, content: str, all_files: List[str]) ->
             parts = fp.split('/')
             rel = '/'.join(parts[1:]) if len(parts) > 1 else parts[0]
         mod = rel.replace('/', '.').replace('.py', '')
-        # "__init__" module gets its parent package name
         if mod.endswith('.__init__'):
             mod = mod[:-len('.__init__')]
         _module_to_files[mod].append(fp)
 
-    for line in lines:
-        stripped = line.strip()
-        if stripped.startswith('#') or not stripped:
-            continue
+    for node in ast.walk(tree):
+        # ── from X import Y  /  from .X import Y ──────────────
+        if isinstance(node, ast.ImportFrom):
+            level = node.level or 0
+            module = node.module  # str or None
 
-        # "from X import Y" or "from X import (Y, Z)"
-        m = re.match(r'^from\s+([\w.]+)\s+import\s+', stripped)
-        if m:
-            module = m.group(1)
-            # Try exact match, then as package (look for __init__)
-            if module in _module_to_files:
-                targets.update(_module_to_files[module])
-            # Try as prefix (e.g. "from services.graph import X" matches
-            # services.graph.__init__ and services.graph.*)
-            for mod_path, fps in _module_to_files.items():
-                if mod_path.startswith(module + '.') or mod_path == module:
-                    targets.update(fps)
-            continue
+            if level > 0:
+                # ── Relative import ────────────────────────────
+                if stats is not None:
+                    stats.relative_imports += 1
+                resolved = _resolve_relative_import(
+                    filepath, module, level, _effective_root,
+                )
+                if resolved:
+                    targets.add(resolved)
+                else:
+                    if stats is not None:
+                        stats.unresolved.append((
+                            filepath, level, module,
+                            f'relative import not found on disk',
+                        ))
+                    if _DEBUG_RESOLUTION:
+                        _import_logger.debug(
+                            '[IMPORT_EXTRACTION] %s: UNRESOLVED relative '
+                            'from %s%s import … (level=%d, module=%s)',
+                            filepath,
+                            '.' * level, module or '',
+                            level, module,
+                        )
+            else:
+                # ── Absolute import ────────────────────────────
+                if module is None:
+                    continue
+                if stats is not None:
+                    stats.absolute_imports += 1
 
-        # "import X" or "import X as Y"
-        m = re.match(r'^import\s+([\w.]+)', stripped)
-        if m:
-            module = m.group(1)
-            if module in _module_to_files:
-                targets.update(_module_to_files[module])
-            for mod_path, fps in _module_to_files.items():
-                if mod_path.startswith(module + '.') or mod_path == module:
-                    targets.update(fps)
+                # Exact match
+                if module in _module_to_files:
+                    targets.update(_module_to_files[module])
+                # Prefix match (e.g. ``from services.graph import X``
+                # matches ``services.graph.__init__`` and sub-modules)
+                for mod_path, fps in _module_to_files.items():
+                    if mod_path.startswith(module + '.') or mod_path == module:
+                        targets.update(fps)
+
+            if _DEBUG_RESOLUTION:
+                kind = 'RELATIVE' if level > 0 else 'ABSOLUTE'
+                dots = '.' * level if level else ''
+                mod_display = module or ''
+                matched = [
+                    t for t in targets
+                    if os.path.basename(filepath) not in t
+                ]
+                _import_logger.debug(
+                    '[IMPORT_EXTRACTION] %s\n    %s (level=%d): '
+                    'from %s%s import …\n      -> %s',
+                    filepath, kind, level, dots, mod_display,
+                    matched[-1] if matched else '<unresolved>',
+                )
+
+        # ── import X  /  import X as Y ────────────────────────
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                module_name = alias.name
+                if stats is not None:
+                    stats.plain_imports += 1
+                if module_name in _module_to_files:
+                    targets.update(_module_to_files[module_name])
+                for mod_path, fps in _module_to_files.items():
+                    if (mod_path.startswith(module_name + '.')
+                            or mod_path == module_name):
+                        targets.update(fps)
 
     # Remove self-imports
     targets.discard(filepath)
@@ -528,17 +665,63 @@ def extract_import_targets(filepath: str, content: str, all_files: List[str]) ->
 def build_import_file_pairs_from_ast(
     all_files: List[str],
     all_content: Dict[str, str],
-) -> Set[Tuple[str, str]]:
-    """Build (source_file, target_file) pairs from AST import analysis."""
+    repo_root: Optional[str] = None,
+) -> Tuple[Set[Tuple[str, str]], ImportExtractionStats]:
+    """Build (source_file, target_file) pairs via ``ast``-based import analysis.
+
+    Returns the pairs set **and** extraction statistics for logging.
+    """
+    stats = ImportExtractionStats()
     pairs: Set[Tuple[str, str]] = set()
     for fp in all_files:
         content = all_content.get(fp, '')
         if not content:
             continue
-        targets = extract_import_targets(fp, content, all_files)
-        for tgt in targets:
+        stats.total_files += 1
+        file_targets = extract_import_targets(
+            fp, content, all_files, stats, repo_root=repo_root,
+        )
+        for tgt in file_targets:
             pairs.add((fp, tgt))
-    return pairs
+    stats.total_pairs = len(pairs)
+    return pairs, stats
+
+
+def _print_import_extraction_summary(stats: ImportExtractionStats,
+                                      old_pair_count: Optional[int] = None):
+    """Print the always-on import extraction summary."""
+    total_stmts = (stats.absolute_imports + stats.relative_imports
+                   + stats.plain_imports)
+    print('=' * 120)
+    print(' IMPORT EXTRACTION (ast-based)')
+    print('=' * 120)
+    print(f'  Total files parsed: {stats.total_files}')
+    print(f'  Parse failures: {stats.parse_failures}')
+    print(f'  Total import statements found: {total_stmts}')
+    if total_stmts:
+        abs_pct = 100 * stats.absolute_imports / total_stmts
+        rel_pct = 100 * stats.relative_imports / total_stmts
+        plain_pct = 100 * stats.plain_imports / total_stmts
+        print(f'    Absolute (from X import Y):   {stats.absolute_imports:4d} ({abs_pct:.1f}%)')
+        print(f'    Relative (from .X import Y):  {stats.relative_imports:4d} ({rel_pct:.1f}%)')
+        print(f'    Plain import (import X):      {stats.plain_imports:4d} ({plain_pct:.1f}%)')
+    print()
+    print(f'  Import file pairs created: {stats.total_pairs}')
+    if old_pair_count is not None:
+        delta = stats.total_pairs - old_pair_count
+        print(f'    (was {old_pair_count} with regex — delta +{delta})')
+    print(f'  Relative imports recovered: {stats.relative_imports}')
+    print()
+    if stats.unresolved:
+        print(f'  Unresolved imports: {len(stats.unresolved)}')
+        for fp, level, module, reason in stats.unresolved[:20]:
+            dots = '.' * level
+            print(f'    from {dots}{module or ""} import … '
+                  f'in {os.path.basename(fp)} '
+                  f'(level={level}, module={module})')
+        if len(stats.unresolved) > 20:
+            print(f'    … and {len(stats.unresolved) - 20} more')
+        print()
 
 
 # ── Edge type colour map ─────────────────────────────────────────
@@ -1008,9 +1191,11 @@ def main():
     total_defs = sum(len(d) for d in all_defs.values())
     print(f'  Extracted {total_defs} definitions from {len(all_defs)} files in {time.time()-t2:.2f}s')
 
-    # Phase 3.5: Build import visibility set
+    # Phase 3.5: Build import visibility set (ast-based)
     t25 = time.time()
-    import_file_pairs = build_import_file_pairs_from_ast(all_files, all_content)
+    import_file_pairs, import_stats = build_import_file_pairs_from_ast(
+        all_files, all_content,
+    )
 
     # Build file-to-package map for visibility check (package-level imports)
     # _REPO_ROOT is the parent of historepo_ai — joining with repo-relative
@@ -1025,6 +1210,9 @@ def main():
     print(f'  Built import visibility set: {len(import_file_pairs)} import pairs, '
           f'{sum(1 for v in _vis_pkg_map_full.values() if v is not None)} package entries '
           f'in {time.time()-t25:.2f}s')
+
+    # Print import extraction summary
+    _print_import_extraction_summary(import_stats)
 
     # Phase 4: Extract references (with visibility-aware name collision resolution)
     t3 = time.time()
