@@ -11,6 +11,11 @@ created when an import relationship exists between the source and target
 files.  This eliminates false-positive edges from common method names
 (get, set, path, items, etc.) that collide across files.
 
+Also includes **name collision resolution**: when multiple files define
+the same symbol name (e.g. SymbolType, DependencyEdge), the resolver
+narrows candidates to those in files the source actually imports, rather
+than blindly picking the first definition.
+
 Renders an SVG with:
 - Nested package clusters (matching the package graph's boundary detection)
 - File-level nodes showing class/function summaries
@@ -152,9 +157,33 @@ def extract_definitions(filepath: str, content: str) -> List[SymbolDef]:
     return defs
 
 
+# ── Name collision resolution statistics ─────────────────────────
+_DEBUG_RESOLUTION = os.environ.get('PORTCULLIS_DEBUG_RESOLUTION', '') == '1'
+
+AMBIGUITY_WARNING_THRESHOLD = 0.10  # >10% ambiguous is suspicious
+
+@dataclass
+class CollisionStats:
+    total_multi_def: int = 0
+    resolved_unambiguous: int = 0
+    resolved_ambiguous: int = 0
+    dropped_no_visible: int = 0
+    redirected: int = 0
+    ambiguous_details: List[Tuple[str, str, List[str], str]] = field(
+        default_factory=list)  # (name, source, visible_files, picked)
+    dropped_details: List[Tuple[str, str, List[str]]] = field(
+        default_factory=list)  # (name, source, candidate_files)
+
+
 # ── Extract references via tree-sitter ───────────────────────────
-def extract_references(filepath: str, content: str,
-                       all_defs: Dict[str, List[SymbolDef]]) -> List[SymbolRef]:
+def extract_references(
+    filepath: str,
+    content: str,
+    all_defs: Dict[str, List[SymbolDef]],
+    import_file_pairs: Optional[Set[Tuple[str, str]]] = None,
+    vis_pkg_map: Optional[Dict[str, Optional[str]]] = None,
+    collision_stats: Optional[CollisionStats] = None,
+) -> List[SymbolRef]:
     ext = filepath.rsplit('.', 1)[-1]
     lang = LANGUAGE_REGISTRY.get(ext)
     if not lang:
@@ -170,6 +199,8 @@ def extract_references(filepath: str, content: str,
     for file_defs in all_defs.values():
         for d in file_defs:
             known_names.setdefault(d.name, []).append(d)
+
+    _have_visibility = import_file_pairs is not None and vis_pkg_map is not None
 
     refs: List[SymbolRef] = []
 
@@ -192,7 +223,88 @@ def extract_references(filepath: str, content: str,
 
                 ctx = classify_syntactic_context(parsed, line, col)
                 target_defs = known_names[name]
-                target = target_defs[0]
+
+                # ── Visibility-aware target resolution ───────────
+                if len(target_defs) == 1:
+                    # Only one definition — no collision. Fast path.
+                    target = target_defs[0]
+                elif _have_visibility:
+                    if collision_stats is not None:
+                        collision_stats.total_multi_def += 1
+                    old_target = target_defs[0]
+
+                    visible_targets = [
+                        t for t in target_defs
+                        if t.file == filepath or _has_import_visibility(
+                            filepath, t.file,
+                            import_file_pairs, vis_pkg_map,
+                        )
+                    ]
+
+                    if len(visible_targets) == 1:
+                        target = visible_targets[0]
+                        if collision_stats is not None:
+                            collision_stats.resolved_unambiguous += 1
+                            if target.file != old_target.file:
+                                collision_stats.redirected += 1
+                        if _DEBUG_RESOLUTION:
+                            print(
+                                f'  [NAME_COLLISION] {name} in '
+                                f'{os.path.basename(filepath)}\n'
+                                f'    Candidates: {[os.path.basename(t.file) for t in target_defs]}\n'
+                                f'    Visible: [{os.path.basename(target.file)}] '
+                                f'(1 of {len(target_defs)})\n'
+                                f'    Resolution: UNAMBIGUOUS -> '
+                                f'{os.path.basename(target.file)}'
+                                + (f'\n    Note: REDIRECTED (old target was '
+                                   f'{os.path.basename(old_target.file)})'
+                                   if target.file != old_target.file else ''),
+                            )
+                    elif len(visible_targets) > 1:
+                        visible_targets.sort(key=lambda t: t.file)
+                        target = visible_targets[0]
+                        if collision_stats is not None:
+                            collision_stats.resolved_ambiguous += 1
+                            if target.file != old_target.file:
+                                collision_stats.redirected += 1
+                            collision_stats.ambiguous_details.append((
+                                name, filepath,
+                                [t.file for t in visible_targets],
+                                target.file,
+                            ))
+                        if _DEBUG_RESOLUTION:
+                            print(
+                                f'  [NAME_COLLISION] {name} in '
+                                f'{os.path.basename(filepath)}\n'
+                                f'    Candidates: {[os.path.basename(t.file) for t in target_defs]}\n'
+                                f'    Visible: {[os.path.basename(t.file) for t in visible_targets]} '
+                                f'({len(visible_targets)} of {len(target_defs)})\n'
+                                f'    Resolution: AMBIGUOUS -> '
+                                f'{os.path.basename(target.file)} (picked sorted first)',
+                            )
+                    else:
+                        # No visible definition — drop the edge
+                        if collision_stats is not None:
+                            collision_stats.dropped_no_visible += 1
+                            collision_stats.dropped_details.append((
+                                name, filepath,
+                                [t.file for t in target_defs],
+                            ))
+                        if _DEBUG_RESOLUTION:
+                            print(
+                                f'  [NAME_COLLISION] {name} in '
+                                f'{os.path.basename(filepath)}\n'
+                                f'    Candidates: {[os.path.basename(t.file) for t in target_defs]}\n'
+                                f'    Visible: [] (0 of {len(target_defs)})\n'
+                                f'    Resolution: DROPPED (no visible definition)',
+                            )
+                        for child in node.children:
+                            _walk(child, depth + 1)
+                        return
+                else:
+                    # No visibility data — fall back to first definition
+                    target = target_defs[0]
+
                 if target.kind == 'class':
                     pseudo_scip = f'scip-python python . 1.0.0 `{name}`#'
                 elif target.kind in ('function', 'method'):
@@ -222,6 +334,87 @@ def extract_references(filepath: str, content: str,
 
     _walk(tree.root_node)
     return refs
+
+
+def _print_collision_summary(stats: CollisionStats):
+    """Print the name collision resolution summary."""
+    total = stats.total_multi_def
+    if total == 0:
+        return
+
+    unambig_pct = 100 * stats.resolved_unambiguous / total
+    ambig_pct = 100 * stats.resolved_ambiguous / total
+    dropped_pct = 100 * stats.dropped_no_visible / total
+    redirect_pct = 100 * stats.redirected / total
+
+    print('=' * 120)
+    print(' NAME COLLISION RESOLUTION')
+    print('=' * 120)
+    print(f'  Total multi-definition symbols encountered: {total}')
+    print(f'  Resolved unambiguously (1 visible candidate): '
+          f'{stats.resolved_unambiguous} ({unambig_pct:.1f}%)')
+    print(f'  Resolved ambiguously (2+ visible candidates): '
+          f'{stats.resolved_ambiguous} ({ambig_pct:.1f}%)')
+    print(f'  Dropped (0 visible candidates): '
+          f'{stats.dropped_no_visible} ({dropped_pct:.1f}%)')
+    print(f'  Redirected (target changed from old logic): '
+          f'{stats.redirected} ({redirect_pct:.1f}%)')
+    print(f'  Ambiguity rate: {ambig_pct:.1f}%')
+    print()
+
+    ambig_by_name: Dict[str, List[Tuple[str, List[str], str]]] = defaultdict(list)
+    if stats.ambiguous_details:
+        # Deduplicate by (name, picked) for summary
+        for name, src, visible, picked in stats.ambiguous_details:
+            ambig_by_name[name].append((src, visible, picked))
+
+        print('  Ambiguous symbols:')
+        for name in sorted(ambig_by_name.keys()):
+            entries = ambig_by_name[name]
+            sources = sorted(set(os.path.basename(e[0]) for e in entries))
+            visible_set = sorted(set(
+                os.path.basename(f)
+                for e in entries for f in e[1]
+            ))
+            picked = os.path.basename(entries[0][2])
+            print(f'    {name} - {len(entries)} ambiguous resolutions '
+                  f'across {len(sources)} source files')
+            print(f'      Visible: {visible_set}')
+            print(f'      Picked: {picked} (sorted first)')
+        print()
+
+    if stats.dropped_details:
+        dropped_by_name: Dict[str, int] = defaultdict(int)
+        for name, _, _ in stats.dropped_details:
+            dropped_by_name[name] += 1
+
+        print('  Top dropped symbols (0 visible candidates):')
+        for name, count in sorted(dropped_by_name.items(), key=lambda x: -x[1])[:10]:
+            candidates = set()
+            for n, _, cands in stats.dropped_details:
+                if n == name:
+                    for c in cands:
+                        candidates.add(os.path.basename(c))
+            print(f'    {name} - {count} references, '
+                  f'defined in {sorted(candidates)}')
+        print()
+
+    # Warning threshold
+    if ambig_pct / 100 > AMBIGUITY_WARNING_THRESHOLD:
+        top_ambig = sorted(
+            ((name, len(entries))
+             for name, entries in ambig_by_name.items()),
+            key=lambda x: -x[1],
+        )[:5]
+        print(f'  WARNING: Ambiguity rate {ambig_pct:.1f}% exceeds '
+              f'threshold {AMBIGUITY_WARNING_THRESHOLD * 100:.0f}%')
+        print(f'    {stats.resolved_ambiguous} of {total} '
+              f'multi-definition resolutions had 2+ visible candidates.')
+        if top_ambig:
+            print('    Top 5 ambiguous symbols:')
+            for name, count in top_ambig:
+                print(f'      {name} - {count} ambiguous resolutions')
+        print()
 
 
 # ── Package boundary detection ───────────────────────────────────
@@ -849,15 +1042,21 @@ def main():
           f'{sum(1 for v in _vis_pkg_map_full.values() if v is not None)} package entries '
           f'in {time.time()-t25:.2f}s')
 
-    # Phase 4: Extract references
+    # Phase 4: Extract references (with visibility-aware name collision resolution)
     t3 = time.time()
     all_refs: Dict[str, List[SymbolRef]] = {}
     processed = 0
+    coll_stats = CollisionStats()
 
     for fp in all_files:
         if fp not in all_content:
             continue
-        refs = extract_references(fp, all_content[fp], all_defs)
+        refs = extract_references(
+            fp, all_content[fp], all_defs,
+            import_file_pairs=import_file_pairs,
+            vis_pkg_map=_vis_pkg_map_full,
+            collision_stats=coll_stats,
+        )
         all_refs[fp] = refs
         processed += 1
         if processed % 20 == 0:
@@ -866,6 +1065,9 @@ def main():
     total_refs = sum(len(r) for r in all_refs.values())
     print(f'  Extracted {total_refs} references from {processed} files in {time.time()-t3:.2f}s')
     print()
+
+    # Report name collision resolution
+    _print_collision_summary(coll_stats)
 
     # Phase 5: Classify edges (with import visibility filtering)
     edge_type_counts: Dict[str, int] = defaultdict(int)
