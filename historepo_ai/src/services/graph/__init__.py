@@ -49,6 +49,13 @@ from .package_discovery import (
     PackageGraphData,
 )
 
+from .import_visibility import (
+    has_import_visibility,
+    build_file_to_package_map as build_visibility_package_map,
+    build_import_file_pairs,
+    ImportVisibilityFilter,
+)
+
 # Export legacy constants from dependency_tracker (no longer used as filter gate)
 try:
     from services.temporal.dependency_tracker import (
@@ -105,4 +112,10 @@ __all__ = [
     "classify_domain",
     "PackageInfo",
     "PackageGraphData",
+
+    # Import visibility
+    "has_import_visibility",
+    "build_visibility_package_map",
+    "build_import_file_pairs",
+    "ImportVisibilityFilter",
 ]

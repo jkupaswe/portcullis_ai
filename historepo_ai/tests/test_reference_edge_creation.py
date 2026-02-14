@@ -405,6 +405,12 @@ class TestGraphBuilding:
                         {"symbol": "scip-python python . 1.0.0 `client`/ClientClass#run()."},
                     ],
                     "occurrences": [
+                        # Import: client.py imports ServiceClass from service.py
+                        {
+                            "symbol": "scip-python python . 1.0.0 `service`/ServiceClass#",
+                            "symbol_roles": 2,  # ROLE_IMPORT
+                            "range": [1, 0, 30]
+                        },
                         # Class definition
                         {
                             "symbol": "scip-python python . 1.0.0 `client`/ClientClass#",
