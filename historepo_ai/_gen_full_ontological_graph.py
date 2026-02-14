@@ -1,36 +1,32 @@
 #!/usr/bin/env python3
 """Generate a full-directory ontological relationship graph for historepo_ai.
 
-Auto-discovers ALL Python source files under historepo_ai/src/, extracts
-symbol definitions and cross-file references via tree-sitter AST analysis,
-and leverages the package_discovery module for __init__.py-based package
-boundary detection.
+SCIP-primary architecture: uses the SCIP index as the authoritative source
+for symbol definitions and references, with SymbolTableExtractor for
+per-file import bindings and tree-sitter for edge type classification.
 
-Now includes **import visibility filtering**: cross-file edges are only
-created when an import relationship exists between the source and target
-files.  This eliminates false-positive edges from common method names
-(get, set, path, items, etc.) that collide across files.
-
-Also includes **name collision resolution**: when multiple files define
-the same symbol name (e.g. SymbolType, DependencyEdge), the resolver
-narrows candidates to those in files the source actually imports, rather
-than blindly picking the first definition.
+Resolution pipeline (mirrors dependency_tracker.py production pattern):
+  Phase 1: SCIP index → definitions (ROLE_DEFINITION occurrences)
+  Phase 2: SymbolTableExtractor → per-file import binding tables
+  Phase 3: Module symbol index (source-root-normalized, barrel-aware)
+  Phase 4: Reference resolution (SCIP ID → binding table → skip)
+  Phase 5: Tree-sitter edge type classification (shared infrastructure)
 
 Renders an SVG with:
 - Nested package clusters (matching the package graph's boundary detection)
 - File-level nodes showing class/function summaries
-- Aggregated cross-file edges with edge-type breakdowns (filtered)
+- Aggregated cross-file edges with edge-type breakdowns
 - Cross-package edges highlighted with coupling strength
-- Import visibility stats in the title bar
+- SCIP resolution stats in the title bar
 
 Usage:
-    python _gen_full_ontological_graph.py
+    python _gen_full_ontological_graph.py [--dry-run] [--force-reindex]
 """
-import sys, os, re, ast, time, pathlib, logging
+import sys, os, re, time, json, gzip, logging, subprocess, argparse
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Tuple, Optional, Set
+from typing import Dict, List, Tuple, Optional, Set, Any
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT  = os.path.dirname(_SCRIPT_DIR)
@@ -43,6 +39,7 @@ from services.graph.syntactic_context_classifier import (
     LANGUAGE_REGISTRY,
     classify_syntactic_context,
     resolve_edge_type,
+    resolve_enclosing_scope,
     ParsedFile,
 )
 from services.graph.package_discovery import (
@@ -51,11 +48,17 @@ from services.graph.package_discovery import (
     build_file_to_package_map,
     classify_domain,
 )
-from services.graph.import_visibility import (
-    has_import_visibility as _has_import_visibility,
-    build_file_to_package_map as build_visibility_pkg_map,
+from services.extractors.symbol_table_extractor import (
+    SymbolTableExtractor,
+    ImportBinding,
+)
+from services.scip.scip_symbol_parser import (
+    extract_display_name,
+    determine_symbol_type,
+    SymbolType,
 )
 from models.edge_types import EdgeType
+from models.node_types import CONTAINER_NODE_TYPES
 
 import graphviz
 
@@ -64,29 +67,886 @@ SRC_ROOT = os.path.join(_SCRIPT_DIR, 'src')
 
 EXCLUDE_FILES = {'scip_pb2.py'}
 
+# SCIP symbol role bit flags (from SCIP protocol)
+ROLE_DEFINITION = 1
+ROLE_IMPORT = 2
+ROLE_WRITE_ACCESS = 4
+ROLE_READ_ACCESS = 8
+
 
 # ── Data structures ──────────────────────────────────────────────
+
 @dataclass
-class SymbolDef:
-    name: str
-    kind: str         # class, function, method
-    file: str         # repo-relative path
-    line: int
-    end_line: int
-    parent: Optional[str] = None
-    bases: List[str] = field(default_factory=list)
+class SCIPDefinition:
+    """A symbol definition extracted from the SCIP index."""
+    symbol_id: str       # Full SCIP ID — globally unique
+    file_path: str       # Repo-relative path (as stored in SCIP document)
+    display_name: str    # Human-readable name (e.g., "validate_code_not_empty")
+    kind: str            # class, function, method, module, property, variable, constant
+    language: str        # "python" or "typescript"
+    line_start: int      # 0-indexed start line
+    line_end: int        # 0-indexed end line (hydrated from tree-sitter or heuristic)
 
 
 @dataclass
-class SymbolRef:
-    name: str
-    file: str
-    line: int
-    column: int
-    context: str
+class OntologicalEdge:
+    """A resolved edge in the ontological graph."""
+    source_id: str
+    target_id: str
+    source_file: str
+    target_file: str
     edge_type: str
-    enclosing_symbol: Optional[str] = None
-    target_file: Optional[str] = None
+    source_display: str
+    target_display: str
+    line: int
+    language: str = "python"
+
+
+@dataclass
+class ResolutionStats:
+    """Tracks resolution pipeline statistics."""
+    scip_direct_resolved: int = 0
+    binding_resolved: int = 0
+    unresolved: int = 0
+    local_skipped: int = 0
+    external_skipped: int = 0
+    parameter_skipped: int = 0
+    self_edges_skipped: int = 0
+    non_architectural_source: int = 0
+    fallback_to_module: int = 0
+    duplicate_edges: int = 0
+    edges_created: int = 0
+    # Unresolved details for debugging
+    unresolved_details: Dict[str, int] = field(default_factory=lambda: defaultdict(int))
+
+
+# ── SCIP Symbol Utilities ────────────────────────────────────────
+# Extracted from dependency_tracker.py — pure functions, no service deps.
+
+def is_local_project_symbol(symbol_id: str) -> bool:
+    """Check if symbol is from the local project (not stdlib/external).
+
+    Must handle both Python and TypeScript SCIP prefixes.
+    Production's DependencyTracker._is_local_project_symbol() logic,
+    extracted as a standalone pure function.
+    """
+    if symbol_id.startswith("local "):
+        return True
+
+    # Python local-project symbols
+    if symbol_id.startswith("scip-python python . "):
+        return True
+    if symbol_id.startswith("scip-python python local"):
+        return True
+    # scip-python with explicit project name
+    if symbol_id.startswith("scip-python python historepository-ai "):
+        return True
+
+    # Reject Python stdlib / third-party
+    if symbol_id.startswith("scip-python python python-stdlib"):
+        return False
+    if symbol_id.startswith("scip-python python "):
+        return False
+
+    # TypeScript local project symbols
+    _TS_RUNTIME_PREFIXES = (
+        "scip-typescript npm typescript ",
+        "scip-typescript npm @types/",
+        "scip-javascript npm typescript ",
+    )
+    if symbol_id.startswith(("scip-typescript npm ", "scip-javascript npm ")):
+        for rt in _TS_RUNTIME_PREFIXES:
+            if symbol_id.startswith(rt):
+                return False
+        return True
+
+    if symbol_id.startswith("scip-"):
+        return True
+
+    return False
+
+
+def should_include_definition(symbol_id: str) -> bool:
+    """Broader filter for ontological graph — includes properties/constants.
+
+    Different from is_architectural_symbol() which only includes
+    module/class/function/method. The ontological graph needs properties,
+    constants, and module-level variables as edge *targets* (a function
+    can reference a constant, a class can reference a property).
+
+    Excludes:
+    - local N temporaries (non-unique IDs)
+    - Function parameters ().(name)
+    - External/stdlib symbols
+    """
+    if symbol_id.startswith("local "):
+        return False
+    if "().(" in symbol_id:
+        return False  # Skip function parameters
+    if not is_local_project_symbol(symbol_id):
+        return False
+    return True
+
+
+def should_include_as_source(kind: str) -> bool:
+    """Stricter filter for edge sources — architectural only.
+
+    References *from* parameters/variables are noise. Only
+    module, class, function, method can be edge sources.
+    """
+    return kind in {'module', 'class', 'function', 'method'}
+
+
+def classify_symbol_kind(symbol_id: str) -> str:
+    """Determine symbol kind from SCIP symbol ID structure.
+
+    Uses scip_symbol_parser.determine_symbol_type() and maps to
+    string kind for consistency with existing graph schema.
+    """
+    sym_type = determine_symbol_type(symbol_id)
+    return sym_type.value
+
+
+def canonicalize_scip_id(symbol_id: str) -> str:
+    """Canonicalize a SCIP symbol ID to prevent node splitting.
+
+    Extracted from dependency_tracker.canonicalize_scip_id().
+    """
+    if not symbol_id or not symbol_id.startswith("scip-"):
+        return symbol_id
+
+    s = symbol_id.rstrip()
+    if s.endswith('(') and '#' in s:
+        s = s + ').'
+    if s.endswith(')') and not s.endswith(').') and '#' in s:
+        if not ('().(' in s):
+            s = s + '.'
+
+    return s
+
+
+def make_module_symbol_id(file_path: str) -> str:
+    """Create a SCIP-style module symbol ID from file path.
+
+    Extracted from dependency_tracker._make_module_symbol_id().
+    """
+    module_path = file_path.replace("/", ".").replace("\\", ".")
+    if module_path.endswith(".py"):
+        module_path = module_path[:-3]
+    return f"scip-python python historepository-ai 1.0.0 `{module_path}`/"
+
+
+def extract_module_path_from_scip(symbol_id: str) -> str:
+    """Extract dot-separated module path from SCIP symbol's backtick section.
+
+    For Python: backtick content is the module path
+      e.g., `src.services.temporal.breaking_change_detector` → src.services.temporal.breaking_change_detector
+    """
+    backtick_match = re.search(r'`([^`]+)`', symbol_id)
+    if backtick_match:
+        return backtick_match.group(1)
+    return ""
+
+
+# ── SCIP Index Loading ───────────────────────────────────────────
+
+def generate_scip_index(repo_root: str, force: bool = False) -> Dict[str, Any]:
+    """Generate or load a SCIP index for the Python codebase.
+
+    Caches as scip_index.json.gz for subsequent runs.
+    """
+    cache_path = os.path.join(repo_root, 'historepo_ai', 'scip_index.json.gz')
+
+    if not force and os.path.isfile(cache_path):
+        print(f'  Loading cached SCIP index from {cache_path}')
+        with gzip.open(cache_path, 'rt', encoding='utf-8') as f:
+            return json.load(f)
+
+    # Generate SCIP index via scip-python CLI
+    project_dir = os.path.join(repo_root, 'historepo_ai')
+    scip_output = '/tmp/historepo_ai_index.scip'
+
+    print('  Running scip-python index...')
+    result = subprocess.run(
+        ['scip-python', 'index', '.', '--project-version', '1.0.0',
+         '--output', scip_output],
+        cwd=project_dir,
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        print(f'  WARNING: scip-python exited with code {result.returncode}')
+        if result.stderr:
+            print(f'  {result.stderr[:500]}')
+
+    if not os.path.isfile(scip_output):
+        raise RuntimeError(f"scip-python did not produce output at {scip_output}")
+
+    # Parse protobuf to dict
+    from google.protobuf import json_format
+    import scip_pb2
+
+    with open(scip_output, 'rb') as f:
+        index = scip_pb2.Index()
+        index.ParseFromString(f.read())
+
+    index_dict = json_format.MessageToDict(index, preserving_proto_field_name=True)
+
+    # Cache for next run
+    with gzip.open(cache_path, 'wt', encoding='utf-8') as f:
+        json.dump(index_dict, f)
+
+    return index_dict
+
+
+# ── Phase 1: Extract Definitions from SCIP ───────────────────────
+
+def extract_definitions_from_scip(
+    scip_index: Dict[str, Any],
+    repo_root: str,
+) -> Tuple[Dict[str, SCIPDefinition], Dict[str, List[Dict[str, Any]]]]:
+    """Extract symbol definitions from SCIP index.
+
+    Returns:
+        Tuple of (definitions dict, definitions_by_file for scope lookup)
+    """
+    definitions: Dict[str, SCIPDefinition] = {}
+    definitions_by_file: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+
+    # Initialize AST cache for tree-sitter range hydration
+    ast_cache = FileASTCache(max_size=8)
+
+    for doc in scip_index.get("documents", []):
+        file_path = doc.get("relative_path", "")
+        if not file_path:
+            continue
+
+        # Build local symbol info lookup
+        doc_symbols = {s.get("symbol", ""): s for s in doc.get("symbols", [])}
+
+        for occ in doc.get("occurrences", []):
+            symbol_id = occ.get("symbol", "")
+            symbol_roles = occ.get("symbol_roles", 0)
+
+            # Canonicalize to prevent node splitting
+            symbol_id = canonicalize_scip_id(symbol_id)
+
+            if not symbol_id:
+                continue
+
+            # Only create nodes from definitions
+            if not (symbol_roles & ROLE_DEFINITION):
+                continue
+
+            # Apply the broader ontological filter
+            if not should_include_definition(symbol_id):
+                continue
+
+            # Determine kind
+            kind = classify_symbol_kind(symbol_id)
+
+            # Extract metadata
+            display = extract_display_name(symbol_id)
+            range_data = occ.get("range", [0, 0, 0])
+            line_start = range_data[0] if isinstance(range_data, list) else 0
+
+            # Hydrate end line from tree-sitter (same pattern as dependency_tracker)
+            if len(range_data) == 4:
+                line_end = range_data[2]
+            else:
+                line_end = None
+
+            if line_end is None:
+                parsed_file = ast_cache.get_or_parse(file_path, repo_root)
+                if parsed_file is not None:
+                    lang_key = parsed_file.language_key
+                    container_types = CONTAINER_NODE_TYPES.get(lang_key, set())
+                    if container_types:
+                        col = range_data[1] if len(range_data) > 1 else 0
+                        point = (line_start, col)
+                        node = parsed_file.tree.root_node.descendant_for_point_range(
+                            point, point
+                        )
+                        # Soft retry for SCIP/tree-sitter column drift
+                        MISS_INDICATORS = {
+                            "module", "program", "comment", "line_comment",
+                            "block_comment", "expression_statement", "ERROR",
+                        }
+                        if node is not None and node.type in MISS_INDICATORS:
+                            if col > 0:
+                                retry = parsed_file.tree.root_node.descendant_for_point_range(
+                                    (line_start, col - 1), (line_start, col - 1)
+                                )
+                                if retry is not None and retry.type not in MISS_INDICATORS:
+                                    node = retry
+                            if node.type in MISS_INDICATORS:
+                                retry = parsed_file.tree.root_node.descendant_for_point_range(
+                                    (line_start, col + 1), (line_start, col + 1)
+                                )
+                                if retry is not None and retry.type not in MISS_INDICATORS:
+                                    node = retry
+
+                        if node is not None:
+                            container = node
+                            walk_depth = 0
+                            while container is not None and walk_depth < 10:
+                                if container.type in container_types:
+                                    line_end = container.end_point[0]
+                                    break
+                                container = container.parent
+                                walk_depth += 1
+
+            if line_end is None:
+                line_end = line_start + 200  # Fallback heuristic
+
+            defn = SCIPDefinition(
+                symbol_id=symbol_id,
+                file_path=file_path,
+                display_name=display,
+                kind=kind,
+                language="python",
+                line_start=line_start,
+                line_end=line_end,
+            )
+            definitions[symbol_id] = defn
+
+            definitions_by_file[file_path].append({
+                "symbol_id": symbol_id,
+                "line": line_start,
+                "end_line": line_end,
+                "kind": kind,
+            })
+
+    # Sort definitions by line for binary search in scope resolution
+    for file_path in definitions_by_file:
+        definitions_by_file[file_path].sort(key=lambda d: d["line"])
+
+    ast_cache.clear()
+    return definitions, definitions_by_file
+
+
+# ── Phase 2: Build Per-File Binding Tables ───────────────────────
+
+def build_binding_tables(
+    all_file_paths: List[str],
+    repo_root: str,
+) -> Dict[str, Dict[str, ImportBinding]]:
+    """Build per-file import binding tables using SymbolTableExtractor.
+
+    Uses tree-sitter S-expression queries (same as production pipeline
+    Pass 1.5 in dependency_tracker._build_graph_from_index).
+
+    Args:
+        all_file_paths: Repo-relative file paths (as in SCIP documents)
+        repo_root: Absolute path to repository root
+
+    Returns:
+        {file_path: {local_name: ImportBinding}}
+    """
+    extractor = SymbolTableExtractor()
+    binding_tables: Dict[str, Dict[str, ImportBinding]] = {}
+
+    for fp in all_file_paths:
+        bindings = extractor.extract_bindings_for_file(fp, source_root=repo_root)
+        if bindings:
+            binding_tables[fp] = bindings
+
+    return binding_tables
+
+
+# ── Phase 3: Build Module Symbol Index ───────────────────────────
+
+def detect_source_roots(scip_index: Dict[str, Any]) -> List[str]:
+    """Detect Python source roots from __init__.py boundaries.
+
+    Extracted from DependencyTracker._detect_source_roots() —
+    pure function, no service dependencies.
+    """
+    init_paths = set()
+    for doc in scip_index.get("documents", []):
+        fp = doc.get("relative_path", "")
+        if fp.endswith("__init__.py"):
+            init_paths.add(fp)
+
+    roots = set()
+    for init_path in init_paths:
+        pkg_dir = "/".join(init_path.split("/")[:-1])
+        if not pkg_dir:
+            continue
+
+        parts = pkg_dir.split("/")
+        for i in range(len(parts) - 1, -1, -1):
+            parent = "/".join(parts[:i]) if i > 0 else ""
+            parent_init = f"{parent}/__init__.py" if parent else "__init__.py"
+            if parent_init not in init_paths:
+                root = "/".join(parts[:i + 1]) if i >= 0 else ""
+                if root:
+                    roots.add(root)
+                break
+
+    # Also check common patterns
+    py_dirs = set()
+    for doc in scip_index.get("documents", []):
+        fp = doc.get("relative_path", "")
+        if fp.endswith(".py"):
+            parts = fp.split("/")
+            for i in range(1, len(parts)):
+                py_dirs.add("/".join(parts[:i]))
+    for d in py_dirs:
+        if d.endswith("/src") or d == "src":
+            roots.add(d)
+
+    detected = sorted(roots, key=len)
+    return detected if detected else [""]
+
+
+def build_module_symbol_index(
+    definitions: Dict[str, SCIPDefinition],
+    source_roots: List[str],
+) -> Dict[str, Dict[str, SCIPDefinition]]:
+    """Build the module-keyed symbol index for O(1) resolution.
+
+    Replicates the pattern from dependency_tracker.py Pass 1.75:
+    - Extracts backtick module path from each definition's SCIP ID
+    - Normalizes through detected source roots (physical → logical paths)
+    - Indexes under ancestor packages for barrel-file re-exports
+
+    Structure: {logical_module_path: {symbol_name: SCIPDefinition}}
+    """
+    module_index: Dict[str, Dict[str, SCIPDefinition]] = defaultdict(dict)
+
+    for sym_id, defn in definitions.items():
+        backtick_match = re.search(r'`([^`]+)`', sym_id)
+        if not backtick_match:
+            continue
+
+        raw_module = backtick_match.group(1)
+
+        # Extract symbol name from after the backtick section
+        after_backtick = sym_id[backtick_match.end():]
+        name_part = after_backtick.lstrip("/").rstrip("().#")
+        if "#" in name_part:
+            name_part = name_part.split("#")[-1]
+        if not name_part:
+            continue
+
+        # Source root normalization: physical → logical paths
+        logical_paths = {raw_module}
+        for root in source_roots:
+            dotted_root = root.replace("/", ".")
+            if raw_module.startswith(dotted_root + "."):
+                logical_paths.add(raw_module[len(dotted_root) + 1:])
+            elif raw_module == dotted_root:
+                logical_paths.add("")
+
+        # Index under ALL logical path variants
+        for logical_module in logical_paths:
+            if not logical_module:
+                continue
+            module_index[logical_module][name_part] = defn
+            slash_path = logical_module.replace(".", "/")
+            if slash_path != logical_module:
+                module_index[slash_path][name_part] = defn
+
+            # Ancestor package indexing for barrel files (re-exports)
+            parts = logical_module.split(".")
+            for depth in range(len(parts) - 1, 0, -1):
+                ancestor = ".".join(parts[:depth])
+                if name_part not in module_index[ancestor]:
+                    module_index[ancestor][name_part] = defn
+
+    return dict(module_index)
+
+
+# ── Phase 4: Reference Resolution ────────────────────────────────
+
+def resolve_relative_import(
+    module: str,
+    importing_file_path: str,
+    source_roots: List[str],
+) -> str:
+    """Resolve Python relative import to absolute logical module path.
+
+    Extracted from DependencyTracker._resolve_relative_import() —
+    pure function, identical logic.
+    """
+    dots = len(module) - len(module.lstrip("."))
+    remainder = module[dots:]
+
+    logical_path = importing_file_path.replace("\\", "/")
+    if source_roots:
+        for root in sorted(source_roots, key=len, reverse=True):
+            prefix = root + "/" if root else ""
+            if logical_path.startswith(prefix):
+                logical_path = logical_path[len(prefix):]
+                break
+
+    parts = logical_path.split("/")
+    parts = parts[:-1]  # Remove filename
+
+    levels_up = dots - 1
+    if levels_up > 0 and levels_up < len(parts):
+        parts = parts[:-levels_up]
+
+    base = ".".join(parts)
+    if remainder:
+        return f"{base}.{remainder}" if base else remainder
+    return base
+
+
+def resolve_binding_to_definition(
+    binding: ImportBinding,
+    bare_name: str,
+    module_symbol_index: Dict[str, Dict[str, SCIPDefinition]],
+    importing_file_path: str = "",
+    source_roots: Optional[List[str]] = None,
+) -> Optional[SCIPDefinition]:
+    """Resolve an import binding to a SCIPDefinition.
+
+    Replicates dependency_tracker._resolve_binding_to_scip_id() logic
+    but returns SCIPDefinition instead of raw SCIP ID string.
+    """
+    module = binding.module_path
+    name = binding.original_name or bare_name
+
+    # Handle Python relative imports
+    if module.startswith(".") and importing_file_path:
+        module = resolve_relative_import(
+            module, importing_file_path, source_roots or [],
+        )
+
+    # Direct lookup
+    if module in module_symbol_index and name in module_symbol_index[module]:
+        return module_symbol_index[module][name]
+
+    # Try dotted <-> slash variants
+    slash_module = module.replace(".", "/")
+    dotted_module = module.replace("/", ".")
+    for variant in (slash_module, dotted_module):
+        if variant != module and variant in module_symbol_index:
+            if name in module_symbol_index[variant]:
+                return module_symbol_index[variant][name]
+
+    return None
+
+
+def resolve_reference(
+    symbol_id: str,
+    source_file: str,
+    definitions: Dict[str, SCIPDefinition],
+    binding_tables: Dict[str, Dict[str, ImportBinding]],
+    module_symbol_index: Dict[str, Dict[str, SCIPDefinition]],
+    source_roots: List[str],
+    stats: ResolutionStats,
+) -> Optional[SCIPDefinition]:
+    """Resolve a SCIP reference to its target definition.
+
+    Resolution priority:
+    1. SCIP symbol ID direct lookup (authoritative when available)
+    2. SymbolTableExtractor binding → module_symbol_index (O(1) disambiguation)
+    3. Log and skip (silence > stupidity)
+    """
+    # Priority 1: Direct SCIP ID lookup
+    if symbol_id in definitions:
+        stats.scip_direct_resolved += 1
+        return definitions[symbol_id]
+
+    # Priority 2: SymbolTableExtractor binding resolution
+    display = extract_display_name(symbol_id)
+    bindings = binding_tables.get(source_file, {})
+
+    if display in bindings:
+        binding = bindings[display]
+        target = resolve_binding_to_definition(
+            binding, display, module_symbol_index,
+            importing_file_path=source_file,
+            source_roots=source_roots,
+        )
+        if target:
+            stats.binding_resolved += 1
+            return target
+
+    # Priority 3: Unresolved
+    stats.unresolved += 1
+    stats.unresolved_details[display] += 1
+    return None
+
+
+def find_enclosing_definition(
+    definitions_for_file: List[Dict[str, Any]],
+    line: int,
+) -> Optional[str]:
+    """Find the enclosing definition for a line number.
+
+    Uses the sorted definitions list to find the innermost
+    enclosing scope (same heuristic as dependency_tracker).
+    """
+    enclosing = None
+    enclosing_line = -1
+
+    for defn in definitions_for_file:
+        if defn["line"] <= line <= defn.get("end_line", defn["line"] + 1000):
+            if enclosing is None or defn["line"] > enclosing_line:
+                enclosing = defn["symbol_id"]
+                enclosing_line = defn["line"]
+
+    return enclosing
+
+
+# ── Phase 5: Build Complete Edge Set ─────────────────────────────
+
+def build_edges(
+    scip_index: Dict[str, Any],
+    definitions: Dict[str, SCIPDefinition],
+    definitions_by_file: Dict[str, List[Dict[str, Any]]],
+    binding_tables: Dict[str, Dict[str, ImportBinding]],
+    module_symbol_index: Dict[str, Dict[str, SCIPDefinition]],
+    source_roots: List[str],
+    repo_root: str,
+    stats: ResolutionStats,
+) -> List[OntologicalEdge]:
+    """Build edges from SCIP reference occurrences.
+
+    For each non-definition SCIP occurrence:
+    1. Resolve target via resolve_reference()
+    2. Find enclosing source via AST scope resolution + SCIP def line map
+    3. Classify edge type via tree-sitter + SCIP symbol kind
+    4. Deduplicate
+    """
+    edges: List[OntologicalEdge] = []
+    seen_edges: Set[Tuple[str, str, str]] = set()
+
+    # Build SCIP definition line map for AST scope resolver join
+    scip_def_line_map: Dict[str, Dict[int, str]] = defaultdict(dict)
+    for fp, defs in definitions_by_file.items():
+        for defn in defs:
+            scip_def_line_map[fp][defn["line"]] = defn["symbol_id"]
+
+    # AST cache for tree-sitter parsing
+    ast_cache = FileASTCache(max_size=8)
+    scope_hits = 0
+    scope_misses = 0
+    ts_classifications = 0
+
+    previous_file_path = None
+
+    for doc in scip_index.get("documents", []):
+        file_path = doc.get("relative_path", "")
+        if not file_path:
+            continue
+
+        # Evict previous file from AST cache when moving to next document
+        if previous_file_path and previous_file_path != file_path:
+            ast_cache.evict(previous_file_path)
+        previous_file_path = file_path
+
+        for occ in doc.get("occurrences", []):
+            symbol_id = occ.get("symbol", "")
+            symbol_roles = occ.get("symbol_roles", 0)
+
+            # Skip definitions
+            if symbol_roles & ROLE_DEFINITION:
+                continue
+
+            # Canonicalize target symbol
+            target_symbol = canonicalize_scip_id(symbol_id)
+            if not target_symbol:
+                continue
+
+            # Skip local temporaries
+            if target_symbol.startswith("local "):
+                stats.local_skipped += 1
+                continue
+
+            # Skip external/stdlib
+            if not is_local_project_symbol(target_symbol):
+                stats.external_skipped += 1
+                continue
+
+            # Skip parameter references — ().(name) symbols are function params
+            # These are excluded from definitions and would always be "unresolved"
+            if '().(' in target_symbol:
+                stats.parameter_skipped += 1
+                continue
+
+            # Skip bare unqualified references (no backtick = no module path)
+            # These have non-unique IDs that collide across files.
+            if '`' not in target_symbol:
+                # Try to resolve via binding table
+                display = extract_display_name(target_symbol)
+                bindings = binding_tables.get(file_path, {})
+                if display in bindings:
+                    binding = bindings[display]
+                    resolved = resolve_binding_to_definition(
+                        binding, display, module_symbol_index,
+                        importing_file_path=file_path,
+                        source_roots=source_roots,
+                    )
+                    if resolved:
+                        target_symbol = resolved.symbol_id
+                        stats.binding_resolved += 1
+                    else:
+                        stats.unresolved += 1
+                        stats.unresolved_details[display] += 1
+                        continue
+                else:
+                    stats.local_skipped += 1
+                    continue
+
+            # Resolve target
+            target_def = resolve_reference(
+                target_symbol, file_path, definitions,
+                binding_tables, module_symbol_index,
+                source_roots, stats,
+            )
+            if not target_def:
+                continue
+
+            # Get line and column number of the reference
+            range_data = occ.get("range", [0, 0, 0])
+            ref_line = range_data[0] if isinstance(range_data, list) else 0
+            ref_column = range_data[1] if isinstance(range_data, list) and len(range_data) > 1 else 0
+
+            # Find enclosing source symbol via AST scope resolution
+            source_symbol = None
+            parsed_file = ast_cache.get_or_parse(file_path, repo_root)
+
+            if parsed_file is not None:
+                scope = resolve_enclosing_scope(parsed_file, ref_line, ref_column)
+                if scope.enclosing_scope_line is not None:
+                    file_defs = scip_def_line_map.get(file_path, {})
+                    for offset in (0, -1, 1):
+                        candidate = file_defs.get(scope.enclosing_scope_line + offset)
+                        if candidate:
+                            source_symbol = candidate
+                            scope_hits += 1
+                            break
+                    if not source_symbol:
+                        scope_misses += 1
+
+            # Fallback: heuristic (line-number nearest definition)
+            if not source_symbol:
+                source_symbol = find_enclosing_definition(
+                    definitions_by_file.get(file_path, []),
+                    ref_line,
+                )
+
+            if not source_symbol:
+                source_symbol = make_module_symbol_id(file_path)
+                stats.fallback_to_module += 1
+
+            # Filter: edge sources must be architectural
+            source_def = definitions.get(source_symbol)
+            source_kind = source_def.kind if source_def else classify_symbol_kind(source_symbol)
+            if not should_include_as_source(source_kind):
+                stats.non_architectural_source += 1
+                continue
+
+            # Skip self-edges
+            if source_symbol == target_def.symbol_id:
+                stats.self_edges_skipped += 1
+                continue
+
+            # Classify edge type using tree-sitter syntactic context + SCIP symbol kind
+            if parsed_file is not None:
+                syntactic_ctx = classify_syntactic_context(
+                    parsed_file, ref_line, ref_column
+                )
+                edge_type = resolve_edge_type(syntactic_ctx, target_def.symbol_id, symbol_roles)
+                ts_classifications += 1
+            else:
+                # Fallback heuristic from SCIP symbol structure
+                sym_type = determine_symbol_type(target_def.symbol_id)
+                if symbol_roles & ROLE_IMPORT:
+                    edge_type = EdgeType.IMPORT
+                elif sym_type == SymbolType.CLASS:
+                    edge_type = EdgeType.INSTANTIATION
+                elif sym_type in (SymbolType.FUNCTION, SymbolType.METHOD):
+                    edge_type = EdgeType.CALL
+                else:
+                    edge_type = EdgeType.REFERENCE
+
+            # Deduplicate
+            edge_key = (source_symbol, target_def.symbol_id, edge_type)
+            if edge_key in seen_edges:
+                stats.duplicate_edges += 1
+                continue
+            seen_edges.add(edge_key)
+
+            source_display = source_def.display_name if source_def else extract_display_name(source_symbol)
+
+            edges.append(OntologicalEdge(
+                source_id=source_symbol,
+                target_id=target_def.symbol_id,
+                source_file=file_path,
+                target_file=target_def.file_path,
+                edge_type=edge_type,
+                source_display=source_display,
+                target_display=target_def.display_name,
+                line=ref_line,
+                language="python",
+            ))
+            stats.edges_created += 1
+
+    ast_cache.clear()
+
+    # Log scope resolution stats
+    total_scope = scope_hits + scope_misses
+    if total_scope > 0:
+        print(f'  [Scope Resolver] AST hits={scope_hits} '
+              f'({scope_hits / total_scope * 100:.1f}%) '
+              f'misses={scope_misses}')
+    print(f'  [Tree-sitter] Edge type classifications: {ts_classifications}')
+
+    return edges
+
+
+# ── Import Edge Extraction (Python AST) ──────────────────────────
+# Kept: creates explicit "import" edge type — distinct from resolution.
+
+def extract_import_edges_from_bindings(
+    binding_tables: Dict[str, Dict[str, ImportBinding]],
+    definitions: Dict[str, SCIPDefinition],
+    module_symbol_index: Dict[str, Dict[str, SCIPDefinition]],
+    source_roots: List[str],
+) -> List[OntologicalEdge]:
+    """Create import edges from SymbolTableExtractor binding tables.
+
+    For each binding in each file, resolve to target definition and
+    create an import edge from the file's module symbol to the target.
+    """
+    import_edges: List[OntologicalEdge] = []
+    seen: Set[Tuple[str, str]] = set()
+
+    for file_path, bindings in binding_tables.items():
+        source_id = make_module_symbol_id(file_path)
+
+        for local_name, binding in bindings.items():
+            target = resolve_binding_to_definition(
+                binding, local_name, module_symbol_index,
+                importing_file_path=file_path,
+                source_roots=source_roots,
+            )
+            if not target:
+                continue
+
+            edge_key = (source_id, target.symbol_id)
+            if edge_key in seen:
+                continue
+            seen.add(edge_key)
+
+            import_edges.append(OntologicalEdge(
+                source_id=source_id,
+                target_id=target.symbol_id,
+                source_file=file_path,
+                target_file=target.file_path,
+                edge_type=EdgeType.IMPORT,
+                source_display=os.path.basename(file_path).replace('.py', ''),
+                target_display=target.display_name,
+                line=binding.line,
+                language="python",
+            ))
+
+    return import_edges
 
 
 # ── File discovery ───────────────────────────────────────────────
@@ -104,8 +964,13 @@ def discover_files(src_root: str) -> List[str]:
     return sorted(files)
 
 
-# ── Extract definitions ──────────────────────────────────────────
-def extract_definitions(filepath: str, content: str) -> List[SymbolDef]:
+# ── Extract definitions (for SVG display — class/function summaries) ──
+def extract_display_definitions(filepath: str, content: str) -> List[Dict[str, Any]]:
+    """Extract definitions for SVG file node display.
+
+    Returns list of dicts with name, kind, line, end_line, parent, bases.
+    Uses regex (fast, display-only — not used for resolution).
+    """
     defs = []
     lines = content.split('\n')
     current_class = None
@@ -127,10 +992,10 @@ def extract_definitions(filepath: str, content: str) -> List[SymbolDef]:
                     if lines[j].strip() and len(lines[j]) - len(lines[j].lstrip()) <= indent:
                         break
                     end = j + 1
-                defs.append(SymbolDef(
-                    name=name, kind='class', file=filepath,
-                    line=i, end_line=end, bases=bases,
-                ))
+                defs.append({
+                    'name': name, 'kind': 'class', 'file': filepath,
+                    'line': i, 'end_line': end, 'bases': bases, 'parent': None,
+                })
                 current_class = name
                 current_class_indent = indent
 
@@ -145,10 +1010,10 @@ def extract_definitions(filepath: str, content: str) -> List[SymbolDef]:
                     if lines[j].strip() and len(lines[j]) - len(lines[j].lstrip()) <= indent:
                         break
                     end = j + 1
-                defs.append(SymbolDef(
-                    name=name, kind=kind, file=filepath,
-                    line=i, end_line=end, parent=parent,
-                ))
+                defs.append({
+                    'name': name, 'kind': kind, 'file': filepath,
+                    'line': i, 'end_line': end, 'parent': parent, 'bases': [],
+                })
 
         if indent <= current_class_indent and stripped and not stripped.startswith('class ') and not stripped.startswith('#'):
             if not stripped.startswith('def ') and not stripped.startswith('async def ') and not stripped.startswith('@'):
@@ -158,284 +1023,18 @@ def extract_definitions(filepath: str, content: str) -> List[SymbolDef]:
     return defs
 
 
-# ── Name collision resolution statistics ─────────────────────────
-_DEBUG_RESOLUTION = os.environ.get('PORTCULLIS_DEBUG_RESOLUTION', '') == '1'
-
-AMBIGUITY_WARNING_THRESHOLD = 0.10  # >10% ambiguous is suspicious
-
-@dataclass
-class CollisionStats:
-    total_multi_def: int = 0
-    resolved_unambiguous: int = 0
-    resolved_ambiguous: int = 0
-    dropped_no_visible: int = 0
-    redirected: int = 0
-    ambiguous_details: List[Tuple[str, str, List[str], str]] = field(
-        default_factory=list)  # (name, source, visible_files, picked)
-    dropped_details: List[Tuple[str, str, List[str]]] = field(
-        default_factory=list)  # (name, source, candidate_files)
-
-
-# ── Extract references via tree-sitter ───────────────────────────
-def extract_references(
-    filepath: str,
-    content: str,
-    all_defs: Dict[str, List[SymbolDef]],
-    import_file_pairs: Optional[Set[Tuple[str, str]]] = None,
-    vis_pkg_map: Optional[Dict[str, Optional[str]]] = None,
-    collision_stats: Optional[CollisionStats] = None,
-) -> List[SymbolRef]:
-    ext = filepath.rsplit('.', 1)[-1]
-    lang = LANGUAGE_REGISTRY.get(ext)
-    if not lang:
-        return []
-
-    parser = Parser()
-    parser.language = lang
-    source_bytes = content.encode('utf-8')
-    tree = parser.parse(source_bytes)
-    parsed = ParsedFile(tree=tree, source_bytes=source_bytes, language_key=ext)
-
-    known_names: Dict[str, List[SymbolDef]] = {}
-    for file_defs in all_defs.values():
-        for d in file_defs:
-            known_names.setdefault(d.name, []).append(d)
-
-    _have_visibility = import_file_pairs is not None and vis_pkg_map is not None
-
-    refs: List[SymbolRef] = []
-
-    def _walk(node: Node, depth: int = 0):
-        if node.type == 'identifier' and node.text:
-            name = node.text.decode('utf-8')
-            if name in known_names and len(name) > 1:
-                line = node.start_point[0]
-                col = node.start_point[1]
-
-                parent = node.parent
-                if parent and parent.type in (
-                    'function_definition', 'class_definition',
-                    'function_declaration', 'class_declaration',
-                ):
-                    if parent.child_by_field_name('name') == node:
-                        for child in node.children:
-                            _walk(child, depth + 1)
-                        return
-
-                ctx = classify_syntactic_context(parsed, line, col)
-                target_defs = known_names[name]
-
-                # ── Visibility-aware target resolution ───────────
-                if len(target_defs) == 1:
-                    # Only one definition — no collision. Fast path.
-                    target = target_defs[0]
-                elif _have_visibility:
-                    if collision_stats is not None:
-                        collision_stats.total_multi_def += 1
-                    old_target = target_defs[0]
-
-                    visible_targets = [
-                        t for t in target_defs
-                        if t.file == filepath or _has_import_visibility(
-                            filepath, t.file,
-                            import_file_pairs, vis_pkg_map,
-                        )
-                    ]
-
-                    if len(visible_targets) == 1:
-                        target = visible_targets[0]
-                        if collision_stats is not None:
-                            collision_stats.resolved_unambiguous += 1
-                            if target.file != old_target.file:
-                                collision_stats.redirected += 1
-                        if _DEBUG_RESOLUTION:
-                            print(
-                                f'  [NAME_COLLISION] {name} in '
-                                f'{os.path.basename(filepath)}\n'
-                                f'    Candidates: {[os.path.basename(t.file) for t in target_defs]}\n'
-                                f'    Visible: [{os.path.basename(target.file)}] '
-                                f'(1 of {len(target_defs)})\n'
-                                f'    Resolution: UNAMBIGUOUS -> '
-                                f'{os.path.basename(target.file)}'
-                                + (f'\n    Note: REDIRECTED (old target was '
-                                   f'{os.path.basename(old_target.file)})'
-                                   if target.file != old_target.file else ''),
-                            )
-                    elif len(visible_targets) > 1:
-                        visible_targets.sort(key=lambda t: t.file)
-                        target = visible_targets[0]
-                        if collision_stats is not None:
-                            collision_stats.resolved_ambiguous += 1
-                            if target.file != old_target.file:
-                                collision_stats.redirected += 1
-                            collision_stats.ambiguous_details.append((
-                                name, filepath,
-                                [t.file for t in visible_targets],
-                                target.file,
-                            ))
-                        if _DEBUG_RESOLUTION:
-                            print(
-                                f'  [NAME_COLLISION] {name} in '
-                                f'{os.path.basename(filepath)}\n'
-                                f'    Candidates: {[os.path.basename(t.file) for t in target_defs]}\n'
-                                f'    Visible: {[os.path.basename(t.file) for t in visible_targets]} '
-                                f'({len(visible_targets)} of {len(target_defs)})\n'
-                                f'    Resolution: AMBIGUOUS -> '
-                                f'{os.path.basename(target.file)} (picked sorted first)',
-                            )
-                    else:
-                        # No visible definition — drop the edge
-                        if collision_stats is not None:
-                            collision_stats.dropped_no_visible += 1
-                            collision_stats.dropped_details.append((
-                                name, filepath,
-                                [t.file for t in target_defs],
-                            ))
-                        if _DEBUG_RESOLUTION:
-                            print(
-                                f'  [NAME_COLLISION] {name} in '
-                                f'{os.path.basename(filepath)}\n'
-                                f'    Candidates: {[os.path.basename(t.file) for t in target_defs]}\n'
-                                f'    Visible: [] (0 of {len(target_defs)})\n'
-                                f'    Resolution: DROPPED (no visible definition)',
-                            )
-                        for child in node.children:
-                            _walk(child, depth + 1)
-                        return
-                else:
-                    # No visibility data — fall back to first definition
-                    target = target_defs[0]
-
-                if target.kind == 'class':
-                    pseudo_scip = f'scip-python python . 1.0.0 `{name}`#'
-                elif target.kind in ('function', 'method'):
-                    pseudo_scip = f'scip-python python . 1.0.0 `{name}`().'
-                else:
-                    pseudo_scip = f'scip-python python . 1.0.0 `{name}`.'
-
-                edge_type = resolve_edge_type(ctx, pseudo_scip, 0)
-
-                enclosing = None
-                my_defs = all_defs.get(filepath, [])
-                for d in my_defs:
-                    if d.line <= line < d.end_line:
-                        enclosing = f'{d.parent}.{d.name}' if d.parent else d.name
-
-                target_file = target.file if target.file != filepath else None
-
-                refs.append(SymbolRef(
-                    name=name, file=filepath, line=line, column=col,
-                    context=ctx.value, edge_type=edge_type,
-                    enclosing_symbol=enclosing,
-                    target_file=target_file,
-                ))
-
-        for child in node.children:
-            _walk(child, depth + 1)
-
-    _walk(tree.root_node)
-    return refs
-
-
-def _print_collision_summary(stats: CollisionStats):
-    """Print the name collision resolution summary."""
-    total = stats.total_multi_def
-    if total == 0:
-        return
-
-    unambig_pct = 100 * stats.resolved_unambiguous / total
-    ambig_pct = 100 * stats.resolved_ambiguous / total
-    dropped_pct = 100 * stats.dropped_no_visible / total
-    redirect_pct = 100 * stats.redirected / total
-
-    print('=' * 120)
-    print(' NAME COLLISION RESOLUTION')
-    print('=' * 120)
-    print(f'  Total multi-definition symbols encountered: {total}')
-    print(f'  Resolved unambiguously (1 visible candidate): '
-          f'{stats.resolved_unambiguous} ({unambig_pct:.1f}%)')
-    print(f'  Resolved ambiguously (2+ visible candidates): '
-          f'{stats.resolved_ambiguous} ({ambig_pct:.1f}%)')
-    print(f'  Dropped (0 visible candidates): '
-          f'{stats.dropped_no_visible} ({dropped_pct:.1f}%)')
-    print(f'  Redirected (target changed from old logic): '
-          f'{stats.redirected} ({redirect_pct:.1f}%)')
-    print(f'  Ambiguity rate: {ambig_pct:.1f}%')
-    print()
-
-    ambig_by_name: Dict[str, List[Tuple[str, List[str], str]]] = defaultdict(list)
-    if stats.ambiguous_details:
-        # Deduplicate by (name, picked) for summary
-        for name, src, visible, picked in stats.ambiguous_details:
-            ambig_by_name[name].append((src, visible, picked))
-
-        print('  Ambiguous symbols:')
-        for name in sorted(ambig_by_name.keys()):
-            entries = ambig_by_name[name]
-            sources = sorted(set(os.path.basename(e[0]) for e in entries))
-            visible_set = sorted(set(
-                os.path.basename(f)
-                for e in entries for f in e[1]
-            ))
-            picked = os.path.basename(entries[0][2])
-            print(f'    {name} - {len(entries)} ambiguous resolutions '
-                  f'across {len(sources)} source files')
-            print(f'      Visible: {visible_set}')
-            print(f'      Picked: {picked} (sorted first)')
-        print()
-
-    if stats.dropped_details:
-        dropped_by_name: Dict[str, int] = defaultdict(int)
-        for name, _, _ in stats.dropped_details:
-            dropped_by_name[name] += 1
-
-        print('  Top dropped symbols (0 visible candidates):')
-        for name, count in sorted(dropped_by_name.items(), key=lambda x: -x[1])[:10]:
-            candidates = set()
-            for n, _, cands in stats.dropped_details:
-                if n == name:
-                    for c in cands:
-                        candidates.add(os.path.basename(c))
-            print(f'    {name} - {count} references, '
-                  f'defined in {sorted(candidates)}')
-        print()
-
-    # Warning threshold
-    if ambig_pct / 100 > AMBIGUITY_WARNING_THRESHOLD:
-        top_ambig = sorted(
-            ((name, len(entries))
-             for name, entries in ambig_by_name.items()),
-            key=lambda x: -x[1],
-        )[:5]
-        print(f'  WARNING: Ambiguity rate {ambig_pct:.1f}% exceeds '
-              f'threshold {AMBIGUITY_WARNING_THRESHOLD * 100:.0f}%')
-        print(f'    {stats.resolved_ambiguous} of {total} '
-              f'multi-definition resolutions had 2+ visible candidates.')
-        if top_ambig:
-            print('    Top 5 ambiguous symbols:')
-            for name, count in top_ambig:
-                print(f'      {name} - {count} ambiguous resolutions')
-        print()
-
-
 # ── Package boundary detection ───────────────────────────────────
 def discover_package_hierarchy(all_files: List[str]) -> Tuple[
     Dict[str, PackageInfo],
     Dict[str, str],
 ]:
-    """Use the package_discovery module to detect __init__.py-based boundaries.
-
-    Returns (packages, file_to_package) mapping.
-    """
-    # Build file paths relative to src/ (what package_discovery expects)
+    """Use the package_discovery module to detect __init__.py-based boundaries."""
     py_file_paths: Set[str] = set()
     for fp in all_files:
-        # historepo_ai/src/models/schemas.py -> models/schemas.py
         if 'src/' in fp:
             idx = fp.index('src/') + len('src/')
             py_file_paths.add(fp[idx:])
         else:
-            # Files directly under historepo_ai/ (like index_head.py)
             parts = fp.split('/')
             py_file_paths.add('/'.join(parts[1:]) if len(parts) > 1 else parts[0])
 
@@ -458,270 +1057,10 @@ def get_package_for_file(filepath: str, file_to_pkg: Dict[str, str]) -> str:
     if pkg:
         return pkg
 
-    # Fallback: derive from directory structure
     parts = rel.split('/')
     if len(parts) == 1:
         return 'root'
     return '.'.join(parts[:-1])
-
-
-# ── Import extraction (for visibility filter) ────────────────────
-_import_logger = logging.getLogger(__name__ + '.import_extraction')
-
-
-@dataclass
-class ImportExtractionStats:
-    """Track import extraction metrics for the summary log."""
-    total_files: int = 0
-    parse_failures: int = 0
-    absolute_imports: int = 0
-    relative_imports: int = 0
-    plain_imports: int = 0
-    total_pairs: int = 0
-    unresolved: List[Tuple[str, int, Optional[str], str]] = field(
-        default_factory=list)  # (filepath, level, module, reason)
-
-
-def _resolve_relative_import(
-    source_file: str,
-    module: Optional[str],
-    level: int,
-    repo_root: str,
-) -> Optional[str]:
-    """Resolve a relative import to a repo-relative target file path.
-
-    Args:
-        source_file: Repo-relative path of the importing file.
-        module: The module path after the dots (None for ``from . import X``).
-        level: Number of leading dots (1 = current package, 2 = parent, …).
-        repo_root: Absolute path to the repository root.
-
-    Returns:
-        Repo-relative path to the resolved target file, or None if
-        resolution fails (target does not exist on disk).
-    """
-    source_abs = Path(repo_root).resolve() / source_file
-    source_dir = source_abs.parent
-
-    # Go up (level - 1) directories from source_dir.
-    # level=1 → same directory (current package).
-    # level=2 → one directory up (parent package).  etc.
-    base_dir = source_dir
-    for _ in range(level - 1):
-        base_dir = base_dir.parent
-
-    if module:
-        module_path = module.replace('.', os.sep)
-        target_path = base_dir / module_path
-    else:
-        target_path = base_dir
-
-    repo_root_resolved = Path(repo_root).resolve()
-
-    # Candidates: direct .py file or package __init__.py
-    candidates = [
-        target_path.with_suffix('.py'),
-        target_path / '__init__.py',
-    ]
-    if module is None:
-        # ``from . import X`` → current package __init__.py
-        candidates.append(base_dir / '__init__.py')
-
-    for candidate in candidates:
-        if candidate.exists():
-            try:
-                return str(candidate.relative_to(repo_root_resolved))
-            except ValueError:
-                continue
-
-    return None
-
-
-def extract_import_targets(
-    filepath: str,
-    content: str,
-    all_files: List[str],
-    stats: Optional[ImportExtractionStats] = None,
-    repo_root: Optional[str] = None,
-) -> Set[str]:
-    """Extract import targets from a Python file using ``ast.parse``.
-
-    Handles absolute imports, relative imports (any level), multi-line
-    imports, parenthesised import groups, and ``import X`` statements.
-    Returns a set of repo-relative target file paths that *filepath* imports.
-
-    Args:
-        repo_root: Override for _REPO_ROOT (used by tests). If None, uses
-            the module-level _REPO_ROOT.
-    """
-    _effective_root = repo_root if repo_root is not None else _REPO_ROOT
-    targets: Set[str] = set()
-
-    # Parse the AST — gracefully handle syntax errors / encoding issues.
-    try:
-        tree = ast.parse(content, filename=filepath)
-    except (SyntaxError, ValueError, UnicodeDecodeError) as exc:
-        _import_logger.warning(
-            'Failed to parse %s for import extraction: %s', filepath, exc,
-        )
-        if stats is not None:
-            stats.parse_failures += 1
-        return targets
-
-    # Build reverse lookup: module_stem → repo-relative file paths.
-    # e.g. "services.graph.dependency_graph"
-    #   → "historepo_ai/src/services/graph/dependency_graph.py"
-    _module_to_files: Dict[str, List[str]] = defaultdict(list)
-    for fp in all_files:
-        if 'src/' in fp:
-            idx = fp.index('src/') + len('src/')
-            rel = fp[idx:]
-        else:
-            parts = fp.split('/')
-            rel = '/'.join(parts[1:]) if len(parts) > 1 else parts[0]
-        mod = rel.replace('/', '.').replace('.py', '')
-        if mod.endswith('.__init__'):
-            mod = mod[:-len('.__init__')]
-        _module_to_files[mod].append(fp)
-
-    for node in ast.walk(tree):
-        # ── from X import Y  /  from .X import Y ──────────────
-        if isinstance(node, ast.ImportFrom):
-            level = node.level or 0
-            module = node.module  # str or None
-
-            if level > 0:
-                # ── Relative import ────────────────────────────
-                if stats is not None:
-                    stats.relative_imports += 1
-                resolved = _resolve_relative_import(
-                    filepath, module, level, _effective_root,
-                )
-                if resolved:
-                    targets.add(resolved)
-                else:
-                    if stats is not None:
-                        stats.unresolved.append((
-                            filepath, level, module,
-                            f'relative import not found on disk',
-                        ))
-                    if _DEBUG_RESOLUTION:
-                        _import_logger.debug(
-                            '[IMPORT_EXTRACTION] %s: UNRESOLVED relative '
-                            'from %s%s import … (level=%d, module=%s)',
-                            filepath,
-                            '.' * level, module or '',
-                            level, module,
-                        )
-            else:
-                # ── Absolute import ────────────────────────────
-                if module is None:
-                    continue
-                if stats is not None:
-                    stats.absolute_imports += 1
-
-                # Exact match
-                if module in _module_to_files:
-                    targets.update(_module_to_files[module])
-                # Prefix match (e.g. ``from services.graph import X``
-                # matches ``services.graph.__init__`` and sub-modules)
-                for mod_path, fps in _module_to_files.items():
-                    if mod_path.startswith(module + '.') or mod_path == module:
-                        targets.update(fps)
-
-            if _DEBUG_RESOLUTION:
-                kind = 'RELATIVE' if level > 0 else 'ABSOLUTE'
-                dots = '.' * level if level else ''
-                mod_display = module or ''
-                matched = [
-                    t for t in targets
-                    if os.path.basename(filepath) not in t
-                ]
-                _import_logger.debug(
-                    '[IMPORT_EXTRACTION] %s\n    %s (level=%d): '
-                    'from %s%s import …\n      -> %s',
-                    filepath, kind, level, dots, mod_display,
-                    matched[-1] if matched else '<unresolved>',
-                )
-
-        # ── import X  /  import X as Y ────────────────────────
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                module_name = alias.name
-                if stats is not None:
-                    stats.plain_imports += 1
-                if module_name in _module_to_files:
-                    targets.update(_module_to_files[module_name])
-                for mod_path, fps in _module_to_files.items():
-                    if (mod_path.startswith(module_name + '.')
-                            or mod_path == module_name):
-                        targets.update(fps)
-
-    # Remove self-imports
-    targets.discard(filepath)
-    return targets
-
-
-def build_import_file_pairs_from_ast(
-    all_files: List[str],
-    all_content: Dict[str, str],
-    repo_root: Optional[str] = None,
-) -> Tuple[Set[Tuple[str, str]], ImportExtractionStats]:
-    """Build (source_file, target_file) pairs via ``ast``-based import analysis.
-
-    Returns the pairs set **and** extraction statistics for logging.
-    """
-    stats = ImportExtractionStats()
-    pairs: Set[Tuple[str, str]] = set()
-    for fp in all_files:
-        content = all_content.get(fp, '')
-        if not content:
-            continue
-        stats.total_files += 1
-        file_targets = extract_import_targets(
-            fp, content, all_files, stats, repo_root=repo_root,
-        )
-        for tgt in file_targets:
-            pairs.add((fp, tgt))
-    stats.total_pairs = len(pairs)
-    return pairs, stats
-
-
-def _print_import_extraction_summary(stats: ImportExtractionStats,
-                                      old_pair_count: Optional[int] = None):
-    """Print the always-on import extraction summary."""
-    total_stmts = (stats.absolute_imports + stats.relative_imports
-                   + stats.plain_imports)
-    print('=' * 120)
-    print(' IMPORT EXTRACTION (ast-based)')
-    print('=' * 120)
-    print(f'  Total files parsed: {stats.total_files}')
-    print(f'  Parse failures: {stats.parse_failures}')
-    print(f'  Total import statements found: {total_stmts}')
-    if total_stmts:
-        abs_pct = 100 * stats.absolute_imports / total_stmts
-        rel_pct = 100 * stats.relative_imports / total_stmts
-        plain_pct = 100 * stats.plain_imports / total_stmts
-        print(f'    Absolute (from X import Y):   {stats.absolute_imports:4d} ({abs_pct:.1f}%)')
-        print(f'    Relative (from .X import Y):  {stats.relative_imports:4d} ({rel_pct:.1f}%)')
-        print(f'    Plain import (import X):      {stats.plain_imports:4d} ({plain_pct:.1f}%)')
-    print()
-    print(f'  Import file pairs created: {stats.total_pairs}')
-    if old_pair_count is not None:
-        delta = stats.total_pairs - old_pair_count
-        print(f'    (was {old_pair_count} with regex — delta +{delta})')
-    print(f'  Relative imports recovered: {stats.relative_imports}')
-    print()
-    if stats.unresolved:
-        print(f'  Unresolved imports: {len(stats.unresolved)}')
-        for fp, level, module, reason in stats.unresolved[:20]:
-            dots = '.' * level
-            print(f'    from {dots}{module or ""} import … '
-                  f'in {os.path.basename(fp)} '
-                  f'(level={level}, module={module})')
-        if len(stats.unresolved) > 20:
-            print(f'    … and {len(stats.unresolved) - 20} more')
-        print()
 
 
 # ── Edge type colour map ─────────────────────────────────────────
@@ -787,19 +1126,17 @@ PACKAGE_COLORS = [
 # ── SVG rendering ────────────────────────────────────────────────
 def _render_svg(
     all_files: List[str],
-    all_defs: Dict[str, List[SymbolDef]],
-    all_refs: Dict[str, List[SymbolRef]],
+    all_display_defs: Dict[str, List[Dict[str, Any]]],
     all_content: Dict[str, str],
-    cross_file_edges: Dict[Tuple[str, str], Dict[str, List[SymbolRef]]],
+    cross_file_edges: Dict[Tuple[str, str], Dict[str, int]],
     edge_type_counts: Dict[str, int],
     pkg_info: Dict[str, PackageInfo],
     file_to_pkg: Dict[str, str],
-    dropped_edges: int = 0,
+    total_refs: int,
+    total_defs: int,
 ):
-    total_defs = sum(len(d) for d in all_defs.values())
-    total_refs = sum(len(r) for r in all_refs.values())
     total_cross = sum(
-        sum(len(v) for v in et.values())
+        sum(v for v in et.values())
         for et in cross_file_edges.values()
     )
 
@@ -815,12 +1152,11 @@ def _render_svg(
             'label':    (
                 'Portcullis AI — Full Ontological Relationship Graph (historepo_ai/src)\\n'
                 f'{len(all_files)} files  |  '
-                f'{total_defs} symbols  |  '
+                f'{total_defs} SCIP definitions  |  '
                 f'{total_refs} references  |  '
                 f'{total_cross} cross-file edges  |  '
                 f'{len(edge_type_counts)} edge types  |  '
                 f'{len(pkg_info)} packages'
-                + (f'  |  {dropped_edges} false positives filtered' if dropped_edges else '')
             ),
             'labelloc': 't',
             'labeljust': 'c',
@@ -839,22 +1175,18 @@ def _render_svg(
         pkg = get_package_for_file(fp, file_to_pkg)
         files_by_pkg[pkg].append(fp)
 
-    # Build package hierarchy: parent -> children
+    # Build package hierarchy
     children_of: Dict[Optional[str], List[str]] = defaultdict(list)
     for pkg_id, info in pkg_info.items():
         children_of[info.parent_package_id].append(pkg_id)
-
-    # Sort everything deterministically
     for k in children_of:
         children_of[k].sort()
 
-    # Assign colours to top-level packages
     top_pkgs = sorted(children_of.get(None, []))
     pkg_color_map: Dict[str, Tuple[str, str, str]] = {}
     for i, pkg in enumerate(top_pkgs):
         color = PACKAGE_COLORS[i % len(PACKAGE_COLORS)]
         pkg_color_map[pkg] = color
-        # Children inherit parent colour
         for child in children_of.get(pkg, []):
             pkg_color_map[child] = color
             for grandchild in children_of.get(child, []):
@@ -864,34 +1196,32 @@ def _render_svg(
         return fp.replace('/', '_').replace('.', '_')
 
     def _build_file_node(c, fp: str):
-        """Add a file-level node to a graphviz subgraph."""
         fname = os.path.basename(fp)
-        defs = all_defs.get(fp, [])
-        refs = all_refs.get(fp, [])
-        classes = [d for d in defs if d.kind == 'class']
-        standalone_funcs = [d for d in defs if d.kind == 'function' and not d.parent]
+        defs = all_display_defs.get(fp, [])
         lines_count = len(all_content.get(fp, '').split('\n'))
+        classes = [d for d in defs if d['kind'] == 'class']
+        standalone_funcs = [d for d in defs if d['kind'] == 'function' and not d.get('parent')]
 
         label_lines = [fname]
-        label_lines.append(f'{len(defs)} defs | {len(refs)} refs | {lines_count} LOC')
+        label_lines.append(f'{len(defs)} defs | {lines_count} LOC')
 
         if classes:
-            shown = [d.name for d in classes[:4]]
+            shown = [d['name'] for d in classes[:4]]
             cls_str = ', '.join(shown)
             if len(classes) > 4:
                 cls_str += f', +{len(classes) - 4}'
             label_lines.append(f'C: {cls_str}')
 
         if standalone_funcs:
-            shown = [f.name for f in standalone_funcs[:3]]
+            shown = [f['name'] for f in standalone_funcs[:3]]
             fn_str = ', '.join(f'{n}()' for n in shown)
             if len(standalone_funcs) > 3:
                 fn_str += f', +{len(standalone_funcs) - 3}'
             label_lines.append(f'F: {fn_str}')
 
         for d in classes:
-            if d.bases:
-                label_lines.append(f'{d.name} extends {", ".join(d.bases)}')
+            if d.get('bases'):
+                label_lines.append(f'{d["name"]} extends {", ".join(d["bases"])}')
 
         label = '\\n'.join(label_lines)
 
@@ -909,40 +1239,33 @@ def _render_svg(
             penwidth='1.2',
         )
 
-    def _pkg_stats(pkg_id: str) -> Tuple[int, int, int]:
-        """Return (file_count, def_count, ref_count) for a package and its children."""
+    def _pkg_stats(pkg_id: str) -> Tuple[int, int]:
         files = files_by_pkg.get(pkg_id, [])
         n_files = len(files)
-        n_defs = sum(len(all_defs.get(fp, [])) for fp in files)
-        n_refs = sum(len(all_refs.get(fp, [])) for fp in files)
-        # Include child packages
+        n_defs = sum(len(all_display_defs.get(fp, [])) for fp in files)
         for child in children_of.get(pkg_id, []):
-            cf, cd, cr = _pkg_stats(child)
+            cf, cd = _pkg_stats(child)
             n_files += cf
             n_defs += cd
-            n_refs += cr
-        return n_files, n_defs, n_refs
+        return n_files, n_defs
 
-    # ── Render nested package clusters ────────────────────────────
     rendered_pkgs: Set[str] = set()
 
     def _render_package(parent_graph, pkg_id: str, depth: int = 0):
-        """Recursively render a package as a nested graphviz cluster."""
         if pkg_id in rendered_pkgs:
             return
         rendered_pkgs.add(pkg_id)
 
         fc = pkg_color_map.get(pkg_id, PACKAGE_COLORS[0])
-        nf, nd, nr = _pkg_stats(pkg_id)
+        nf, nd = _pkg_stats(pkg_id)
         child_pkgs = children_of.get(pkg_id, [])
 
-        # Lighten fill for deeper nesting
         alpha = max(0x30, 0x60 - depth * 0x10)
         fill_alpha = f'{alpha:02x}'
 
         with parent_graph.subgraph(name=f'cluster_{pkg_id.replace(".", "_")}') as c:
             c.attr(
-                label=f'{pkg_id}\\n({nf} files, {nd} defs, {nr} refs)',
+                label=f'{pkg_id}\\n({nf} files, {nd} defs)',
                 style='rounded,filled',
                 fillcolor=fc[0] + fill_alpha,
                 color=fc[1],
@@ -951,20 +1274,15 @@ def _render_svg(
                 fontcolor=fc[1],
                 penwidth=str(max(1.0, 2.0 - depth * 0.3)),
             )
-
-            # Render files directly in this package
             for fp in files_by_pkg.get(pkg_id, []):
                 _build_file_node(c, fp)
-
-            # Render child packages recursively
             for child_id in child_pkgs:
                 _render_package(c, child_id, depth + 1)
 
-    # Start with top-level packages
     for pkg_id in top_pkgs:
         _render_package(dot, pkg_id)
 
-    # Handle files in packages not discovered by package_discovery (orphans)
+    # Handle orphan files
     orphan_files = []
     for fp in all_files:
         pkg = get_package_for_file(fp, file_to_pkg)
@@ -986,21 +1304,14 @@ def _render_svg(
             for fp in orphan_files:
                 _build_file_node(c, fp)
 
-    # ── Aggregate and render cross-file edges ─────────────────────
-    file_level_edges: Dict[Tuple[str, str], Dict[str, int]] = \
-        defaultdict(lambda: defaultdict(int))
-    for (src_file, tgt_file), type_refs in cross_file_edges.items():
-        for et, ref_list in type_refs.items():
-            file_level_edges[(src_file, tgt_file)][et] += len(ref_list)
-
+    # ── Render cross-file edges ───────────────────────────────────
     rendered_edges: Set[Tuple[str, str]] = set()
 
     for (src, tgt), et_counts in sorted(
-        file_level_edges.items(),
+        cross_file_edges.items(),
         key=lambda x: -sum(x[1].values())
     ):
         total_weight = sum(et_counts.values())
-        # Filter low-weight edges to reduce visual clutter at scale
         if total_weight < 2:
             continue
 
@@ -1034,7 +1345,6 @@ def _render_svg(
         else:
             pw = '1.0'
 
-        # Cross-package edges get emphasized
         src_pkg = get_package_for_file(src, file_to_pkg)
         tgt_pkg = get_package_for_file(tgt, file_to_pkg)
         is_cross_pkg = src_pkg != tgt_pkg
@@ -1048,32 +1358,6 @@ def _render_svg(
             penwidth=pw, arrowsize='0.5',
             style=style,
         )
-
-    # ── Explicit inheritance edges ────────────────────────────────
-    for fp in all_files:
-        for d in all_defs.get(fp, []):
-            if d.kind == 'class' and d.bases:
-                for base in d.bases:
-                    for fp2 in all_files:
-                        if fp2 == fp:
-                            continue
-                        for td in all_defs.get(fp2, []):
-                            if td.name == base and td.kind == 'class':
-                                src_nid = file_node_id(fp)
-                                tgt_nid = file_node_id(fp2)
-                                ekey = (src_nid, tgt_nid)
-                                if ekey not in rendered_edges:
-                                    rendered_edges.add(ekey)
-                                    dot.edge(
-                                        src_nid, tgt_nid,
-                                        label=f' {d.name} extends {base} ',
-                                        color=EDGE_COLORS[EdgeType.INHERITANCE],
-                                        fontcolor=EDGE_COLORS[EdgeType.INHERITANCE],
-                                        fontname='Helvetica,sans-Serif',
-                                        fontsize='6',
-                                        penwidth='2.5', arrowsize='0.7',
-                                        style='bold',
-                                    )
 
     # ── Legend ─────────────────────────────────────────────────────
     with dot.subgraph(name='cluster_legend') as leg:
@@ -1107,22 +1391,16 @@ def _render_svg(
 
     output_path = os.path.join(_REPO_ROOT, 'full_ontological_graph')
 
-    # Write the DOT source, then invoke graphviz directly with error tolerance.
-    # The dot engine emits "trouble in init_rank" warnings on complex clustered
-    # graphs but still produces a valid SVG — the Python binding wrongly raises.
-    import subprocess
     dot_source = output_path
     dot.save(dot_source)
     result = subprocess.run(
         ['dot', '-Tsvg', '-o', output_path + '.svg', dot_source],
         capture_output=True, text=True,
     )
-    # Clean up the .gv source file
     if os.path.exists(dot_source):
         os.remove(dot_source)
 
     if result.returncode != 0:
-        # Check if SVG was still produced (graphviz often succeeds despite exit code 1)
         if os.path.exists(output_path + '.svg') and os.path.getsize(output_path + '.svg') > 0:
             warnings = result.stderr.count('Error:')
             print(f'\n  (graphviz emitted {warnings} routing warnings but SVG was produced)')
@@ -1139,22 +1417,28 @@ def _render_svg(
 
 # ── Main ─────────────────────────────────────────────────────────
 def main():
+    parser = argparse.ArgumentParser(description='Generate SCIP-primary ontological graph')
+    parser.add_argument('--dry-run', action='store_true',
+                        help='Stop after Phase 3 (binding tables + module index)')
+    parser.add_argument('--force-reindex', action='store_true',
+                        help='Ignore cached SCIP index and regenerate')
+    args = parser.parse_args()
+
     print('=' * 120)
-    print(' FULL ONTOLOGICAL GRAPH GENERATOR — historepo_ai/src/')
+    print(' FULL ONTOLOGICAL GRAPH GENERATOR — SCIP-Primary Architecture')
     print('=' * 120)
     print()
 
-    # Phase 1: Discover files
+    # ── Phase 0: Discover files and packages ──────────────────────
     t0 = time.time()
     all_files = discover_files(SRC_ROOT)
     print(f'  Discovered {len(all_files)} Python files in {time.time()-t0:.2f}s')
 
-    # Phase 2: Discover package boundaries (via __init__.py detection)
     t1 = time.time()
     pkg_info, file_to_pkg = discover_package_hierarchy(all_files)
     print(f'  Discovered {len(pkg_info)} packages in {time.time()-t1:.2f}s')
 
-    # Build parent -> children for reporting
+    # Print package tree
     children_of: Dict[Optional[str], List[str]] = defaultdict(list)
     for pid, info in pkg_info.items():
         children_of[info.parent_package_id].append(pid)
@@ -1171,182 +1455,221 @@ def main():
         _print_tree(pkg)
     print()
 
-    # Phase 3: Extract definitions from all files
-    t2 = time.time()
-    all_defs: Dict[str, List[SymbolDef]] = {}
-    all_content: Dict[str, str] = {}
+    # ── Phase 1: SCIP Index + Definitions ─────────────────────────
+    print('=' * 120)
+    print(' PHASE 1: SCIP INDEX + DEFINITIONS')
+    print('=' * 120)
 
+    t2 = time.time()
+    scip_index = generate_scip_index(_REPO_ROOT, force=args.force_reindex)
+    docs = scip_index.get('documents', [])
+    total_occs = sum(len(d.get('occurrences', [])) for d in docs)
+    print(f'  SCIP index: {len(docs)} documents, {total_occs} occurrences in {time.time()-t2:.2f}s')
+
+    # Determine repo_root for file reading (SCIP paths are relative to project dir)
+    project_root = os.path.join(_REPO_ROOT, 'historepo_ai')
+
+    t3 = time.time()
+    definitions, definitions_by_file = extract_definitions_from_scip(
+        scip_index, project_root,
+    )
+    print(f'  Extracted {len(definitions)} definitions from SCIP in {time.time()-t3:.2f}s')
+
+    # Filtering sanity check
+    kind_counts: Dict[str, int] = defaultdict(int)
+    for defn in definitions.values():
+        kind_counts[defn.kind] += 1
+    print(f'  Definition kinds: {dict(sorted(kind_counts.items(), key=lambda x: -x[1]))}')
+
+    # ── Phase 2: Binding Tables + Module Index ────────────────────
+    print()
+    print('=' * 120)
+    print(' PHASE 2: BINDING TABLES + MODULE SYMBOL INDEX')
+    print('=' * 120)
+
+    # Get all file paths from SCIP documents
+    scip_file_paths = [d.get("relative_path", "") for d in docs if d.get("relative_path")]
+
+    t4 = time.time()
+    binding_tables = build_binding_tables(scip_file_paths, project_root)
+    total_bindings = sum(len(b) for b in binding_tables.values())
+    print(f'  SymbolTableExtractor: {total_bindings} bindings from '
+          f'{len(binding_tables)} files in {time.time()-t4:.2f}s')
+
+    t5 = time.time()
+    source_roots = detect_source_roots(scip_index)
+    print(f'  Source roots detected: {source_roots}')
+
+    module_symbol_index = build_module_symbol_index(definitions, source_roots)
+    total_index_entries = sum(len(v) for v in module_symbol_index.values())
+    print(f'  Module symbol index: {len(module_symbol_index)} modules, '
+          f'{total_index_entries} entries in {time.time()-t5:.2f}s')
+
+    # ── Validation Gate: SymbolCategory ───────────────────────────
+    print()
+    print('  --- Validation Gate: SymbolCategory ---')
+    # Find a file that imports SymbolCategory
+    test_file = None
+    for fp, bindings in binding_tables.items():
+        if 'SymbolCategory' in bindings:
+            test_file = fp
+            break
+
+    if test_file:
+        binding = binding_tables[test_file]['SymbolCategory']
+        print(f'  File: {test_file}')
+        print(f'  Binding: SymbolCategory -> module={binding.module_path}, '
+              f'original={binding.original_name}')
+
+        resolved = resolve_binding_to_definition(
+            binding, 'SymbolCategory', module_symbol_index,
+            importing_file_path=test_file,
+            source_roots=source_roots,
+        )
+        if resolved:
+            print(f'  Resolved to: {resolved.file_path} (kind={resolved.kind})')
+            if 'symbol_name_resolver' in resolved.file_path:
+                print(f'  PASS: SymbolCategory correctly resolves to symbol_name_resolver.py')
+            else:
+                print(f'  WARNING: SymbolCategory resolves to {resolved.file_path} '
+                      f'(expected symbol_name_resolver)')
+        else:
+            print(f'  FAIL: Could not resolve SymbolCategory binding')
+    else:
+        print(f'  SKIP: No file imports SymbolCategory')
+
+    if args.dry_run:
+        print()
+        print('  --dry-run: Stopping after Phase 2')
+        return
+
+    # ── Phase 3: Reference Resolution ─────────────────────────────
+    print()
+    print('=' * 120)
+    print(' PHASE 3: SCIP REFERENCE RESOLUTION')
+    print('=' * 120)
+
+    stats = ResolutionStats()
+    t6 = time.time()
+    edges = build_edges(
+        scip_index, definitions, definitions_by_file,
+        binding_tables, module_symbol_index,
+        source_roots, project_root, stats,
+    )
+
+    # Add import edges from binding tables
+    import_edges = extract_import_edges_from_bindings(
+        binding_tables, definitions, module_symbol_index, source_roots,
+    )
+    edges.extend(import_edges)
+    stats.edges_created += len(import_edges)
+
+    print(f'  Resolution complete in {time.time()-t6:.2f}s')
+
+    # ── Resolution Summary ────────────────────────────────────────
+    print()
+    print('=' * 120)
+    print(' SCIP RESOLUTION SUMMARY')
+    print('=' * 120)
+
+    total_processed = (stats.scip_direct_resolved + stats.binding_resolved +
+                       stats.unresolved)
+    print(f'  SCIP direct resolved:      {stats.scip_direct_resolved:6d}', end='')
+    if total_processed > 0:
+        print(f' ({100 * stats.scip_direct_resolved / total_processed:.1f}%)')
+    else:
+        print()
+    print(f'  Binding table resolved:    {stats.binding_resolved:6d}', end='')
+    if total_processed > 0:
+        print(f' ({100 * stats.binding_resolved / total_processed:.1f}%)')
+    else:
+        print()
+    print(f'  Unresolved (logged):       {stats.unresolved:6d}', end='')
+    if total_processed > 0:
+        print(f' ({100 * stats.unresolved / total_processed:.1f}%)')
+    else:
+        print()
+    print(f'  Local vars skipped:        {stats.local_skipped:6d}')
+    print(f'  Parameter refs skipped:    {stats.parameter_skipped:6d}')
+    print(f'  External symbols skipped:  {stats.external_skipped:6d}')
+    print(f'  Self-edges skipped:        {stats.self_edges_skipped:6d}')
+    print(f'  Non-architectural source:  {stats.non_architectural_source:6d}')
+    print(f'  Fallback to module source: {stats.fallback_to_module:6d}')
+    print(f'  Duplicate edges skipped:   {stats.duplicate_edges:6d}')
+    print(f'  Total edges created:       {stats.edges_created:6d}')
+
+    # Top unresolved symbols
+    if stats.unresolved_details:
+        unresolved_pct = (100 * stats.unresolved / total_processed
+                          if total_processed > 0 else 0)
+        if unresolved_pct > 5:
+            print()
+            print(f'  WARNING: Unresolved rate {unresolved_pct:.1f}% exceeds 5% threshold')
+        print()
+        print('  Top 15 unresolved symbols:')
+        for name, count in sorted(
+            stats.unresolved_details.items(), key=lambda x: -x[1]
+        )[:15]:
+            print(f'    {name:30s}: {count:5d}')
+
+    # ── Phase 4: Classify and Aggregate ───────────────────────────
+    # Read file contents for SVG display
+    all_content: Dict[str, str] = {}
+    all_display_defs: Dict[str, List[Dict[str, Any]]] = {}
     for fp in all_files:
         abs_path = os.path.join(_REPO_ROOT, fp)
         try:
             with open(abs_path, 'r') as f:
                 content = f.read()
-        except (FileNotFoundError, PermissionError) as e:
-            print(f'  SKIP {fp}: {e}')
+        except (FileNotFoundError, PermissionError):
             continue
         all_content[fp] = content
-        defs = extract_definitions(fp, content)
-        all_defs[fp] = defs
+        all_display_defs[fp] = extract_display_definitions(fp, content)
 
-    total_defs = sum(len(d) for d in all_defs.values())
-    print(f'  Extracted {total_defs} definitions from {len(all_defs)} files in {time.time()-t2:.2f}s')
-
-    # Phase 3.5: Build import visibility set (ast-based)
-    t25 = time.time()
-    import_file_pairs, import_stats = build_import_file_pairs_from_ast(
-        all_files, all_content,
-    )
-
-    # Build file-to-package map for visibility check (package-level imports)
-    # _REPO_ROOT is the parent of historepo_ai — joining with repo-relative
-    # paths like "historepo_ai/src/..." gives the correct absolute path for
-    # __init__.py discovery.
-    vis_pkg_map = build_visibility_pkg_map(
-        set(all_files),
-        _REPO_ROOT,
-    )
-    _vis_pkg_map_full = vis_pkg_map
-
-    print(f'  Built import visibility set: {len(import_file_pairs)} import pairs, '
-          f'{sum(1 for v in _vis_pkg_map_full.values() if v is not None)} package entries '
-          f'in {time.time()-t25:.2f}s')
-
-    # Print import extraction summary
-    _print_import_extraction_summary(import_stats)
-
-    # Phase 4: Extract references (with visibility-aware name collision resolution)
-    t3 = time.time()
-    all_refs: Dict[str, List[SymbolRef]] = {}
-    processed = 0
-    coll_stats = CollisionStats()
-
-    for fp in all_files:
-        if fp not in all_content:
-            continue
-        refs = extract_references(
-            fp, all_content[fp], all_defs,
-            import_file_pairs=import_file_pairs,
-            vis_pkg_map=_vis_pkg_map_full,
-            collision_stats=coll_stats,
-        )
-        all_refs[fp] = refs
-        processed += 1
-        if processed % 20 == 0:
-            print(f'    ... processed {processed}/{len(all_files)} files')
-
-    total_refs = sum(len(r) for r in all_refs.values())
-    print(f'  Extracted {total_refs} references from {processed} files in {time.time()-t3:.2f}s')
-    print()
-
-    # Report name collision resolution
-    _print_collision_summary(coll_stats)
-
-    # Phase 5: Classify edges (with import visibility filtering)
+    # Aggregate edges by file pair and edge type
     edge_type_counts: Dict[str, int] = defaultdict(int)
-    cross_file_edges: Dict[Tuple[str, str], Dict[str, List[SymbolRef]]] = \
-        defaultdict(lambda: defaultdict(list))
-    intra_file_counts: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    cross_file_edges: Dict[Tuple[str, str], Dict[str, int]] = \
+        defaultdict(lambda: defaultdict(int))
+    intra_file_count = 0
 
-    dropped_count = 0
-    dropped_by_type: Dict[str, int] = defaultdict(int)
-    dropped_names: Dict[str, int] = defaultdict(int)
-
+    # Map SCIP paths to repo-relative paths for matching
+    scip_to_repo: Dict[str, str] = {}
     for fp in all_files:
-        for r in all_refs.get(fp, []):
-            if r.target_file:
-                # ── Import Visibility Check ──────────────────────────
-                if not _has_import_visibility(
-                    fp, r.target_file,
-                    import_file_pairs, _vis_pkg_map_full,
-                ):
-                    dropped_count += 1
-                    dropped_by_type[r.edge_type] += 1
-                    dropped_names[r.name] += 1
-                    continue
+        if 'src/' in fp:
+            idx = fp.index('src/')
+            scip_path = fp[idx:]
+            scip_to_repo[scip_path] = fp
+        scip_to_repo[fp] = fp
 
-                edge_type_counts[r.edge_type] += 1
-                cross_file_edges[(fp, r.target_file)][r.edge_type].append(r)
-            else:
-                edge_type_counts[r.edge_type] += 1
-                intra_file_counts[fp][r.edge_type] += 1
+    for edge in edges:
+        edge_type_counts[edge.edge_type] += 1
 
-    total_cross = sum(
-        sum(len(v) for v in et.values())
-        for et in cross_file_edges.values()
-    )
-    total_intra = sum(
-        sum(v for v in et.values())
-        for et in intra_file_counts.values()
-    )
+        src_repo = scip_to_repo.get(edge.source_file, edge.source_file)
+        tgt_repo = scip_to_repo.get(edge.target_file, edge.target_file)
 
-    # Report filter stats
-    if dropped_count:
-        print('=' * 120)
-        print(' IMPORT VISIBILITY FILTER')
-        print('=' * 120)
-        print(f'  Dropped {dropped_count} false-positive cross-file edges')
-        print(f'  Accepted {total_cross} cross-file edges')
-        drop_pct = 100 * dropped_count / (total_cross + dropped_count)
-        print(f'  Drop rate: {drop_pct:.1f}%')
-        print()
-        print('  Drops by edge type:')
-        for et, c in sorted(dropped_by_type.items(), key=lambda x: -x[1]):
-            print(f'    {et:20s}: {c:5d}')
-        print()
-        print('  Top 10 dropped symbol names:')
-        for name, c in sorted(dropped_names.items(), key=lambda x: -x[1])[:10]:
-            print(f'    {name:30s}: {c:5d}')
-        print()
+        if src_repo != tgt_repo:
+            cross_file_edges[(src_repo, tgt_repo)][edge.edge_type] += 1
+        else:
+            intra_file_count += 1
 
-    # ── Console report ───────────────────────────────────────────
-    print('=' * 120)
-    print(' PER-PACKAGE FILE SUMMARY')
-    print('=' * 120)
+    total_cross = sum(sum(v for v in et.values()) for et in cross_file_edges.values())
 
-    files_by_pkg: Dict[str, List[str]] = defaultdict(list)
-    for fp in all_files:
-        pkg = get_package_for_file(fp, file_to_pkg)
-        files_by_pkg[pkg].append(fp)
-
-    for pkg in sorted(files_by_pkg.keys()):
-        files = files_by_pkg[pkg]
-        pkg_defs = sum(len(all_defs.get(fp, [])) for fp in files)
-        pkg_refs = sum(len(all_refs.get(fp, [])) for fp in files)
-        print(f'\n  [{pkg}]  ({len(files)} files, {pkg_defs} defs, {pkg_refs} refs)')
-        for fp in files:
-            fname = os.path.basename(fp)
-            defs = all_defs.get(fp, [])
-            refs = all_refs.get(fp, [])
-            classes = [d for d in defs if d.kind == 'class']
-            funcs = [d for d in defs if d.kind in ('function', 'method')]
-            print(f'    {fname:50s}  {len(defs):3d} defs ({len(classes)}C {len(funcs)}F)  {len(refs):4d} refs')
-
-            by_type = defaultdict(int)
-            for r in refs:
-                by_type[r.edge_type] += 1
-            if by_type:
-                parts = '  '.join(f'{t}={c}' for t, c in sorted(by_type.items(), key=lambda x: -x[1]))
-                print(f'      {parts}')
-
-            for d in classes:
-                if d.bases:
-                    print(f'      INHERITS: {d.name} -> {", ".join(d.bases)}')
-
-    # Global stats
+    # ── Console report ────────────────────────────────────────────
     print()
     print('=' * 120)
     print(' GLOBAL ONTOLOGICAL STATISTICS')
     print('=' * 120)
-    print(f'  Total files:        {len(all_files)}')
-    print(f'  Total packages:     {len(pkg_info)}')
-    print(f'  Total definitions:  {total_defs}')
-    print(f'  Total references:   {total_refs}')
-    print(f'  Cross-file edges:   {total_cross}')
-    print(f'  Intra-file edges:   {total_intra}')
+    print(f'  Total files:          {len(all_files)}')
+    print(f'  Total packages:       {len(pkg_info)}')
+    print(f'  SCIP definitions:     {len(definitions)}')
+    print(f'  Total edges:          {stats.edges_created}')
+    print(f'  Cross-file edges:     {total_cross}')
+    print(f'  Intra-file edges:     {intra_file_count}')
     print()
     print('  Edge type distribution:')
+    total_edges = sum(edge_type_counts.values())
     for et, count in sorted(edge_type_counts.items(), key=lambda x: -x[1]):
-        pct = 100 * count / total_refs if total_refs else 0
+        pct = 100 * count / total_edges if total_edges else 0
         bar = '#' * int(pct / 2)
         print(f'    {et:20s}  {count:5d}  ({pct:5.1f}%)  {bar}')
 
@@ -1357,16 +1680,16 @@ def main():
     print('=' * 120)
     sorted_cross = sorted(
         cross_file_edges.items(),
-        key=lambda x: sum(len(v) for v in x[1].values()),
+        key=lambda x: sum(x[1].values()),
         reverse=True,
     )
-    for (src, tgt), edge_types in sorted_cross[:50]:
-        total = sum(len(v) for v in edge_types.values())
+    for (src, tgt), et_counts in sorted_cross[:50]:
+        total = sum(et_counts.values())
         sf = os.path.basename(src)
         tf = os.path.basename(tgt)
         type_summary = '  '.join(
-            f'{t}={len(v)}'
-            for t, v in sorted(edge_types.items(), key=lambda x: -len(x[1]))
+            f'{t}={v}'
+            for t, v in sorted(et_counts.items(), key=lambda x: -x[1])
         )
         print(f'  {sf:45s} -> {tf:45s}  ({total:3d} refs)  {type_summary}')
 
@@ -1376,12 +1699,12 @@ def main():
     print(' CROSS-PACKAGE ONTOLOGICAL EDGES (aggregated)')
     print('=' * 120)
     pkg_edges: Dict[Tuple[str, str], Dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    for (src, tgt), type_refs in cross_file_edges.items():
+    for (src, tgt), et_counts in cross_file_edges.items():
         sp = get_package_for_file(src, file_to_pkg)
         tp = get_package_for_file(tgt, file_to_pkg)
         if sp != tp:
-            for et, ref_list in type_refs.items():
-                pkg_edges[(sp, tp)][et] += len(ref_list)
+            for et, count in et_counts.items():
+                pkg_edges[(sp, tp)][et] += count
 
     for (sp, tp), et_counts in sorted(pkg_edges.items(), key=lambda x: -sum(x[1].values())):
         total = sum(et_counts.values())
@@ -1390,15 +1713,41 @@ def main():
         )
         print(f'  {sp:35s} -> {tp:35s}  ({total:4d} refs)  {type_summary}')
 
-    # Phase 6: Render SVG
+    # ── Phase 5: Render SVG ───────────────────────────────────────
     print()
     print('Rendering SVG...')
     _render_svg(
-        all_files, all_defs, all_refs, all_content,
+        all_files, all_display_defs, all_content,
         cross_file_edges, edge_type_counts,
         pkg_info, file_to_pkg,
-        dropped_edges=dropped_count,
+        total_refs=stats.edges_created,
+        total_defs=len(definitions),
     )
+
+    # ── Regression Validation ─────────────────────────────────────
+    print()
+    print('=' * 120)
+    print(' REGRESSION VALIDATION')
+    print('=' * 120)
+
+    regression_pairs = [
+        ('temporal_scip_service.py', 'temporal_schemas.py'),
+        ('temporal_scip_service.py', 'dependency_graph.py'),
+        ('risk_engine.py', 'dependency_graph.py'),
+        ('sentinel_service.py', 'sentinel_schemas.py'),
+        ('mcp_server.py', 'collector.py'),
+        ('mcp_server.py', 'sentinel_store.py'),
+        ('sentinel_service.py', 'dependency_graph.py'),
+    ]
+
+    for src_base, tgt_base in regression_pairs:
+        count = 0
+        for (src, tgt), et_counts in cross_file_edges.items():
+            if os.path.basename(src) == src_base and os.path.basename(tgt) == tgt_base:
+                count = sum(et_counts.values())
+                break
+        status = 'PASS' if count > 0 else 'FAIL'
+        print(f'  [{status}] {src_base:40s} -> {tgt_base:30s}: {count:3d} edges')
 
 
 if __name__ == '__main__':
