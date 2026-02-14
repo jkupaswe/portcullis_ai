@@ -1013,30 +1013,14 @@ def main():
     import_file_pairs = build_import_file_pairs_from_ast(all_files, all_content)
 
     # Build file-to-package map for visibility check (package-level imports)
+    # _REPO_ROOT is the parent of historepo_ai — joining with repo-relative
+    # paths like "historepo_ai/src/..." gives the correct absolute path for
+    # __init__.py discovery.
     vis_pkg_map = build_visibility_pkg_map(
         set(all_files),
-        os.path.join(_SCRIPT_DIR, 'src'),
+        _REPO_ROOT,
     )
-    # The map is keyed by repo-relative paths (historepo_ai/src/...) but
-    # build_visibility_pkg_map expects paths relative to repo_root.
-    # Re-key using the full repo-relative paths.
-    _vis_pkg_map_full: Dict[str, Optional[str]] = {}
-    for fp in all_files:
-        if 'src/' in fp:
-            idx = fp.index('src/')
-            prefix = fp[:idx]
-            pkg_entry = vis_pkg_map.get(fp)
-            if pkg_entry is None:
-                # Try relative key
-                rel_key = fp[idx + len('src/'):]
-                pkg_entry_rel = vis_pkg_map.get(rel_key)
-                if pkg_entry_rel:
-                    pkg_entry = prefix + 'src/' + pkg_entry_rel
-            elif not pkg_entry.startswith(prefix):
-                pkg_entry = prefix + 'src/' + pkg_entry
-            _vis_pkg_map_full[fp] = pkg_entry
-        else:
-            _vis_pkg_map_full[fp] = vis_pkg_map.get(fp)
+    _vis_pkg_map_full = vis_pkg_map
 
     print(f'  Built import visibility set: {len(import_file_pairs)} import pairs, '
           f'{sum(1 for v in _vis_pkg_map_full.values() if v is not None)} package entries '
