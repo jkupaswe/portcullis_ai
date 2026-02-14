@@ -314,7 +314,8 @@ class IncrementalDependencyGraph:
         target_symbol: str,
         dependency_type: str = "reference",
         source_file: str = "",
-        source_line: int = 0
+        source_line: int = 0,
+        metadata: "Optional[Dict[str, Any]]" = None,
     ) -> bool:
         """Add a dependency between two symbols."""
         self._added_edges.add((source_symbol, target_symbol))
@@ -323,7 +324,8 @@ class IncrementalDependencyGraph:
             target_symbol=target_symbol,
             dependency_type=dependency_type,
             source_file=source_file,
-            source_line=source_line
+            source_line=source_line,
+            metadata=metadata,
         )
     
     def remove_symbol(self, symbol_id: str) -> bool:

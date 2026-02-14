@@ -2318,6 +2318,28 @@ class TemporalSCIPService:
         if current_graph:
             self._nx_dependency_graph = current_graph._graph
 
+        # ── Package Discovery ──────────────────────────────────────────
+        # Build the package-level graph on top of the final symbol graph.
+        # This is done once on the latest commit's graph, not per-commit.
+        if current_graph and self._nx_dependency_graph:
+            try:
+                from services.graph.package_discovery import discover_packages_and_build_graph_data
+                repo_root = self.repo_path
+                if repo_root and os.path.isdir(repo_root):
+                    package_data = discover_packages_and_build_graph_data(
+                        graph=self._nx_dependency_graph,
+                        source_root=repo_root,
+                    )
+                    self._nx_dependency_graph.build_package_graph(package_data)
+                    print(
+                        f"[TemporalSCIP] Package discovery: "
+                        f"{self._nx_dependency_graph.package_count} packages, "
+                        f"{self._nx_dependency_graph.package_edge_count} cross-package edges",
+                        file=sys.stderr
+                    )
+            except Exception as e:
+                print(f"[TemporalSCIP] Package discovery failed: {e}", file=sys.stderr)
+
         print(
             f"[TemporalSCIP] _track_dependency_evolution: Complete!",
             file=sys.stderr
@@ -2373,21 +2395,32 @@ class TemporalSCIPService:
     def _make_module_symbol_id(self, file_path: str) -> str:
         """
         Create a SCIP-style module symbol ID from a file path.
-        
+
         Args:
-            file_path: e.g., "src/utils/helper.py" or "app.py"
-            
+            file_path: e.g., "src/utils/helper.py" or "src/mcp/protocol.ts"
+
         Returns:
             e.g., "scip-python python . 1.0.0 `src.utils.helper`/"
         """
+        _TS_EXTENSIONS = ('.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs')
+
         # Convert file path to module path
         module_path = file_path.replace("/", ".").replace("\\", ".")
         if module_path.endswith(".py"):
             module_path = module_path[:-3]
-        
+        else:
+            for ext in _TS_EXTENSIONS:
+                if module_path.endswith(ext):
+                    module_path = module_path[:-len(ext)]
+                    break
+
         # Remove leading dots
         module_path = module_path.lstrip(".")
-        
+
+        # Detect language from file extension
+        if any(file_path.endswith(ext) for ext in _TS_EXTENSIONS):
+            return f"scip-typescript npm . 0.0.0 `{module_path}`/"
+
         return f"scip-python python . 1.0.0 `{module_path}`/"
 
     

@@ -227,3 +227,139 @@ class TestTypeScriptGrammarCanaries:
             "TypeScript grammar no longer has 'return_type' field on function_declaration."
         )
         assert ret_field.type == "type_annotation"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Scope Resolution Canaries
+#
+# Verify that resolve_enclosing_scope() correctly identifies the enclosing
+# function/class definition for a given AST position. These protect against:
+# - Tree-sitter grammar updates renaming scope node types
+# - Logic errors in the scope walker (e.g., anonymous callbacks as boundaries)
+# - Line-indexing mismatches between tree-sitter and SCIP
+# ──────────────────────────────────────────────────────────────────────────────
+
+from services.graph.syntactic_context_classifier import (
+    FileASTCache, ParsedFile, resolve_enclosing_scope, LANGUAGE_REGISTRY,
+)
+
+
+def _make_parsed_file(code: str, lang_key: str) -> ParsedFile:
+    """Create a ParsedFile from source string for testing."""
+    parser = Parser()
+    parser.language = LANGUAGE_REGISTRY[lang_key]
+    source_bytes = code.encode("utf-8")
+    tree = parser.parse(source_bytes)
+    return ParsedFile(tree=tree, source_bytes=source_bytes, language_key=lang_key)
+
+
+class TestScopeResolutionCanariesPython:
+    """Scope resolution canaries for Python."""
+
+    def test_function_scope(self):
+        code = "def outer():\n    x = do_something()\n    return x\n"
+        pf = _make_parsed_file(code, "py")
+        result = resolve_enclosing_scope(pf, line=1, column=8)
+        assert result.enclosing_scope_name == "outer"
+        assert result.enclosing_scope_line == 0
+
+    def test_class_scope(self):
+        code = "class MyService:\n    def process(self):\n        pass\n"
+        pf = _make_parsed_file(code, "py")
+        # Line 1 is inside class body, method `process`
+        result = resolve_enclosing_scope(pf, line=1, column=8)
+        assert result.enclosing_scope_name == "process"
+
+    def test_module_level(self):
+        code = "from utils import helper\n\nCONSTANT = 42\n"
+        pf = _make_parsed_file(code, "py")
+        result = resolve_enclosing_scope(pf, line=0, column=0)
+        assert result.enclosing_scope_line is None
+        assert result.enclosing_scope_name == "module"
+
+    def test_decorator_does_not_shift_scope(self):
+        """Decorator should NOT push the scope to the previous function."""
+        code = (
+            "def first_func():\n"
+            "    pass\n"
+            "\n"
+            "@some_decorator\n"
+            "def second_func():\n"
+            "    x = something()\n"
+        )
+        pf = _make_parsed_file(code, "py")
+        result = resolve_enclosing_scope(pf, line=5, column=8)
+        assert result.enclosing_scope_name == "second_func"
+
+    def test_nested_function(self):
+        """Reference inside nested function resolves to the inner function."""
+        code = (
+            "def outer():\n"
+            "    def inner():\n"
+            "        do_work()\n"
+            "    return inner\n"
+        )
+        pf = _make_parsed_file(code, "py")
+        result = resolve_enclosing_scope(pf, line=2, column=8)
+        assert result.enclosing_scope_name == "inner"
+
+
+class TestScopeResolutionCanariesTypeScript:
+    """Scope resolution canaries for TypeScript."""
+
+    def test_named_function(self):
+        code = "function processItems() {\n    doSomething();\n}\n"
+        pf = _make_parsed_file(code, "ts")
+        result = resolve_enclosing_scope(pf, line=1, column=4)
+        assert result.enclosing_scope_name == "processItems"
+
+    def test_named_arrow_function_is_scope(self):
+        """Named arrow function IS a scope boundary."""
+        code = "const handler = () => {\n    doSomething();\n};\n"
+        pf = _make_parsed_file(code, "ts")
+        result = resolve_enclosing_scope(pf, line=1, column=4)
+        assert result.enclosing_scope_name == "handler"
+
+    def test_non_function_variable_not_scope(self):
+        """Plain variable declaration must NOT be a scope boundary."""
+        code = (
+            "function setup() {\n"
+            "    const config = { port: 3000 };\n"
+            "    doSomething(config);\n"
+            "}\n"
+        )
+        pf = _make_parsed_file(code, "ts")
+        result = resolve_enclosing_scope(pf, line=2, column=4)
+        assert result.enclosing_scope_name == "setup"
+
+    def test_anonymous_callback_resolves_to_outer(self):
+        """Anonymous arrow function inside a call resolves to the outer function."""
+        code = (
+            "function processItems() {\n"
+            "    items.forEach((item) => {\n"
+            "        doSomething(item);\n"
+            "    });\n"
+            "}\n"
+        )
+        pf = _make_parsed_file(code, "ts")
+        result = resolve_enclosing_scope(pf, line=2, column=8)
+        assert result.enclosing_scope_name == "processItems"
+
+    def test_class_method(self):
+        code = (
+            "class Service {\n"
+            "    process() {\n"
+            "        this.doWork();\n"
+            "    }\n"
+            "}\n"
+        )
+        pf = _make_parsed_file(code, "ts")
+        result = resolve_enclosing_scope(pf, line=2, column=8)
+        assert result.enclosing_scope_name == "process"
+
+    def test_module_level_ts(self):
+        code = "import { foo } from './bar';\n\nconst x = 1;\n"
+        pf = _make_parsed_file(code, "ts")
+        result = resolve_enclosing_scope(pf, line=0, column=0)
+        assert result.enclosing_scope_line is None
+        assert result.enclosing_scope_name == "module"

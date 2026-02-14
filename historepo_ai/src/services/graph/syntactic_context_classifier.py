@@ -705,3 +705,88 @@ def log_classification_distribution(edge_types: list[str], file_path: str) -> No
     )
 
 
+# ─── Scope Resolution ────────────────────────────────────────────────────────
+
+# Scope-defining AST node types per language.
+# These are the node types that represent a new scope boundary (function, class,
+# named arrow function — but NOT anonymous callbacks or plain variable declarations).
+_SCOPE_TYPES: dict[str, set[str]] = {
+    "py":   {"function_definition", "class_definition"},
+    "pyi":  {"function_definition", "class_definition"},
+    "ts":   {"function_declaration", "class_declaration", "method_definition",
+             "variable_declarator"},
+    "tsx":  {"function_declaration", "class_declaration", "method_definition",
+             "variable_declarator"},
+    "js":   {"function_declaration", "class_declaration", "method_definition",
+             "variable_declarator"},
+    "jsx":  {"function_declaration", "class_declaration", "method_definition",
+             "variable_declarator"},
+    "java": {"method_declaration", "class_declaration", "constructor_declaration"},
+    "go":   {"function_declaration", "method_declaration"},
+    "rs":   {"function_item", "impl_item"},
+    "c":    {"function_definition"},
+    "h":    {"function_definition"},
+}
+
+
+@dataclass
+class ScopeResolution:
+    """Result of AST-based enclosing scope resolution."""
+    enclosing_scope_line: Optional[int]   # 0-indexed start line; None = module level
+    enclosing_scope_name: str             # Raw name from AST (e.g., "process_data")
+
+
+def resolve_enclosing_scope(
+    parsed_file: ParsedFile,
+    line: int,
+    column: int = 0,
+) -> ScopeResolution:
+    """
+    Walk the AST upward from (line, column) to find the enclosing scope.
+
+    Returns the start line and name of the enclosing function/class definition,
+    or (None, "module") if the reference is at module level.
+
+    This replaces the line-number heuristic (_find_enclosing_definition) with
+    structural AST containment — the reference is literally inside the scope
+    node's range, not just "near" a definition.
+    """
+    tree = parsed_file.tree
+    lang_key = parsed_file.language_key
+
+    scope_types = _SCOPE_TYPES.get(lang_key, set())
+    if not scope_types:
+        return ScopeResolution(enclosing_scope_line=None, enclosing_scope_name="module")
+
+    point = (line, column)
+    node: Optional[Node] = tree.root_node.descendant_for_point_range(point, point)
+    if node is None:
+        return ScopeResolution(enclosing_scope_line=None, enclosing_scope_name="module")
+
+    current = node
+    while current is not None:
+        if current.type in scope_types:
+            # For TypeScript variable_declarator: only treat as scope if it
+            # contains a function-like child (arrow function or function expr).
+            # This prevents `const x = 1` from being a false scope boundary.
+            if current.type == "variable_declarator":
+                has_function_child = any(
+                    child.type in ("arrow_function", "function", "function_expression")
+                    for child in current.children
+                )
+                if not has_function_child:
+                    current = current.parent
+                    continue
+
+            name_node = current.child_by_field_name("name")
+            if name_node:
+                return ScopeResolution(
+                    enclosing_scope_line=current.start_point[0],
+                    enclosing_scope_name=name_node.text.decode("utf-8"),
+                )
+
+        current = current.parent
+
+    return ScopeResolution(enclosing_scope_line=None, enclosing_scope_name="module")
+
+

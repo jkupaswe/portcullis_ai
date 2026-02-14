@@ -34,6 +34,21 @@ from .commit_graph_manager import (
     CommitGraphInfo,
 )
 
+from .package_discovery import (
+    discover_packages_and_build_graph_data,
+    discover_repo_source_files,
+    discover_python_packages,
+    discover_typescript_packages,
+    build_file_to_package_map,
+    detect_cross_project_boundaries,
+    extract_import_module_paths,
+    extract_string_literals,
+    extract_path_construct_targets,
+    classify_domain,
+    PackageInfo,
+    PackageGraphData,
+)
+
 # Export legacy constants from dependency_tracker (no longer used as filter gate)
 try:
     from services.temporal.dependency_tracker import (
@@ -76,4 +91,18 @@ __all__ = [
     # Architectural filtering
     "ARCHITECTURAL_CATEGORIES",
     "is_architectural_symbol",
+
+    # Package discovery
+    "discover_packages_and_build_graph_data",
+    "discover_repo_source_files",
+    "discover_python_packages",
+    "discover_typescript_packages",
+    "build_file_to_package_map",
+    "detect_cross_project_boundaries",
+    "extract_import_module_paths",
+    "extract_string_literals",
+    "extract_path_construct_targets",
+    "classify_domain",
+    "PackageInfo",
+    "PackageGraphData",
 ]

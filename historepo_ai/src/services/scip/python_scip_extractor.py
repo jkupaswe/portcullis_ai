@@ -551,12 +551,27 @@ class PythonSCIPExtractorWithFallback(PythonSCIPExtractor):
 
         # Process imports - CRITICAL for dependency tracking
         for imp in symbols.get("imports", []):
-            # Handle both dict and object imports
+            # Handle both dict and SymbolInfo imports
             if isinstance(imp, dict):
                 module_name = imp.get("module", "")
                 imported_names = imp.get("names", [])
                 line_number = imp.get("line_number", 1)
                 column = imp.get("column", 0)
+            elif hasattr(imp, "name") and hasattr(imp, "type"):
+                # SymbolInfo from PythonExtractor._extract_import()
+                # .name is either "os" (plain import) or "from X: Y" (from-import)
+                raw_name = getattr(imp, "name", "")
+                line_number = getattr(imp, "line_number", 1)
+                column = getattr(imp, "column", 0)
+                if raw_name.startswith("from ") and ": " in raw_name:
+                    # "from services.graph: RustworkxDependencyGraph"
+                    parts = raw_name[5:].split(": ", 1)
+                    module_name = parts[0]
+                    imported_names = [parts[1]] if len(parts) > 1 else []
+                else:
+                    # Plain import: "os" or "services.graph"
+                    module_name = raw_name
+                    imported_names = []
             else:
                 module_name = getattr(imp, "module", "")
                 imported_names = getattr(imp, "names", [])

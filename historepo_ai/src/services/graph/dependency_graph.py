@@ -14,12 +14,16 @@ DUAL GRAPH ARCHITECTURE (NEW):
 - _graph: Main dependency graph (all edge types)
 - _inheritance_graph: Inheritance-only subgraph for O(1) subclass queries
 """
+import logging
 import sys
 from typing import Dict, List, Optional, Set, Tuple, Any, Iterator
 from dataclasses import dataclass, field
 from collections import defaultdict
 
 from models.edge_types import EdgeType
+from models.package_schema import COUPLING_NORMALIZER
+
+logger = logging.getLogger(__name__)
 
 # Try rustworkx first (preferred), fall back to networkx
 try:
@@ -124,6 +128,20 @@ class RustworkxDependencyGraph:
         self._inheritance_symbol_to_idx: Dict[str, int] = {}
         self._inheritance_idx_to_symbol: Dict[int, str] = {}
         
+        # Package graph (Option B: separate graph, parallel to _inheritance_graph)
+        if HAS_RUSTWORKX:
+            self._package_graph = rx.PyDiGraph()
+        elif HAS_NETWORKX:
+            self._package_graph = nx.DiGraph()
+
+        # Package graph index mappings
+        self._pkg_id_to_idx: Dict[str, int] = {}
+        self._pkg_idx_to_id: Dict[int, str] = {}
+
+        # Lookup caches
+        self._file_to_package: Dict[str, str] = {}
+        self._package_info: Dict[str, Dict[str, Any]] = {}  # package_id -> metadata
+
         # Caches (invalidated on modification)
         self._hotspots_cache: Optional[List[str]] = None
         self._circular_deps_cache: Optional[List[Tuple[str, str]]] = None
@@ -197,7 +215,8 @@ class RustworkxDependencyGraph:
         qualified_name: str = "",
         module_path: str = "",
         visibility: str = "public",
-        documentation: str = ""
+        documentation: str = "",
+        project_root: str = "",
     ) -> int:
         """
         Add a symbol (node) to the graph.
@@ -226,7 +245,8 @@ class RustworkxDependencyGraph:
             "module_path": module_path,
             "visibility": visibility,
             "documentation": documentation,
-            "is_external": is_external  # NEW: Flag for boundary nodes
+            "is_external": is_external,  # Flag for boundary nodes
+            "project_root": project_root,  # Sub-project identifier for boundary enforcement
         }
         
         if HAS_RUSTWORKX:
@@ -304,6 +324,7 @@ class RustworkxDependencyGraph:
         source_line: int = 0,
         source_column: int = 0,
         classification_source: str = "",
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """
         Add a dependency (edge) between two symbols.
@@ -311,6 +332,10 @@ class RustworkxDependencyGraph:
         Also adds to inheritance graph if dependency_type is "inheritance".
 
         Note: Both symbols must already exist in the graph.
+
+        Args:
+            metadata: Additional metadata to store on the edge (e.g.,
+                      edge_types_aggregated on DEPENDS_ON edges).
         """
         if source_symbol not in self._symbol_to_idx:
             return False
@@ -332,6 +357,8 @@ class RustworkxDependencyGraph:
             "source_column": source_column,
             "classification_source": classification_source,
         }
+        if metadata:
+            edge_data.update(metadata)
         
         if HAS_RUSTWORKX:
             self._graph.add_edge(source_idx, target_idx, edge_data)
@@ -475,7 +502,230 @@ class RustworkxDependencyGraph:
             current = next_level
         
         return depth
-    
+
+    # ==================== Package Graph Methods ====================
+
+    def build_package_graph(self, package_data: "PackageGraphData") -> None:
+        """
+        Populate the package graph from discovery results.
+
+        Called once after _build_graph_from_index() completes all symbol
+        nodes and edges. This mirrors how _inheritance_graph is populated
+        during add_dependency() -- except package graph is batch-built
+        from the PackageGraphData output.
+
+        Args:
+            package_data: Result from discover_packages_and_build_graph_data()
+        """
+        # Store file-to-package mapping for fast lookups
+        self._file_to_package = dict(package_data.file_to_package)
+
+        # Create PACKAGE nodes
+        for pkg_id, pkg_info in package_data.packages.items():
+            node_data = {
+                # Core fields (populated now)
+                "package_id": pkg_id,
+                "package_path": pkg_info.package_path,
+                "language": pkg_info.language,
+                "domain": pkg_info.domain,
+                "parent_package_id": pkg_info.parent_package_id,
+                "symbol_count": len(package_data.containment.get(pkg_id, set())),
+                # Reserved slots (explicit defaults)
+                "visibility": "public",
+                "stability": "stable",
+                "is_generated": False,
+            }
+            self._package_info[pkg_id] = node_data
+
+            if HAS_RUSTWORKX:
+                idx = self._package_graph.add_node(node_data)
+            else:
+                idx = len(self._pkg_id_to_idx)
+                self._package_graph.add_node(idx, **node_data)
+
+            self._pkg_id_to_idx[pkg_id] = idx
+            self._pkg_idx_to_id[idx] = pkg_id
+
+        # Create DEPENDS_ON edges between packages
+        for (source_pkg, target_pkg), edge_meta in package_data.cross_package_edges.items():
+            if source_pkg not in self._pkg_id_to_idx or target_pkg not in self._pkg_id_to_idx:
+                continue
+
+            source_idx = self._pkg_id_to_idx[source_pkg]
+            target_idx = self._pkg_id_to_idx[target_pkg]
+
+            edge_data = {"dependency_type": "depends_on"}
+            edge_data.update(edge_meta)
+
+            if HAS_RUSTWORKX:
+                self._package_graph.add_edge(source_idx, target_idx, edge_data)
+            else:
+                self._package_graph.add_edge(source_idx, target_idx, **edge_data)
+
+        # Log coupling strength distribution for normalizer calibration
+        if package_data.cross_package_edges:
+            strengths = [
+                meta.get("coupling_strength", 0.0)
+                for meta in package_data.cross_package_edges.values()
+            ]
+            if strengths:
+                avg = sum(strengths) / len(strengths)
+                logger.debug(
+                    f"[PackageGraph] Coupling strengths: "
+                    f"min={min(strengths):.2f}, avg={avg:.2f}, max={max(strengths):.2f}, "
+                    f"n={len(strengths)}"
+                )
+                # Warn if distribution suggests normalizer is miscalibrated
+                saturated = sum(1 for s in strengths if s >= 1.0) / len(strengths)
+                negligible = sum(1 for s in strengths if s < 0.1) / len(strengths)
+                if saturated > 0.8:
+                    logger.warning(
+                        f"[PackageGraph] {saturated:.0%} of coupling strengths are saturated at 1.0. "
+                        f"COUPLING_NORMALIZER ({COUPLING_NORMALIZER}) may be too low."
+                    )
+                elif negligible > 0.8:
+                    logger.warning(
+                        f"[PackageGraph] {negligible:.0%} of coupling strengths are below 0.1. "
+                        f"COUPLING_NORMALIZER ({COUPLING_NORMALIZER}) may be too high."
+                    )
+
+        logger.info(
+            f"[PackageGraph] Built: {len(self._pkg_id_to_idx)} packages, "
+            f"{self._package_graph.num_edges() if HAS_RUSTWORKX else self._package_graph.number_of_edges()} depends_on edges"
+        )
+
+    @property
+    def package_count(self) -> int:
+        """Number of packages in the package graph."""
+        if HAS_RUSTWORKX:
+            return self._package_graph.num_nodes()
+        return self._package_graph.number_of_nodes()
+
+    @property
+    def package_edge_count(self) -> int:
+        """Number of DEPENDS_ON edges between packages."""
+        if HAS_RUSTWORKX:
+            return self._package_graph.num_edges()
+        return self._package_graph.number_of_edges()
+
+    def get_package_for_file(self, file_path: str) -> Optional[str]:
+        """Get the package_id for a given file path."""
+        return self._file_to_package.get(file_path)
+
+    def get_package_for_symbol(self, symbol_id: str) -> Optional[str]:
+        """Get the package_id for a given symbol."""
+        data = self.get_symbol(symbol_id)
+        if data:
+            return self._file_to_package.get(data.get("file_path", ""))
+        return None
+
+    def get_package_info(self, package_id: str) -> Optional[Dict[str, Any]]:
+        """Get metadata for a package."""
+        return self._package_info.get(package_id)
+
+    def get_package_dependencies(self, package_id: str) -> List[Dict[str, Any]]:
+        """
+        Get packages that this package depends on.
+
+        Returns list of dicts: [{"package_id": ..., "edge_types": {"call": N}, "total": N}, ...]
+        """
+        if package_id not in self._pkg_id_to_idx:
+            return []
+
+        pkg_idx = self._pkg_id_to_idx[package_id]
+        deps = []
+
+        if HAS_RUSTWORKX:
+            for succ_idx in self._package_graph.successor_indices(pkg_idx):
+                edge_data = self._package_graph.get_edge_data(pkg_idx, succ_idx)
+                target_id = self._pkg_idx_to_id.get(succ_idx, "")
+                if target_id and edge_data:
+                    deps.append({
+                        "package_id": target_id,
+                        "edge_types": edge_data.get("edge_types_aggregated", {}),
+                        "total": edge_data.get("cross_boundary_edge_count", 0),
+                    })
+        elif HAS_NETWORKX:
+            for succ in self._package_graph.successors(pkg_idx):
+                edge_data = self._package_graph.get_edge_data(pkg_idx, succ)
+                target_id = self._pkg_idx_to_id.get(succ, "")
+                if target_id and edge_data:
+                    deps.append({
+                        "package_id": target_id,
+                        "edge_types": edge_data.get("edge_types_aggregated", {}),
+                        "total": edge_data.get("cross_boundary_edge_count", 0),
+                    })
+
+        return deps
+
+    def get_package_dependents(self, package_id: str) -> List[Dict[str, Any]]:
+        """
+        Get packages that depend on this package.
+
+        Returns list of dicts: [{"package_id": ..., "edge_types": {"call": N}, "total": N}, ...]
+        """
+        if package_id not in self._pkg_id_to_idx:
+            return []
+
+        pkg_idx = self._pkg_id_to_idx[package_id]
+        deps = []
+
+        if HAS_RUSTWORKX:
+            for pred_idx in self._package_graph.predecessor_indices(pkg_idx):
+                edge_data = self._package_graph.get_edge_data(pred_idx, pkg_idx)
+                source_id = self._pkg_idx_to_id.get(pred_idx, "")
+                if source_id and edge_data:
+                    deps.append({
+                        "package_id": source_id,
+                        "edge_types": edge_data.get("edge_types_aggregated", {}),
+                        "total": edge_data.get("cross_boundary_edge_count", 0),
+                    })
+        elif HAS_NETWORKX:
+            for pred in self._package_graph.predecessors(pkg_idx):
+                edge_data = self._package_graph.get_edge_data(pred, pkg_idx)
+                source_id = self._pkg_idx_to_id.get(pred, "")
+                if source_id and edge_data:
+                    deps.append({
+                        "package_id": source_id,
+                        "edge_types": edge_data.get("edge_types_aggregated", {}),
+                        "total": edge_data.get("cross_boundary_edge_count", 0),
+                    })
+
+        return deps
+
+    def get_symbols_in_package(self, package_id: str) -> List[str]:
+        """Get all symbol IDs contained in a package."""
+        result = []
+        for symbol_id, data in self.iter_symbols():
+            fp = data.get("file_path", "")
+            if self._file_to_package.get(fp) == package_id:
+                result.append(symbol_id)
+        return result
+
+    def iter_packages(self):
+        """Iterate all packages. Yields (package_id, package_data) tuples."""
+        for pkg_id, data in self._package_info.items():
+            yield pkg_id, data
+
+    def iter_package_dependencies(self):
+        """Iterate all DEPENDS_ON edges. Yields (source_pkg, target_pkg, edge_data)."""
+        if HAS_RUSTWORKX:
+            for edge_idx in self._package_graph.edge_indices():
+                endpoints = self._package_graph.get_edge_endpoints_by_index(edge_idx)
+                if endpoints:
+                    source_idx, target_idx = endpoints
+                    source_id = self._pkg_idx_to_id.get(source_idx)
+                    target_id = self._pkg_idx_to_id.get(target_idx)
+                    edge_data = self._package_graph.get_edge_data_by_index(edge_idx)
+                    if source_id and target_id:
+                        yield source_id, target_id, edge_data
+        elif HAS_NETWORKX:
+            for u, v, data in self._package_graph.edges(data=True):
+                source_id = self._pkg_idx_to_id.get(u)
+                target_id = self._pkg_idx_to_id.get(v)
+                if source_id and target_id:
+                    yield source_id, target_id, data
+
     def has_symbol(self, symbol_id: str) -> bool:
         """Check if a symbol exists in the graph."""
         return symbol_id in self._symbol_to_idx
@@ -1051,6 +1301,8 @@ class RustworkxDependencyGraph:
             nodes.append(node_dict)
         
         edges = []
+        _CORE_EDGE_KEYS = {"dependency_type", "source_file", "source_line",
+                           "source_column", "classification_source"}
         for source, target, data in self.iter_dependencies():
             edge_dict = {
                 "source": source,
@@ -1061,6 +1313,11 @@ class RustworkxDependencyGraph:
                 "source_column": data.get("source_column", 0),
                 "classification_source": data.get("classification_source", ""),
             }
+            # Nest any additional metadata under a single key to prevent
+            # collision with future named edge fields
+            extra = {k: v for k, v in data.items() if k not in _CORE_EDGE_KEYS}
+            if extra:
+                edge_dict["metadata"] = extra
             edges.append(edge_dict)
         
         # NEW: Serialize inheritance graph
@@ -1081,11 +1338,29 @@ class RustworkxDependencyGraph:
                 if child and parent:
                     inheritance_edges.append({"child": child, "parent": parent})
         
+        # Serialize package graph
+        package_nodes = []
+        for pkg_id, data in self._package_info.items():
+            package_nodes.append(data)
+
+        package_edges = []
+        for source_id, target_id, edge_data in self.iter_package_dependencies():
+            package_edges.append({
+                "source": source_id,
+                "target": target_id,
+                **edge_data,
+            })
+
+        file_to_package = dict(self._file_to_package)
+
         return {
             "commit_hash": self.commit_hash,
             "nodes": nodes,
             "edges": edges,
-            "inheritance_edges": inheritance_edges  # NEW
+            "inheritance_edges": inheritance_edges,
+            "package_nodes": package_nodes,
+            "package_edges": package_edges,
+            "file_to_package": file_to_package,
         }
     
     @classmethod
@@ -1116,12 +1391,41 @@ class RustworkxDependencyGraph:
                 source_line=edge.get("source_line", 0),
                 source_column=edge.get("source_column", 0),
                 classification_source=edge.get("classification_source", ""),
+                metadata=edge.get("metadata"),  # Un-nest additional metadata
             )
         
         # NEW: Restore inheritance graph
         for ie in data.get("inheritance_edges", []):
             graph._add_to_inheritance_graph(ie["child"], ie["parent"])
-        
+
+        # Restore package graph
+        for pkg_data in data.get("package_nodes", []):
+            pkg_id = pkg_data.get("package_id", "")
+            if not pkg_id:
+                continue
+            graph._package_info[pkg_id] = pkg_data
+            if HAS_RUSTWORKX:
+                idx = graph._package_graph.add_node(pkg_data)
+            else:
+                idx = len(graph._pkg_id_to_idx)
+                graph._package_graph.add_node(idx, **pkg_data)
+            graph._pkg_id_to_idx[pkg_id] = idx
+            graph._pkg_idx_to_id[idx] = pkg_id
+
+        for pkg_edge in data.get("package_edges", []):
+            source_id = pkg_edge.get("source", "")
+            target_id = pkg_edge.get("target", "")
+            if source_id in graph._pkg_id_to_idx and target_id in graph._pkg_id_to_idx:
+                s_idx = graph._pkg_id_to_idx[source_id]
+                t_idx = graph._pkg_id_to_idx[target_id]
+                edge_data = {k: v for k, v in pkg_edge.items() if k not in ("source", "target")}
+                if HAS_RUSTWORKX:
+                    graph._package_graph.add_edge(s_idx, t_idx, edge_data)
+                else:
+                    graph._package_graph.add_edge(s_idx, t_idx, **edge_data)
+
+        graph._file_to_package = data.get("file_to_package", {})
+
         return graph
     
     def to_dependency_graph(self) -> "DependencyGraph":
