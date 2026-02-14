@@ -6,16 +6,22 @@ symbol definitions and cross-file references via tree-sitter AST analysis,
 and leverages the package_discovery module for __init__.py-based package
 boundary detection.
 
+Now includes **import visibility filtering**: cross-file edges are only
+created when an import relationship exists between the source and target
+files.  This eliminates false-positive edges from common method names
+(get, set, path, items, etc.) that collide across files.
+
 Renders an SVG with:
 - Nested package clusters (matching the package graph's boundary detection)
 - File-level nodes showing class/function summaries
-- Aggregated cross-file edges with edge-type breakdowns
+- Aggregated cross-file edges with edge-type breakdowns (filtered)
 - Cross-package edges highlighted with coupling strength
+- Import visibility stats in the title bar
 
 Usage:
     python _gen_full_ontological_graph.py
 """
-import sys, os, re, time
+import sys, os, re, time, pathlib
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Dict, List, Tuple, Optional, Set
@@ -38,6 +44,10 @@ from services.graph.package_discovery import (
     discover_python_packages,
     build_file_to_package_map,
     classify_domain,
+)
+from services.graph.import_visibility import (
+    has_import_visibility as _has_import_visibility,
+    build_file_to_package_map as build_visibility_pkg_map,
 )
 from models.edge_types import EdgeType
 
@@ -261,6 +271,83 @@ def get_package_for_file(filepath: str, file_to_pkg: Dict[str, str]) -> str:
     return '.'.join(parts[:-1])
 
 
+# ── Import extraction (for visibility filter) ────────────────────
+def extract_import_targets(filepath: str, content: str, all_files: List[str]) -> Set[str]:
+    """Extract import targets from a Python file to build import file pairs.
+
+    Parses import/from-import statements and resolves them to repo-relative
+    file paths.  Returns a set of target file paths that *filepath* imports.
+    """
+    targets: Set[str] = set()
+    lines = content.split('\n')
+
+    # Build reverse lookup: module_stem -> repo-relative file paths
+    # e.g. "services.graph.dependency_graph" -> "historepo_ai/src/services/graph/dependency_graph.py"
+    _module_to_files: Dict[str, List[str]] = defaultdict(list)
+    for fp in all_files:
+        # Derive module path from file path
+        if 'src/' in fp:
+            idx = fp.index('src/') + len('src/')
+            rel = fp[idx:]
+        else:
+            parts = fp.split('/')
+            rel = '/'.join(parts[1:]) if len(parts) > 1 else parts[0]
+        mod = rel.replace('/', '.').replace('.py', '')
+        # "__init__" module gets its parent package name
+        if mod.endswith('.__init__'):
+            mod = mod[:-len('.__init__')]
+        _module_to_files[mod].append(fp)
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith('#') or not stripped:
+            continue
+
+        # "from X import Y" or "from X import (Y, Z)"
+        m = re.match(r'^from\s+([\w.]+)\s+import\s+', stripped)
+        if m:
+            module = m.group(1)
+            # Try exact match, then as package (look for __init__)
+            if module in _module_to_files:
+                targets.update(_module_to_files[module])
+            # Try as prefix (e.g. "from services.graph import X" matches
+            # services.graph.__init__ and services.graph.*)
+            for mod_path, fps in _module_to_files.items():
+                if mod_path.startswith(module + '.') or mod_path == module:
+                    targets.update(fps)
+            continue
+
+        # "import X" or "import X as Y"
+        m = re.match(r'^import\s+([\w.]+)', stripped)
+        if m:
+            module = m.group(1)
+            if module in _module_to_files:
+                targets.update(_module_to_files[module])
+            for mod_path, fps in _module_to_files.items():
+                if mod_path.startswith(module + '.') or mod_path == module:
+                    targets.update(fps)
+
+    # Remove self-imports
+    targets.discard(filepath)
+    return targets
+
+
+def build_import_file_pairs_from_ast(
+    all_files: List[str],
+    all_content: Dict[str, str],
+) -> Set[Tuple[str, str]]:
+    """Build (source_file, target_file) pairs from AST import analysis."""
+    pairs: Set[Tuple[str, str]] = set()
+    for fp in all_files:
+        content = all_content.get(fp, '')
+        if not content:
+            continue
+        targets = extract_import_targets(fp, content, all_files)
+        for tgt in targets:
+            pairs.add((fp, tgt))
+    return pairs
+
+
 # ── Edge type colour map ─────────────────────────────────────────
 EDGE_COLORS = {
     EdgeType.CALL:             '#2563eb',
@@ -331,6 +418,7 @@ def _render_svg(
     edge_type_counts: Dict[str, int],
     pkg_info: Dict[str, PackageInfo],
     file_to_pkg: Dict[str, str],
+    dropped_edges: int = 0,
 ):
     total_defs = sum(len(d) for d in all_defs.values())
     total_refs = sum(len(r) for r in all_refs.values())
@@ -356,6 +444,7 @@ def _render_svg(
                 f'{total_cross} cross-file edges  |  '
                 f'{len(edge_type_counts)} edge types  |  '
                 f'{len(pkg_info)} packages'
+                + (f'  |  {dropped_edges} false positives filtered' if dropped_edges else '')
             ),
             'labelloc': 't',
             'labeljust': 'c',
@@ -726,6 +815,40 @@ def main():
     total_defs = sum(len(d) for d in all_defs.values())
     print(f'  Extracted {total_defs} definitions from {len(all_defs)} files in {time.time()-t2:.2f}s')
 
+    # Phase 3.5: Build import visibility set
+    t25 = time.time()
+    import_file_pairs = build_import_file_pairs_from_ast(all_files, all_content)
+
+    # Build file-to-package map for visibility check (package-level imports)
+    vis_pkg_map = build_visibility_pkg_map(
+        set(all_files),
+        os.path.join(_SCRIPT_DIR, 'src'),
+    )
+    # The map is keyed by repo-relative paths (historepo_ai/src/...) but
+    # build_visibility_pkg_map expects paths relative to repo_root.
+    # Re-key using the full repo-relative paths.
+    _vis_pkg_map_full: Dict[str, Optional[str]] = {}
+    for fp in all_files:
+        if 'src/' in fp:
+            idx = fp.index('src/')
+            prefix = fp[:idx]
+            pkg_entry = vis_pkg_map.get(fp)
+            if pkg_entry is None:
+                # Try relative key
+                rel_key = fp[idx + len('src/'):]
+                pkg_entry_rel = vis_pkg_map.get(rel_key)
+                if pkg_entry_rel:
+                    pkg_entry = prefix + 'src/' + pkg_entry_rel
+            elif not pkg_entry.startswith(prefix):
+                pkg_entry = prefix + 'src/' + pkg_entry
+            _vis_pkg_map_full[fp] = pkg_entry
+        else:
+            _vis_pkg_map_full[fp] = vis_pkg_map.get(fp)
+
+    print(f'  Built import visibility set: {len(import_file_pairs)} import pairs, '
+          f'{sum(1 for v in _vis_pkg_map_full.values() if v is not None)} package entries '
+          f'in {time.time()-t25:.2f}s')
+
     # Phase 4: Extract references
     t3 = time.time()
     all_refs: Dict[str, List[SymbolRef]] = {}
@@ -744,18 +867,33 @@ def main():
     print(f'  Extracted {total_refs} references from {processed} files in {time.time()-t3:.2f}s')
     print()
 
-    # Phase 5: Classify edges
+    # Phase 5: Classify edges (with import visibility filtering)
     edge_type_counts: Dict[str, int] = defaultdict(int)
     cross_file_edges: Dict[Tuple[str, str], Dict[str, List[SymbolRef]]] = \
         defaultdict(lambda: defaultdict(list))
     intra_file_counts: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
 
+    dropped_count = 0
+    dropped_by_type: Dict[str, int] = defaultdict(int)
+    dropped_names: Dict[str, int] = defaultdict(int)
+
     for fp in all_files:
         for r in all_refs.get(fp, []):
-            edge_type_counts[r.edge_type] += 1
             if r.target_file:
+                # ── Import Visibility Check ──────────────────────────
+                if not _has_import_visibility(
+                    fp, r.target_file,
+                    import_file_pairs, _vis_pkg_map_full,
+                ):
+                    dropped_count += 1
+                    dropped_by_type[r.edge_type] += 1
+                    dropped_names[r.name] += 1
+                    continue
+
+                edge_type_counts[r.edge_type] += 1
                 cross_file_edges[(fp, r.target_file)][r.edge_type].append(r)
             else:
+                edge_type_counts[r.edge_type] += 1
                 intra_file_counts[fp][r.edge_type] += 1
 
     total_cross = sum(
@@ -766,6 +904,25 @@ def main():
         sum(v for v in et.values())
         for et in intra_file_counts.values()
     )
+
+    # Report filter stats
+    if dropped_count:
+        print('=' * 120)
+        print(' IMPORT VISIBILITY FILTER')
+        print('=' * 120)
+        print(f'  Dropped {dropped_count} false-positive cross-file edges')
+        print(f'  Accepted {total_cross} cross-file edges')
+        drop_pct = 100 * dropped_count / (total_cross + dropped_count)
+        print(f'  Drop rate: {drop_pct:.1f}%')
+        print()
+        print('  Drops by edge type:')
+        for et, c in sorted(dropped_by_type.items(), key=lambda x: -x[1]):
+            print(f'    {et:20s}: {c:5d}')
+        print()
+        print('  Top 10 dropped symbol names:')
+        for name, c in sorted(dropped_names.items(), key=lambda x: -x[1])[:10]:
+            print(f'    {name:30s}: {c:5d}')
+        print()
 
     # ── Console report ───────────────────────────────────────────
     print('=' * 120)
@@ -866,6 +1023,7 @@ def main():
         all_files, all_defs, all_refs, all_content,
         cross_file_edges, edge_type_counts,
         pkg_info, file_to_pkg,
+        dropped_edges=dropped_count,
     )
 
 
