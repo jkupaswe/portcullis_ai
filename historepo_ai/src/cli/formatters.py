@@ -111,7 +111,37 @@ _TYPE_LABEL = {
 }
 
 
+def _format_greenfield_finding(f: Finding) -> str:
+    """Compact rendering for collapsed greenfield boundary findings."""
+    lines: List[str] = []
+    lines.append("NEW PACKAGE DEPENDENCIES -- INFO")
+
+    pkg = f.evidence.get("source_package", "?")
+    total = f.evidence.get("total_imports", 0)
+    target_packages = f.evidence.get("target_packages", {})
+
+    lines.append(f"  New package `{pkg}` established {total} cross-package dependencies")
+
+    # Sort targets by count descending, cap at 5
+    sorted_targets = sorted(target_packages.items(), key=lambda x: -x[1])
+    top_5 = sorted_targets[:5]
+    remainder = len(sorted_targets) - 5
+
+    target_parts = [f"{t} ({c})" for t, c in top_5]
+    target_line = ", ".join(target_parts)
+    if remainder > 0:
+        target_line += f", and {remainder} others"
+
+    lines.append(f"  Targets: {target_line}")
+
+    return '\n'.join(lines)
+
+
 def _format_one_finding(f: Finding, suppressed: bool = False) -> str:
+    # Special rendering for collapsed greenfield summaries
+    if f.evidence.get("greenfield_collapse") and not suppressed:
+        return _format_greenfield_finding(f)
+
     type_label = _TYPE_LABEL.get(f.finding_type, f.finding_type.upper())
     sev_label = _SEVERITY_LABEL.get(f.severity, f.severity.upper())
     lines: List[str] = []

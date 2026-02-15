@@ -23,7 +23,11 @@ from cli.formatters import Finding, GateReport
 from cli.analyzers import (
     extract_ignore_directives_from_content,
     apply_suppressions,
+    collapse_greenfield_boundaries,
+    filter_established_package_boundaries,
+    _identify_greenfield_packages,
 )
+from cli.formatters import format_json, format_text
 
 
 # ============================================================
@@ -622,3 +626,217 @@ class TestGateReport:
         assert report.should_fail("low") is True
         assert report.should_fail("high") is False
         assert report.should_fail("critical") is False
+
+
+# ============================================================
+# Layer 8: Greenfield boundary collapse
+# ============================================================
+
+class TestGreenfieldCollapse:
+
+    def test_greenfield_package_boundaries_collapse(self):
+        """26 boundary findings from a new package collapse into 1 INFO summary."""
+        raw_findings = []
+        targets = (
+            ["cli"] * 15
+            + ["services.graph"] * 2
+            + ["models"] * 2
+            + ["services.scip"] * 2
+            + ["services.extractors.languages"] * 2
+            + ["services"] * 1
+            + ["services.git"] * 1
+            + ["config"] * 1
+        )
+        for i, tgt in enumerate(targets):
+            raw_findings.append(Finding(
+                finding_type="boundary_violation",
+                severity="medium",
+                title=f"New cross-package dependency: historepo_ai.src.cli -> {tgt}",
+                description=f"New cross-package dependency.",
+                file_path=f"src/cli/file{i}.py",
+                line_number=i + 1,
+                evidence={
+                    "source_package": "historepo_ai.src.cli",
+                    "target_package": tgt,
+                    "forward_edges": 0,
+                    "reverse_edges": 0,
+                    "import_line": f"from {tgt} import something",
+                },
+            ))
+
+        # Edge matrix with NO outgoing edges from "historepo_ai.src.cli" (greenfield)
+        edge_matrix = {
+            ("services", "models"): 47,
+            ("models", "services.graph"): 12,
+        }
+
+        result = collapse_greenfield_boundaries(raw_findings, edge_matrix)
+        assert len(result) == 1
+        assert result[0].severity == "info"
+        assert result[0].evidence["greenfield_collapse"] is True
+        assert result[0].evidence["total_imports"] == 26
+        assert "historepo_ai.src.cli" in result[0].title
+
+    def test_established_package_boundaries_not_collapsed(self):
+        """Boundary findings from established packages keep original severity."""
+        raw_findings = [
+            Finding(
+                finding_type="boundary_violation",
+                severity="medium",
+                title="New cross-package dependency: models -> cli",
+                description="...",
+                evidence={
+                    "source_package": "models",
+                    "target_package": "cli",
+                    "forward_edges": 0,
+                    "reverse_edges": 0,
+                },
+            ),
+        ]
+
+        # Edge matrix WHERE "models" has existing outgoing edges (established)
+        edge_matrix = {
+            ("models", "services.graph"): 12,
+            ("models", "services.scip"): 8,
+        }
+
+        result = collapse_greenfield_boundaries(raw_findings, edge_matrix)
+        assert len(result) == 1
+        assert result[0].severity == "medium"  # NOT collapsed
+
+    def test_high_severity_never_collapses(self):
+        """Reverse direction findings from greenfield packages stay HIGH."""
+        raw_findings = [
+            Finding(
+                finding_type="boundary_violation",
+                severity="high",
+                title="Reverse dependency",
+                description="...",
+                evidence={"source_package": "cli", "target_package": "models"},
+            ),
+            Finding(
+                finding_type="boundary_violation",
+                severity="medium",
+                title="New cross-package dependency",
+                description="...",
+                evidence={
+                    "source_package": "cli",
+                    "target_package": "models",
+                    "forward_edges": 0,
+                    "reverse_edges": 0,
+                },
+            ),
+        ]
+
+        edge_matrix = {}  # cli is greenfield
+
+        result = collapse_greenfield_boundaries(raw_findings, edge_matrix)
+        # HIGH finding passes through, MEDIUM collapses
+        assert len(result) == 2
+        high_findings = [f for f in result if f.severity == "high"]
+        info_findings = [f for f in result if f.severity == "info"]
+        assert len(high_findings) == 1
+        assert len(info_findings) == 1
+
+    def test_format_text_greenfield_collapse(self):
+        """Collapsed greenfield finding renders as compact summary, not 26 blocks."""
+        finding = Finding(
+            finding_type="boundary_violation",
+            severity="info",
+            title="New package `cli` established 26 cross-package dependencies",
+            description="across 5 target packages",
+            evidence={
+                "greenfield_collapse": True,
+                "source_package": "cli",
+                "total_imports": 26,
+                "target_packages": {
+                    "cli": 15, "services.graph": 2, "models": 2,
+                    "services.scip": 2, "services.extractors.languages": 2,
+                    "services": 1,
+                },
+            },
+        )
+        report = GateReport(findings=[finding], suppressed_findings=[], drift={}, metadata={})
+        output = format_text(report)
+
+        assert "NEW PACKAGE DEPENDENCIES" in output
+        assert "26 cross-package dependencies" in output
+        assert "services.graph" in output
+        # Should NOT contain 26 separate finding blocks
+        assert output.count("BOUNDARY VIOLATION") == 0
+
+    def test_renamed_package_not_greenfield(self):
+        """A package renamed in the same PR should NOT collapse — it has history."""
+        raw_findings = [
+            Finding(
+                finding_type="boundary_violation",
+                severity="medium",
+                title="New cross-package dependency",
+                description="...",
+                evidence={
+                    "source_package": "cli_utils",
+                    "target_package": "models",
+                    "forward_edges": 0,
+                    "reverse_edges": 0,
+                },
+            ),
+            Finding(
+                finding_type="boundary_violation",
+                severity="medium",
+                title="New cross-package dependency",
+                description="...",
+                evidence={
+                    "source_package": "cli_utils",
+                    "target_package": "services",
+                    "forward_edges": 0,
+                    "reverse_edges": 0,
+                },
+            ),
+        ]
+
+        # Edge matrix has edges from the OLD package name "utils" (pre-rename)
+        # but nothing from "cli_utils" (new name)
+        edge_matrix = {
+            ("utils", "models"): 15,
+            ("utils", "services"): 8,
+        }
+
+        # Rename mapping: new_name -> old_name
+        renamed_packages = {"cli_utils": "utils"}
+
+        result = collapse_greenfield_boundaries(raw_findings, edge_matrix, renamed_packages)
+        # Should NOT collapse — "cli_utils" is really "utils" renamed, which has edges
+        assert len(result) == 2
+        assert all(f.severity == "medium" for f in result)
+
+    def test_format_text_caps_target_packages_at_5(self):
+        """When a greenfield package imports from >5 targets, cap the list."""
+        finding = Finding(
+            finding_type="boundary_violation",
+            severity="info",
+            title="New package `sdk` established 40 cross-package dependencies",
+            description="across 8 target packages",
+            evidence={
+                "greenfield_collapse": True,
+                "source_package": "sdk",
+                "total_imports": 40,
+                "target_packages": {
+                    "services.graph": 12, "models": 8, "services.scip": 4,
+                    "utils": 3, "config": 2, "services.temporal": 2,
+                    "services.git": 1, "server": 1,
+                },
+            },
+        )
+        report = GateReport(findings=[finding], suppressed_findings=[], drift={}, metadata={})
+        output = format_text(report)
+
+        # Top 5 by count should appear
+        assert "services.graph (12)" in output
+        assert "models (8)" in output
+        assert "services.scip (4)" in output
+        assert "utils (3)" in output
+        assert "config (2)" in output
+        # Remaining 3 should be collapsed
+        assert "and 3 others" in output
+        # These should NOT appear as individual entries
+        assert "server (1)" not in output

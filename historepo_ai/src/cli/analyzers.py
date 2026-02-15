@@ -580,15 +580,19 @@ def detect_boundary_violations(
 
     findings = []
 
-    # Build cross-package edge matrix from the graph
+    # Build cross-package edge matrix from the graph, representing the BASE state.
+    # Exclude edges originating from files that are NEW in this diff, so the matrix
+    # reflects only pre-existing boundaries (greenfield detection depends on this).
     edge_matrix: Dict[Tuple[str, str], int] = defaultdict(int)
     diff_packages: Set[str] = set()
 
+    new_files: Set[str] = set()
     for fd in file_diffs:
         pkg = _get_package_for_file(fd.effective_path)
         diff_packages.add(pkg)
+        if fd.status == "added":
+            new_files.add(fd.effective_path)
 
-    # Only compute for packages involved in the diff (optimization)
     for source, target, data in graph.iter_dependencies():
         source_data = graph.get_symbol(source)
         target_data = graph.get_symbol(target)
@@ -598,6 +602,10 @@ def detect_boundary_violations(
 
         source_file = source_data.get('file_path', '')
         target_file = target_data.get('file_path', '')
+
+        # Skip edges from files added in this diff — they don't exist in the base
+        if source_file in new_files:
+            continue
 
         source_pkg = _get_package_for_file(source_file)
         target_pkg = _get_package_for_file(target_file)
@@ -720,7 +728,194 @@ def detect_boundary_violations(
                             },
                         ))
 
+    # Post-process: collapse greenfield noise and filter established-to-established
+    renamed_packages = _build_rename_map(file_diffs)
+    greenfield_packages = _identify_greenfield_packages(findings, edge_matrix, renamed_packages)
+    findings = collapse_greenfield_boundaries(findings, edge_matrix, renamed_packages)
+    findings = filter_established_package_boundaries(findings, edge_matrix, greenfield_packages)
+
     return findings
+
+
+# ============================================================
+# GREENFIELD PACKAGE COLLAPSE
+# ============================================================
+
+def _build_rename_map(file_diffs: List[FileDiff]) -> Dict[str, str]:
+    """Build new_package -> old_package map from renamed files in the diff."""
+    renamed_packages: Dict[str, str] = {}
+    for fd in file_diffs:
+        if fd.status == "renamed" and fd.old_path and fd.new_path:
+            old_pkg = _get_package_for_file(fd.old_path)
+            new_pkg = _get_package_for_file(fd.new_path)
+            if old_pkg != new_pkg:
+                renamed_packages[new_pkg] = old_pkg
+    return renamed_packages
+
+
+def _identify_greenfield_packages(
+    findings: List[Finding],
+    edge_matrix: Dict[Tuple[str, str], int],
+    renamed_packages: Optional[Dict[str, str]] = None,
+) -> Set[str]:
+    """Return the set of source packages that are greenfield (zero outgoing edges in base)."""
+    renamed_packages = renamed_packages or {}
+    greenfield: Set[str] = set()
+
+    # Collect all source packages from boundary findings
+    source_packages: Set[str] = set()
+    for f in findings:
+        if f.finding_type == "boundary_violation":
+            src_pkg = f.evidence.get("source_package", "")
+            if src_pkg:
+                source_packages.add(src_pkg)
+
+    for pkg in source_packages:
+        lookup_pkg = renamed_packages.get(pkg, pkg)
+        has_outgoing = any(
+            count > 0
+            for (src, _tgt), count in edge_matrix.items()
+            if src == lookup_pkg
+        )
+        if not has_outgoing:
+            greenfield.add(pkg)
+
+    return greenfield
+
+
+def collapse_greenfield_boundaries(
+    findings: List[Finding],
+    edge_matrix: Dict[Tuple[str, str], int],
+    renamed_packages: Optional[Dict[str, str]] = None,
+) -> List[Finding]:
+    """
+    Collapse boundary findings from greenfield packages into single summary findings.
+
+    A greenfield package has ZERO outgoing edges in the base edge matrix.
+    HIGH severity findings are never collapsed.
+    """
+    renamed_packages = renamed_packages or {}
+
+    # Identify greenfield source packages
+    greenfield = _identify_greenfield_packages(findings, edge_matrix, renamed_packages)
+
+    if not greenfield:
+        return findings
+
+    # Separate: high-sev pass through, greenfield mediums get grouped, rest pass through
+    result: List[Finding] = []
+    greenfield_groups: Dict[str, List[Finding]] = defaultdict(list)
+
+    for f in findings:
+        if f.finding_type != "boundary_violation":
+            result.append(f)
+            continue
+
+        src_pkg = f.evidence.get("source_package", "")
+
+        # HIGH severity never collapses
+        if f.severity == "high":
+            result.append(f)
+            continue
+
+        if src_pkg in greenfield:
+            greenfield_groups[src_pkg].append(f)
+        else:
+            result.append(f)
+
+    # Create one summary finding per greenfield package
+    for pkg, group in greenfield_groups.items():
+        target_counts: Dict[str, int] = defaultdict(int)
+        collapsed_findings = []
+        for f in group:
+            tgt = f.evidence.get("target_package", "unknown")
+            target_counts[tgt] += 1
+            collapsed_findings.append({
+                "file": f.file_path,
+                "line": f.line_number,
+                "import": f.evidence.get("import_line", ""),
+                "target_package": tgt,
+            })
+
+        total_imports = len(group)
+        target_count = len(target_counts)
+
+        # Sort targets by count descending
+        sorted_targets = sorted(target_counts.items(), key=lambda x: -x[1])
+        target_summary = ", ".join(f"{t} ({c})" for t, c in sorted_targets)
+
+        result.append(Finding(
+            finding_type="boundary_violation",
+            severity="info",
+            title=f"New package `{pkg}` established {total_imports} cross-package dependencies",
+            description=(
+                f"across {target_count} target package{'s' if target_count != 1 else ''}: "
+                f"{target_summary}"
+            ),
+            file_path=None,
+            evidence={
+                "greenfield_collapse": True,
+                "source_package": pkg,
+                "total_imports": total_imports,
+                "target_packages": dict(target_counts),
+                "collapsed_findings": collapsed_findings,
+            },
+        ))
+
+    return result
+
+
+def filter_established_package_boundaries(
+    findings: List[Finding],
+    edge_matrix: Dict[Tuple[str, str], int],
+    greenfield_packages: Set[str],
+) -> List[Finding]:
+    """
+    For boundary findings from established packages:
+    - If target is also established AND edges already exist between them: drop
+    - If target is greenfield: keep at MEDIUM
+    - HIGH severity always passes through
+    """
+    result: List[Finding] = []
+
+    for f in findings:
+        if f.finding_type != "boundary_violation":
+            result.append(f)
+            continue
+
+        # Already-collapsed greenfield summaries pass through
+        if f.evidence.get("greenfield_collapse"):
+            result.append(f)
+            continue
+
+        # HIGH always passes
+        if f.severity == "high":
+            result.append(f)
+            continue
+
+        src_pkg = f.evidence.get("source_package", "")
+        tgt_pkg = f.evidence.get("target_package", "")
+
+        # Source is greenfield — already handled by collapse, but just in case
+        if src_pkg in greenfield_packages:
+            result.append(f)
+            continue
+
+        # Source is established
+        if tgt_pkg in greenfield_packages:
+            # Established importing from greenfield — real risk signal, keep MEDIUM
+            result.append(f)
+        else:
+            # Established importing from established — check if edges exist
+            existing = edge_matrix.get((src_pkg, tgt_pkg), 0) + edge_matrix.get((tgt_pkg, src_pkg), 0)
+            if existing > 0:
+                # Adding to an existing relationship — not a new boundary, drop
+                pass
+            else:
+                # Genuinely new boundary between two established packages — keep
+                result.append(f)
+
+    return result
 
 
 # ============================================================
