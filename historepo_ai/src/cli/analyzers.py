@@ -544,12 +544,30 @@ _TS_TYPE_IMPORT_RE = re.compile(r'^\s*import\s+type\s+')
 
 
 def _get_package_for_file(file_path: str) -> str:
-    """Determine a file's package from its path."""
+    """Determine a file's package from its path.
+
+    Strips common source prefixes to produce clean package names.
+    Handles repo-rooted paths like ``historepo_ai/src/cli/foo.py`` →
+    ``cli`` and direct ``src/cli/foo.py`` → ``cli``.
+    """
     path = file_path
-    for prefix in ("src/", "web/src/", "lib/"):
-        if path.startswith(prefix):
-            path = path[len(prefix):]
-            break
+
+    # Strip leading repo-name directory (e.g. "historepo_ai/" or "my_project/")
+    # Heuristic: if the first component contains no dots and is followed by "src/",
+    # strip both.  Otherwise just try the standard prefixes.
+    parts = path.split("/")
+    if len(parts) >= 3 and parts[1] == "src":
+        # "historepo_ai/src/cli/foo.py" → "cli/foo.py"
+        path = "/".join(parts[2:])
+    elif len(parts) >= 2 and parts[0] == "src":
+        # "src/cli/foo.py" → "cli/foo.py"
+        path = "/".join(parts[1:])
+    else:
+        # Fallback: try well-known prefixes
+        for prefix in ("src/", "web/src/", "lib/"):
+            if path.startswith(prefix):
+                path = path[len(prefix):]
+                break
 
     parts = path.split("/")
     if len(parts) <= 1:
