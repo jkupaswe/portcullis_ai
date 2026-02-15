@@ -78,6 +78,13 @@ except ImportError:
     SymbolNameResolver = None
     ResolvedSymbolInfo = None
     SymbolCategory = None
+
+# Import visibility check for cross-file edge filtering
+from services.graph.import_visibility import (
+    build_file_to_package_map,
+    build_import_file_pairs,
+    ImportVisibilityFilter,
+)
     
 # SCIP SymbolRole bit flags
 class SCIPSymbolRole:
@@ -581,7 +588,35 @@ class DependencyTracker:
                     f"{len(source_roots)} source roots"
                 )
 
-        # ==================== PASS 2: Create Edges from References ====================
+        # ==================== PASS 2a: Build Import Visibility Set ====================
+        # Pre-scan all documents for SCIP ROLE_IMPORT occurrences to build
+        # the (source_file, target_file) pairs that have import relationships.
+        # This MUST complete before Pass 2b so the visibility check has a
+        # complete world-view of all import edges.
+        all_file_paths = set()
+        for doc in index.get("documents", []):
+            fp = doc.get("relative_path", "")
+            if fp:
+                all_file_paths.add(fp)
+
+        file_to_package_map = build_file_to_package_map(all_file_paths, repo_root)
+        import_file_pairs = build_import_file_pairs(
+            index, graph, is_definition, canonicalize_scip_id,
+        )
+
+        logger.info(
+            f"[IMPORT_FILTER] Pre-scan complete: "
+            f"{len(import_file_pairs)} import file pairs from "
+            f"{len(all_file_paths)} files, "
+            f"{sum(1 for v in file_to_package_map.values() if v is not None)} "
+            f"files with package entries"
+        )
+
+        visibility_filter = ImportVisibilityFilter(
+            import_file_pairs, file_to_package_map,
+        )
+
+        # ==================== PASS 2b: Create Edges from References ====================
         previous_file_path = None
         for doc in index.get("documents", []):
             file_path = doc.get("relative_path", "")
@@ -704,6 +739,33 @@ class DependencyTracker:
 
                 telemetry.record_classification(dep_type, classification_source)
 
+                # ── Import Visibility Check ─────────────────────────────
+                # For cross-file non-import edges: verify that an import
+                # relationship exists between the source and target files.
+                # Import edges pass through unconditionally.
+                if dep_type == EdgeType.IMPORT:
+                    # Update visibility set for tree-sitter-classified imports
+                    target_data = graph.get_symbol(target_symbol)
+                    if target_data:
+                        target_file_resolved = target_data.get("file_path", "")
+                        if target_file_resolved and file_path != target_file_resolved:
+                            import_file_pairs.add((file_path, target_file_resolved))
+                elif file_path:
+                    # Non-import cross-file edge: check visibility
+                    target_data = graph.get_symbol(target_symbol)
+                    target_file_resolved = (
+                        target_data.get("file_path", "") if target_data else ""
+                    )
+                    if target_file_resolved and file_path != target_file_resolved:
+                        display_name = graph._extract_display_name(target_symbol)
+                        if not visibility_filter.check(
+                            file_path,
+                            target_file_resolved,
+                            dep_type,
+                            symbol_name=display_name,
+                        ):
+                            continue
+
                 # Add edge: caller -> callee
                 graph.add_dependency(
                     source_symbol=source_symbol,
@@ -725,6 +787,9 @@ class DependencyTracker:
                 f"misses={scope_resolver_misses} (fell back to heuristic)"
             )
         telemetry.log_summary(logger, repo_root=repo_root)
+
+        # Log import visibility filter summary (Tier 1 — always on)
+        visibility_filter.log_summary(logger)
 
         # Log bare symbol resolution telemetry
         if bare_resolved_count or bare_dropped_count or bare_no_table_count:
