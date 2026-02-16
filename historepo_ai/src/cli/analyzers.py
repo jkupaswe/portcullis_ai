@@ -20,6 +20,57 @@ logger = logging.getLogger(__name__)
 # Active edge types that indicate real usage (for Chesterton's fence)
 ACTIVE_EDGE_TYPES = {"call", "import", "argument", "instantiation", "inheritance"}
 
+# Symbol kinds considered architectural (useful as dependent names)
+_ARCHITECTURAL_KINDS = {"class", "function", "method", "module"}
+
+
+def _resolve_dependent_names(graph, symbol_ids: List[str], limit: int = 5) -> List[str]:
+    """Resolve dependent symbol IDs to unique, human-useful display names.
+
+    Prefers architectural symbols (functions, classes, methods) over variables.
+    Qualifies names with the file stem when needed for context.
+    Deduplicates and filters out raw SCIP fragments that aren't human-readable.
+    """
+    seen: Set[str] = set()
+    result: List[str] = []
+
+    # Sort: architectural symbols first, then by display name
+    def _sort_key(sid: str):
+        data = graph.get_symbol(sid)
+        kind = data.get("kind", "unknown") if data else "unknown"
+        is_arch = kind in _ARCHITECTURAL_KINDS
+        return (0 if is_arch else 1, graph.get_display_name(sid))
+
+    sorted_ids = sorted(symbol_ids, key=_sort_key)
+
+    for sid in sorted_ids:
+        if len(result) >= limit:
+            break
+
+        data = graph.get_symbol(sid)
+        name = graph.get_display_name(sid)
+        if not name or name == sid:
+            continue
+
+        # Skip names that are raw SCIP fragments (contain backticks or /)
+        if '`' in name or '/' in name:
+            continue
+
+        # Qualify with file stem for context
+        file_path = data.get("file_path", "") if data else ""
+        if file_path:
+            stem = os.path.splitext(os.path.basename(file_path))[0]
+            qualified = f"`{stem}.{name}`"
+        else:
+            qualified = f"`{name}`"
+
+        if qualified in seen:
+            continue
+        seen.add(qualified)
+        result.append(qualified)
+
+    return result
+
 # Suppressible finding types
 SUPPRESSIBLE_TYPES = {
     "circular_dependency", "hotspot", "revert",
@@ -149,9 +200,9 @@ def detect_hotspot_mods(
             else:
                 severity = "low"
 
-            # Get dependent names
+            # Get dependent names (deduplicated, architectural-first)
             dependents = graph.get_dependents(sym.symbol_id)
-            dep_names = [graph.get_display_name(d) for d in dependents[:5]]
+            dep_names = _resolve_dependent_names(graph, dependents, limit=5)
 
             findings.append(Finding(
                 finding_type="hotspot",
@@ -378,7 +429,7 @@ def detect_chesterton_fences(
 
         reported_ids.add(sym.symbol_id)
 
-        dep_names = [graph.get_display_name(d) for d in active_dependents[:10]]
+        dep_names = _resolve_dependent_names(graph, active_dependents, limit=10)
         count = len(active_dependents)
 
         severity = "critical" if count > 5 else "high"
@@ -450,7 +501,7 @@ def detect_breaking_changes(
                 else:
                     severity = "low"
 
-                dep_names = [graph.get_display_name(d) for d in dependents[:5]]
+                dep_names = _resolve_dependent_names(graph, dependents, limit=5)
 
                 findings.append(Finding(
                     finding_type="breaking",
@@ -549,19 +600,33 @@ def _get_package_for_file(file_path: str) -> str:
     Strips common source prefixes to produce clean package names.
     Handles repo-rooted paths like ``historepo_ai/src/cli/foo.py`` →
     ``cli`` and direct ``src/cli/foo.py`` → ``cli``.
+    Also handles ``historepo_ai/tests/test_foo.py`` → ``tests``.
     """
     path = file_path
 
-    # Strip leading repo-name directory (e.g. "historepo_ai/" or "my_project/")
-    # Heuristic: if the first component contains no dots and is followed by "src/",
-    # strip both.  Otherwise just try the standard prefixes.
+    # Well-known source/test directory names that should NOT be treated as
+    # a repo-name prefix.  If parts[0] is one of these, we strip it and stop.
+    _SOURCE_DIRS = {"src", "lib", "web", "tests", "test", "scripts"}
+
     parts = path.split("/")
-    if len(parts) >= 3 and parts[1] == "src":
-        # "historepo_ai/src/cli/foo.py" → "cli/foo.py"
-        path = "/".join(parts[2:])
-    elif len(parts) >= 2 and parts[0] == "src":
+
+    if len(parts) >= 2 and parts[0] in _SOURCE_DIRS:
         # "src/cli/foo.py" → "cli/foo.py"
-        path = "/".join(parts[1:])
+        # "tests/unit/test_foo.py" → "unit/test_foo.py"  (but we keep "tests" — see below)
+        if parts[0] == "src":
+            path = "/".join(parts[1:])
+        else:
+            # For tests/, keep the directory itself as the package root
+            path = "/".join(parts)
+    elif len(parts) >= 3 and '.' not in parts[0]:
+        # First component looks like a repo/project name (e.g. "historepo_ai").
+        # Strip it, then strip "src" if it follows.
+        if parts[1] == "src":
+            # "historepo_ai/src/cli/foo.py" → "cli/foo.py"
+            path = "/".join(parts[2:])
+        else:
+            # "historepo_ai/tests/test_foo.py" → "tests/test_foo.py"
+            path = "/".join(parts[1:])
     else:
         # Fallback: try well-known prefixes
         for prefix in ("src/", "web/src/", "lib/"):
@@ -631,7 +696,11 @@ def detect_boundary_violations(
         if source_pkg != target_pkg:
             edge_matrix[(source_pkg, target_pkg)] += 1
 
-    # Scan added lines in diff for new imports
+    # Scan added lines in diff for new imports.
+    # Track (source_pkg, target_pkg) pairs per sub-detection to avoid duplicate
+    # findings when multiple import lines in the same file target the same package.
+    seen_boundaries: Set[Tuple[str, str]] = set()
+
     for fd in file_diffs:
         if fd.is_deletion:
             continue
@@ -678,6 +747,12 @@ def detect_boundary_violations(
                             continue
 
                 if target_pkg and target_pkg != source_pkg and target_pkg != "root":
+                    # Deduplicate: only one finding per (source, target) pair
+                    boundary_key = (source_pkg, target_pkg)
+                    if boundary_key in seen_boundaries:
+                        continue
+                    seen_boundaries.add(boundary_key)
+
                     forward = edge_matrix.get((source_pkg, target_pkg), 0)
                     reverse = edge_matrix.get((target_pkg, source_pkg), 0)
 

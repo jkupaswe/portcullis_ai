@@ -99,8 +99,14 @@ class TreeSitterExtractor(BaseExtractor):
     # ==================== Helper Methods ====================
     
     def _get_text(self, node, code: str) -> str:
-        """Get the text content of a node."""
-        return code[node.start_byte:node.end_byte]
+        """Get the text content of a node.
+
+        Tree-sitter reports byte offsets into the UTF-8 encoded source.
+        We must slice the *bytes*, not the Python str, to avoid misalignment
+        when the source contains multi-byte characters (e.g. em-dash, box
+        drawing chars).
+        """
+        return code.encode("utf-8")[node.start_byte:node.end_byte].decode("utf-8", errors="replace")
     
     def _find_child_by_type(self, node, type_name: str):
         """Find first child node with given type."""

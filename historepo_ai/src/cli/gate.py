@@ -149,6 +149,7 @@ def _build_graph_from_index(index) -> 'RustworkxDependencyGraph':
     that works directly with the Index dataclass.
     """
     from services.graph.dependency_graph import RustworkxDependencyGraph
+    from services.scip.scip_symbol_parser import extract_display_name
     from models.scip_schemas import SymbolRole
 
     graph = RustworkxDependencyGraph(commit_hash=index.commit_hash)
@@ -168,11 +169,10 @@ def _build_graph_from_index(index) -> 'RustworkxDependencyGraph':
 
             symbol_files[occ.symbol] = doc.relative_path
 
-            # Get symbol info for display name
-            sym_info = doc.get_symbol_info(occ.symbol)
-            display_name = ""
-            if sym_info:
-                display_name = sym_info.display_name or ""
+            # Always derive display name from the SCIP symbol ID via the
+            # type-first parser.  The protobuf's SymbolInformation.display_name
+            # field is frequently truncated by scip-python, so we never trust it.
+            display_name = extract_display_name(occ.symbol)
 
             graph.add_symbol(
                 symbol_id=occ.symbol,
