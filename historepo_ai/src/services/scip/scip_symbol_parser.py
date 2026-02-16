@@ -329,6 +329,116 @@ def get_symbol_type_value(scip_id: str) -> str:
     return symbol_type.value
 
 
+def get_enclosing_scope(symbol_id: str) -> Optional[str]:
+    """
+    Return the SCIP symbol ID of the enclosing scope.
+
+    Structural rules (apply to both scip-python and scip-typescript):
+    - Method `...ClassName#method().`  → class `...ClassName#`
+    - Class  `...module`/ClassName#`   → module `...module`/`
+    - Function `...module`/func().`    → module `...module`/`
+    - Module `...module`/`             → None (top-level)
+    - Parameter `...method().(param)`  → None (filtered at ingestion)
+
+    Implementation:
+    1. If ends with `().(...)` — parameter, return None
+    2. If ends with `().` — method/function:
+       a. Find last `#` before `().` — if found, strip from `#methodName().` → class ID
+       b. If no `#`, find last `/` — strip from `/funcName().` → module ID
+    3. If ends with `#` — class:
+       a. Strip `ClassName#`, find preceding `#` or `/` → enclosing scope ID
+    4. If ends with `/` — module, return None
+
+    Handles:
+    - Nested classes: `Outer#Inner#` → `Outer#`
+    - Backtick-wrapped names: `name-with-dashes`/ (scip-typescript)
+    - Overloaded methods: `method(+1).` (treat `(+N).` same as `().`)
+
+    Returns None for: modules, externals, parameters, malformed IDs.
+    """
+    s = symbol_id.rstrip()
+
+    # Skip non-SCIP symbols
+    if not s or s.startswith("local "):
+        return None
+
+    # 1. Parameter: ends with ')' and has '().(' — skip
+    if s.endswith(')') and '().(' in s:
+        return None
+
+    # Normalize overloaded methods: method(+1). → method().
+    # scip-typescript uses (+N) for overload disambiguation
+    import re
+    s_normalized = re.sub(r'\(\+\d+\)\.$', '().', s)
+
+    # 2. Method or function: ends with '().'
+    if s_normalized.endswith('().'):
+        # Strip the method/function suffix to find enclosing scope
+        # We need to find the name before '().' — could be after '#' (method) or '/' (function)
+        prefix = s_normalized[:-3]  # strip '().'
+
+        # Find the last '#' that is NOT inside backticks
+        # Strategy: scan from right, skip over backtick-quoted segments
+        last_hash = _find_last_delimiter(prefix, '#')
+
+        if last_hash is not None and last_hash >= 0:
+            # Method: enclosing is the class
+            return s[:last_hash + 1]  # Include the '#' to form class ID
+
+        # Function: find last '/'
+        last_slash = _find_last_delimiter(prefix, '/')
+        if last_slash is not None and last_slash >= 0:
+            return s[:last_slash + 1]  # Include '/' to form module ID
+
+        return None
+
+    # 3. Class: ends with '#'
+    if s.endswith('#'):
+        prefix = s[:-1]  # strip trailing '#'
+
+        # Check for nested class: find previous '#' outside backticks
+        last_hash = _find_last_delimiter(prefix, '#')
+        if last_hash is not None and last_hash >= 0:
+            # Nested class: enclosing is outer class
+            return s[:last_hash + 1]
+
+        # Top-level class: find last '/'
+        last_slash = _find_last_delimiter(prefix, '/')
+        if last_slash is not None and last_slash >= 0:
+            return s[:last_slash + 1]  # Module ID
+
+        return None
+
+    # 4. Module: ends with '/'
+    if s.endswith('/'):
+        return None
+
+    return None
+
+
+def _find_last_delimiter(s: str, delimiter: str) -> Optional[int]:
+    """
+    Find the last occurrence of `delimiter` in `s` that is NOT inside
+    a backtick-quoted segment.
+
+    scip-typescript wraps names containing special characters in backticks:
+        `src/services/auth.ts`/AuthService#
+        `src/components/my-component.tsx`/`MyComponent`#render().
+
+    We must not split on delimiters that appear inside backtick quotes.
+    """
+    in_backtick = False
+    last_pos = None
+
+    for i, ch in enumerate(s):
+        if ch == '`':
+            in_backtick = not in_backtick
+        elif ch == delimiter and not in_backtick:
+            last_pos = i
+
+    return last_pos
+
+
 # Export commonly used items
 __all__ = [
     'SymbolType',
@@ -340,4 +450,5 @@ __all__ = [
     'extract_display_name',
     'is_architectural_symbol',
     'get_symbol_type_value',
+    'get_enclosing_scope',
 ]

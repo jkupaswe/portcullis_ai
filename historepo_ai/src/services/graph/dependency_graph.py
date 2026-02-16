@@ -365,10 +365,10 @@ class RustworkxDependencyGraph:
         else:
             self._graph.add_edge(source_idx, target_idx, **edge_data)
         
-        # If inheritance edge, add to inheritance graph
-        if dependency_type == EdgeType.INHERITANCE:
+        # If inheritance or overrides edge, add to inheritance graph
+        if dependency_type in (EdgeType.INHERITANCE, EdgeType.OVERRIDES):
             self._add_to_inheritance_graph(source_symbol, target_symbol)
-        
+
         return True
     
     def _add_to_inheritance_graph(self, child: str, parent: str):
@@ -502,6 +502,148 @@ class RustworkxDependencyGraph:
             current = next_level
         
         return depth
+
+    # ==================== Structural Edge Query Methods ====================
+
+    def get_contained_symbols(self, symbol_id: str) -> List[str]:
+        """
+        Get symbols directly contained by this symbol via CONTAINS edges.
+
+        For a module: returns classes and top-level functions
+        For a class: returns methods and nested functions
+        For a function/method: returns nothing (no containment)
+
+        # TODO(perf): This method is O(E) per call due to edge iteration.
+        # Acceptable for V1 (Deep History) which queries specific hotspots.
+        # For V2, index edges by type at construction time for O(1) lookup.
+        """
+        result = []
+        if symbol_id not in self._symbol_to_idx:
+            return result
+
+        idx = self._symbol_to_idx[symbol_id]
+        if HAS_RUSTWORKX:
+            for succ_idx in self._graph.successor_indices(idx):
+                edge_data = self._graph.get_edge_data(idx, succ_idx)
+                if edge_data and edge_data.get("dependency_type") == EdgeType.CONTAINS:
+                    succ_symbol = self._idx_to_symbol.get(succ_idx)
+                    if succ_symbol:
+                        result.append(succ_symbol)
+        else:
+            for succ_idx in self._graph.successors(idx):
+                edge_data = self._graph.get_edge_data(idx, succ_idx)
+                if edge_data and edge_data.get("dependency_type") == EdgeType.CONTAINS:
+                    succ_symbol = self._idx_to_symbol.get(succ_idx)
+                    if succ_symbol:
+                        result.append(succ_symbol)
+        return result
+
+    def get_container(self, symbol_id: str) -> Optional[str]:
+        """
+        Get the symbol that contains this symbol (its enclosing scope).
+
+        For a method: returns its class
+        For a class: returns its module
+        For a module: returns None
+
+        # TODO(perf): O(E) per call. See get_contained_symbols TODO.
+        """
+        if symbol_id not in self._symbol_to_idx:
+            return None
+
+        idx = self._symbol_to_idx[symbol_id]
+        if HAS_RUSTWORKX:
+            for pred_idx in self._graph.predecessor_indices(idx):
+                edge_data = self._graph.get_edge_data(pred_idx, idx)
+                if edge_data and edge_data.get("dependency_type") == EdgeType.CONTAINS:
+                    return self._idx_to_symbol.get(pred_idx)
+        else:
+            for pred_idx in self._graph.predecessors(idx):
+                edge_data = self._graph.get_edge_data(pred_idx, idx)
+                if edge_data and edge_data.get("dependency_type") == EdgeType.CONTAINS:
+                    return self._idx_to_symbol.get(pred_idx)
+        return None
+
+    def get_overrides(self, method_symbol_id: str) -> List[str]:
+        """
+        Get all methods that override this method (in subclasses).
+
+        Returns symbol_ids of override methods. These are methods
+        where an OVERRIDES edge points FROM the override TO this method.
+
+        # TODO(perf): O(E) per call. See get_contained_symbols TODO.
+        """
+        overrides = []
+        if method_symbol_id not in self._symbol_to_idx:
+            return overrides
+
+        idx = self._symbol_to_idx[method_symbol_id]
+        if HAS_RUSTWORKX:
+            for pred_idx in self._graph.predecessor_indices(idx):
+                edge_data = self._graph.get_edge_data(pred_idx, idx)
+                if edge_data and edge_data.get("dependency_type") == EdgeType.OVERRIDES:
+                    pred_symbol = self._idx_to_symbol.get(pred_idx)
+                    if pred_symbol:
+                        overrides.append(pred_symbol)
+        else:
+            for pred_idx in self._graph.predecessors(idx):
+                edge_data = self._graph.get_edge_data(pred_idx, idx)
+                if edge_data and edge_data.get("dependency_type") == EdgeType.OVERRIDES:
+                    pred_symbol = self._idx_to_symbol.get(pred_idx)
+                    if pred_symbol:
+                        overrides.append(pred_symbol)
+        return overrides
+
+    def get_overridden_method(self, method_symbol_id: str) -> Optional[str]:
+        """
+        Get the base method that this method overrides.
+
+        Returns the symbol_id of the base method, or None if this
+        method doesn't override anything.
+        """
+        if method_symbol_id not in self._symbol_to_idx:
+            return None
+
+        idx = self._symbol_to_idx[method_symbol_id]
+        if HAS_RUSTWORKX:
+            for succ_idx in self._graph.successor_indices(idx):
+                edge_data = self._graph.get_edge_data(idx, succ_idx)
+                if edge_data and edge_data.get("dependency_type") == EdgeType.OVERRIDES:
+                    return self._idx_to_symbol.get(succ_idx)
+        else:
+            for succ_idx in self._graph.successors(idx):
+                edge_data = self._graph.get_edge_data(idx, succ_idx)
+                if edge_data and edge_data.get("dependency_type") == EdgeType.OVERRIDES:
+                    return self._idx_to_symbol.get(succ_idx)
+        return None
+
+    def get_class_methods(self, class_symbol_id: str) -> List[str]:
+        """
+        Get all methods defined in this class.
+
+        Convenience method: filters get_contained_symbols() to
+        only return symbols with kind == "method".
+        """
+        contained = self.get_contained_symbols(class_symbol_id)
+        return [
+            s for s in contained
+            if self.get_symbol(s).get("kind") == "method"
+        ]
+
+    def get_public_api_surface(self, symbol_id: str) -> List[str]:
+        """
+        Get the public API surface of a symbol.
+
+        For a class: public methods and attributes
+        For a module: public classes and functions
+
+        Filters contained symbols by visibility == "public".
+        """
+        contained = self.get_contained_symbols(symbol_id)
+        return [
+            s for s in contained
+            if self.get_symbol(s).get("visibility") == "public"
+        ]
 
     # ==================== Package Graph Methods ====================
 
