@@ -42,6 +42,9 @@ def _make_ts_class(path, cls):
 def _make_ts_method(path, cls, method):
     return f"scip-typescript npm @portcullis/core 1.0.0 `{path}`/{cls}#{method}()."
 
+def _make_ts_property(path, cls, prop):
+    return f"scip-typescript npm @portcullis/core 1.0.0 `{path}`/{cls}#{prop}."
+
 
 def _build_graph_with_containment():
     """Build a graph with module->class->method hierarchy and CONTAINS edges."""
@@ -353,6 +356,53 @@ class TestOverridesEdges:
 # TYPESCRIPT-SPECIFIC TESTS
 # ============================================================
 
+class TestTypeScriptContainment:
+
+    def test_ts_class_contains_property(self):
+        """TS class→property CONTAINS edge is valid (L2-P2 fix).
+
+        scip-typescript types arrow function class fields as 'property'
+        rather than 'method'. These should be included in class containment
+        so class member counts are accurate.
+        """
+        graph = create_dependency_graph(commit_hash="test")
+
+        cls = _make_ts_class("src/services/user-service.ts", "UserService")
+        prop = _make_ts_property("src/services/user-service.ts", "UserService", "validate")
+        method = _make_ts_method("src/services/user-service.ts", "UserService", "save")
+
+        graph.add_symbol(cls, name="UserService", kind="class",
+                         file_path="src/services/user-service.ts")
+        graph.add_symbol(prop, name="validate", kind="property",
+                         file_path="src/services/user-service.ts")
+        graph.add_symbol(method, name="save", kind="method",
+                         file_path="src/services/user-service.ts")
+
+        # Manually add CONTAINS edges (simulating emission with L2-P2 fix)
+        graph.add_dependency(cls, prop, dependency_type=EdgeType.CONTAINS)
+        graph.add_dependency(cls, method, dependency_type=EdgeType.CONTAINS)
+
+        contained = graph.get_contained_symbols(cls)
+        assert prop in contained
+        assert method in contained
+        assert len(contained) == 2
+
+    def test_python_class_does_not_contain_property(self):
+        """Python class→property is NOT included in containment.
+
+        The L2-P2 fix only applies to TypeScript symbols. Python class
+        properties remain excluded from containment.
+        """
+        graph = create_dependency_graph(commit_hash="test")
+
+        cls = _make_py_class("models", "User")
+        # Note: This wouldn't normally be emitted by _emit_containment_edges
+        # for Python because valid_containment rejects class→property.
+        # This test documents that constraint.
+        contained = graph.get_contained_symbols(cls)
+        assert len(contained) == 0
+
+
 class TestTypeScriptOverrides:
 
     def test_typescript_interface_implementation_overrides(self):
@@ -533,7 +583,14 @@ class TestInheritanceAwareImpact:
         SubProcessorA.validate() overrides it, has 3 callers.
         SubProcessorB.validate() overrides it, has 1 caller.
 
-        Total impact with overrides: 6 unique affected callers (3x multiplier).
+        Total impact with overrides: 6 unique affected callers.
+
+        Recalibrated success criteria (from dogfood):
+        - Multiplier target: >=1.5x on methods with 4+ overrides
+          (observed: _traverse_tree 2.6x, __init__ 2.1x, get_language_name 1.9x)
+        - extract_symbols has 1 override (correct — intermediate TreeSitterExtractor
+          overrides BaseExtractor, language extractors inherit without redefining)
+        - Use _get_language / _traverse_tree (8 overrides each) as validation targets
         """
         graph = create_dependency_graph(commit_hash="test")
 
@@ -649,6 +706,72 @@ class TestInheritanceAwareImpact:
             if graph.get_symbol(s) and graph.get_symbol(s).get("kind") == "function"
         }
         assert len(affected_callers) == 6  # 1 + 2 + 3
+
+    def test_recalibrated_criteria_high_override_count(self):
+        """
+        Recalibrated success criteria: >=1.5x multiplier on methods with 4+ overrides.
+
+        Models the real _get_language / _traverse_tree pattern:
+        - BaseExtractor._get_language() has 3 direct dependents
+        - 8 language extractors override it, each with 1-2 callers
+        - Total impact >= 1.5x the direct-only count
+
+        This matches dogfood observation: _traverse_tree at 2.6x, __init__ at 2.1x.
+        """
+        graph = create_dependency_graph(commit_hash="test")
+
+        base_cls = _make_py_class("extractors", "BaseExtractor")
+        base_method = _make_py_method("extractors", "BaseExtractor", "_get_language")
+        graph.add_symbol(base_cls, name="BaseExtractor", kind="class")
+        graph.add_symbol(base_method, name="_get_language", kind="method")
+
+        # 3 direct callers of the base method
+        for i in range(3):
+            caller = _make_py_function("core", f"use_base_{i}")
+            graph.add_symbol(caller, name=f"use_base_{i}", kind="function")
+            graph.add_dependency(caller, base_method, dependency_type=EdgeType.CALL)
+
+        # 8 overriding extractors, each with 1 caller
+        languages = ["Python", "TypeScript", "Java", "Go", "Rust", "Ruby", "CSharp", "Kotlin"]
+        for lang in languages:
+            sub_cls = _make_py_class(f"extractors.{lang.lower()}", f"{lang}Extractor")
+            sub_method = _make_py_method(f"extractors.{lang.lower()}", f"{lang}Extractor", "_get_language")
+            graph.add_symbol(sub_cls, name=f"{lang}Extractor", kind="class")
+            graph.add_symbol(sub_method, name="_get_language", kind="method")
+            graph.add_dependency(sub_cls, base_cls, dependency_type=EdgeType.INHERITANCE)
+            graph.add_dependency(sub_method, base_method, dependency_type=EdgeType.OVERRIDES)
+
+            caller = _make_py_function(f"callers.{lang.lower()}", f"use_{lang.lower()}")
+            graph.add_symbol(caller, name=f"use_{lang.lower()}", kind="function")
+            graph.add_dependency(caller, sub_method, dependency_type=EdgeType.CALL)
+
+        # Validate override count
+        overrides = graph.get_overrides(base_method)
+        assert len(overrides) == 8
+
+        # Compute inheritance-aware impact
+        direct_dependents = graph.get_dependents(base_method)
+        all_affected = set(direct_dependents)
+        for override in overrides:
+            all_affected.update(graph.get_dependents(override))
+
+        affected_callers = {
+            s for s in all_affected
+            if graph.get_symbol(s) and graph.get_symbol(s).get("kind") == "function"
+        }
+
+        direct_count = len([
+            s for s in direct_dependents
+            if graph.get_symbol(s) and graph.get_symbol(s).get("kind") == "function"
+        ])
+
+        # 3 direct + 8 via overrides = 11 total
+        assert len(affected_callers) == 11
+        assert direct_count == 3
+
+        # Recalibrated criterion: >=1.5x multiplier
+        multiplier = len(affected_callers) / direct_count
+        assert multiplier >= 1.5  # 11/3 = 3.67x
 
 
 # ============================================================

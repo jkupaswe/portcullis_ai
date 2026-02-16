@@ -841,9 +841,11 @@ class DependencyTracker:
 
         Uses TWO sources for enclosing scope (priority order):
         1. SymbolInformation.enclosing_symbol from the SCIP index
-           (most reliable — SCIP computed this during semantic analysis)
+           (future-proofing — neither scip-python nor scip-typescript
+           currently populate this field, but the SCIP protobuf spec
+           defines it and future indexer versions may emit it)
         2. Structural parsing via get_enclosing_scope() from scip_symbol_parser.py
-           (fallback when enclosing_symbol is empty)
+           (sole production path today for both Python and TypeScript)
 
         Called AFTER all symbols have been added to the graph.
 
@@ -892,6 +894,19 @@ class DependencyTracker:
                 (enclosing_kind == "class" and contained_kind in ("method", "function"))
             )
 
+            # L2-P2: TypeScript arrow function class fields are typed as "property"
+            # by scip-typescript. Include class→property containment for TS symbols
+            # so class member counts are accurate. CONTAINS means "is defined within,"
+            # not "is a method of" — downstream analyses should filter by kind if
+            # they need methods-only.
+            if (
+                not valid_containment
+                and enclosing_kind == "class"
+                and contained_kind == "property"
+                and symbol_id.startswith(("scip-typescript ", "scip-javascript "))
+            ):
+                valid_containment = True
+
             if valid_containment:
                 graph.add_dependency(
                     source_symbol=enclosing_id,    # container
@@ -906,6 +921,10 @@ class DependencyTracker:
             f"{stats['fallback_resolved']} via ID parsing fallback, "
             f"{stats['unresolved']} unresolved, {stats['external_skipped']} external skipped"
         )
+        # Note: enclosing_symbol is universally empty in current scip-python and
+        # scip-typescript versions. ID parsing is the sole production path.
+        # This warning only fires if a future indexer version starts populating
+        # enclosing_symbol but does so incompletely.
         if stats["fallback_resolved"] > stats["scip_resolved"] and stats["scip_resolved"] > 0:
             logger.warning(
                 "CONTAINS: ID parsing fallback dominated over SCIP enclosing_symbol. "
@@ -924,6 +943,13 @@ class DependencyTracker:
            b. Get all methods in parent_class
            c. For each method name in BOTH:
               → Emit OVERRIDES edge: child_method → parent_method
+
+        Known limitation (L2): TypeScript override detection requires
+        IMPLEMENTATION edges to survive the import filter. Current drop
+        rate is ~87% because TS structural typing allows a class to satisfy
+        an interface without importing it. Until the import filter policy
+        is updated, inheritance-aware impact analysis is Python-only in
+        practice.
 
         Returns count of OVERRIDES edges emitted.
         """
