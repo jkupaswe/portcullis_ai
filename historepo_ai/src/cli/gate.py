@@ -34,6 +34,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from cli.paths import RepoLayout, detect_layout, normalize
+
 logger = logging.getLogger(__name__)
 
 # ====================== Graceful Cancellation ======================
@@ -523,7 +525,7 @@ def get_diff(git_service, args) -> Tuple[str, str]:
 
 async def run_analysis(
     git_service, scip_index, graph, diff_text: str, base_ref: str, args,
-    repo_path: str,
+    repo_path: str, layout: Optional[RepoLayout] = None,
 ) -> 'GateReport':
     """Main analysis pipeline."""
     from cli.diff_parser import parse_unified_diff
@@ -798,7 +800,7 @@ def _get_commit_summary(repo_path: str, commit_hash: str) -> str:
     return result.stdout.strip() if result.returncode == 0 else commit_hash[:8]
 
 
-async def replay_commit(repo_path: str, commit_ref: str, args) -> 'GateReport':
+async def replay_commit(repo_path: str, commit_ref: str, args, layout: Optional[RepoLayout] = None) -> 'GateReport':
     """
     Replay analysis on a historical commit by:
     1. Creating a git worktree checked out at `commit_ref`
@@ -915,7 +917,7 @@ async def replay_commit(repo_path: str, commit_ref: str, args) -> 'GateReport':
         #    and the diff is parent→commit — exactly right.
         report = await run_analysis(
             wt_git_service, index, graph, diff_text,
-            parent_hash[:8], args, worktree_dir,
+            parent_hash[:8], args, worktree_dir, layout=layout,
         )
 
         # Patch metadata to show this was a replay
@@ -985,13 +987,16 @@ async def main():
         if os.path.isdir(src_path) and src_path not in sys.path:
             sys.path.insert(0, src_path)
 
+        # Detect repo layout (monorepo vs standard) — once, reused everywhere
+        layout = detect_layout(repo_path)
+
         # ---- Replay mode: historical commit analysis via worktree ----
         if args.replay:
             if args.format == 'json':
                 saved_stdout = sys.stdout
                 sys.stdout = sys.stderr
             try:
-                report = await replay_commit(repo_path, args.replay, args)
+                report = await replay_commit(repo_path, args.replay, args, layout=layout)
             finally:
                 if args.format == 'json':
                     sys.stdout = saved_stdout
@@ -1024,6 +1029,7 @@ async def main():
             # Run analysis
             report = await run_analysis(
                 git_service, scip_index, graph, diff_text, base_ref, args, repo_path,
+                layout=layout,
             )
 
         # Format and print
