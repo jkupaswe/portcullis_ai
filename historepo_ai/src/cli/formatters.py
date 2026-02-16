@@ -64,6 +64,11 @@ def _finding_to_dict(f: Finding) -> Dict[str, Any]:
         d["symbol_id"] = f.symbol_id
     if f.evidence:
         d["evidence"] = f.evidence
+    # Promote stability to top-level for JSON convenience
+    if f.evidence.get("stability"):
+        d["stability"] = f.evidence["stability"]
+    if f.evidence.get("severity_escalation"):
+        d["severity_escalation"] = f.evidence["severity_escalation"]
     if f.suppressed:
         d["suppressed"] = True
         d["suppression_reason"] = f.suppression_reason
@@ -147,6 +152,10 @@ def _format_one_finding(f: Finding, suppressed: bool = False) -> str:
     lines: List[str] = []
 
     header = f"{type_label} -- {sev_label}"
+    # Show severity escalation reason
+    escalation = f.evidence.get("severity_escalation")
+    if escalation and not suppressed:
+        header += f" ({escalation})"
     if suppressed:
         header += "  [SUPPRESSED]"
     lines.append(header)
@@ -160,8 +169,27 @@ def _format_one_finding(f: Finding, suppressed: bool = False) -> str:
     if suppressed and f.suppression_reason:
         lines.append(f"  Suppressed: {f.suppression_reason}")
     else:
-        for desc_line in f.description.strip().split('\n'):
+        # Render description lines, injecting Stability after "Blast radius"
+        # or "callers" line for hotspot/breaking findings.
+        stability_line = f.evidence.get("stability_line") if not suppressed else None
+        stability_inserted = False
+        desc_lines = f.description.strip().split('\n')
+
+        for desc_line in desc_lines:
             lines.append(f"  {desc_line}")
+            # Insert stability after the "Blast radius" line (hotspots)
+            # or after the caller count line (breaking changes)
+            if stability_line and not stability_inserted:
+                if (desc_line.startswith("Blast radius:")
+                        or (f.finding_type == "breaking"
+                            and "callers." in desc_line)):
+                    lines.append(f"  {stability_line}")
+                    stability_inserted = True
+
+        # If stability wasn't inserted mid-description (e.g. format mismatch),
+        # append it at the end before dependents.
+        if stability_line and not stability_inserted:
+            lines.append(f"  {stability_line}")
 
     return '\n'.join(lines)
 

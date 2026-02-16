@@ -648,6 +648,54 @@ async def run_analysis(
         print(f"    Temporal enrichment     {enriched_count} enriched  ({elapsed:.1f}s)",
               file=sys.stderr, flush=True)
 
+    # 4b. Stability enrichment for hotspot + breaking change findings
+    from cli.stability import compute_stability
+    _STABILITY_SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+    _STABILITY_REVERSE = {0: "critical", 1: "high", 2: "medium", 3: "low", 4: "info"}
+    t0 = time.time()
+    stability_count = 0
+    for f in all_findings:
+        if f.finding_type not in ("hotspot", "breaking"):
+            continue
+        if not f.file_path:
+            continue
+        try:
+            metric = compute_stability(
+                repo_path=repo_path,
+                file_path=f.file_path,
+                parent_hash=base_ref,
+                symbol_name=f.symbol_name or "",
+            )
+        except Exception as e:
+            logger.debug("Stability failed for %s: %s", f.file_path, e)
+            metric = None
+
+        if metric:
+            f.evidence["stability"] = metric.to_dict()
+            f.evidence["stability_line"] = metric.format_line()
+            stability_count += 1
+
+            # Severity escalation: breaking changes to long-stable symbols
+            # with revert history are escalated by one level.
+            if (f.finding_type == "breaking"
+                    and metric.days_since_last_modified > 180
+                    and metric.revert_count > 0):
+                old_sev = f.severity
+                sev_idx = _STABILITY_SEVERITY_ORDER.get(old_sev, 3)
+                new_idx = max(0, sev_idx - 1)
+                new_sev = _STABILITY_REVERSE[new_idx]
+                if new_sev != old_sev:
+                    f.severity = new_sev
+                    f.evidence["severity_escalation"] = (
+                        f"escalated: symbol stable {metric.days_since_last_modified}+ days "
+                        f"with revert history"
+                    )
+
+    elapsed = time.time() - t0
+    if is_tty:
+        print(f"    Stability enrichment   {stability_count} enriched  ({elapsed:.1f}s)",
+              file=sys.stderr, flush=True)
+
     # 5. Extract ignore directives and apply suppressions
     directives = extract_ignore_directives(file_diffs, repo_path)
     active_findings, suppressed_findings = apply_suppressions(all_findings, directives)
