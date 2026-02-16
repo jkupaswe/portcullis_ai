@@ -762,6 +762,15 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Replay analysis on a historical commit (creates a worktree)")
     parser.add_argument("--verbose", "-v", action="store_true",
                         help="Enable verbose logging")
+    # Deep history flags (Step 1: temporal snapshot pipeline)
+    parser.add_argument("--deep-history", action="store_true",
+                        help="Run deep history analysis: build graph snapshots across commit history")
+    parser.add_argument("--max-snapshots", type=int, default=50,
+                        help="Maximum number of historical snapshots to build (default: 50)")
+    parser.add_argument("--min-interval-days", type=int, default=7,
+                        help="Minimum days between sampled commits (default: 7)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Sample commits and report plan without indexing")
     return parser
 
 
@@ -989,6 +998,27 @@ async def main():
 
         # Detect repo layout (monorepo vs standard) — once, reused everywhere
         layout = detect_layout(repo_path)
+
+        # ---- Deep history mode: temporal snapshot pipeline ----
+        if getattr(args, 'deep_history', False):
+            from cli.deep_history.runner import (
+                run_snapshot_pipeline, DeepHistoryConfig, auto_detect_projects,
+                print_snapshot_summary,
+            )
+            from cli.deep_history.sampler import SamplingConfig
+
+            dh_config = DeepHistoryConfig(
+                sampling=SamplingConfig(
+                    max_snapshots=args.max_snapshots,
+                    min_interval_days=args.min_interval_days,
+                ),
+                projects=auto_detect_projects(repo_path),
+                dry_run=getattr(args, 'dry_run', False),
+            )
+
+            snapshots = await run_snapshot_pipeline(repo_path, dh_config)
+            print_snapshot_summary(snapshots)
+            sys.exit(0)
 
         # ---- Replay mode: historical commit analysis via worktree ----
         if args.replay:
