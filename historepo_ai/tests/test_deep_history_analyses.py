@@ -4,7 +4,7 @@ Tests for deep history Step 2: temporal analysis layer.
 All tests use synthetic GraphSnapshot objects with pre-computed metrics.
 No SCIP indexing or real repos required.
 
-32 tests covering:
+42 tests covering:
 - Hotspot velocity (4 tests)
 - Coupling drift (4 tests)
 - Cycle evolution (3 tests)
@@ -14,6 +14,7 @@ No SCIP indexing or real repos required.
 - TypeScript-specific (4 tests)
 - Coupling concentration (2 tests)
 - Inheritance impact (2 tests)
+- Symbol stability (10 tests)
 """
 import os
 import sys
@@ -57,6 +58,10 @@ from cli.deep_history.analyses.coupling_concentration import (
 from cli.deep_history.analyses.inheritance_impact import (
     compute_inheritance_impact_drift,
     InheritanceImpactResult,
+)
+from cli.deep_history.analyses.symbol_stability import (
+    compute_symbol_stability,
+    SymbolStabilityResult,
 )
 from cli.deep_history.analyses.report import (
     generate_report,
@@ -418,6 +423,7 @@ class TestReport:
         assert report.cycle_evolution is not None
         assert report.structural_reverts is not None
         assert report.boundary_stability is not None
+        assert report.symbol_stability is not None
 
     def test_lightweight_skips_p2(self):
         """Lightweight mode skips P2 analyses."""
@@ -670,3 +676,259 @@ class TestInheritanceImpact:
         result = compute_inheritance_impact_drift(snaps, lambda x: None, min_overrides=2)
         assert len(result.chains) == 0
         assert result.max_multiplier == 0.0
+
+
+# ============================================================
+# SYMBOL STABILITY TESTS (10)
+# ============================================================
+
+class TestSymbolStability:
+    def test_symbol_stability_perfect_score(self):
+        """
+        Symbol present in ALL snapshots with identical in-degree -> score 1.0.
+
+        4 snapshots, symbol "A" at in-degree 100 in all 4, plus a low-degree
+        symbol "B" at 20 to bring the median below 100.
+        presence_ratio = 1.0, variance = 0.0.
+        stability_score = 1.0 * (1.0 - 0.0) = 1.0
+        tier = "load_bearing"
+        is_chesterton_candidate = True (score > 0.8, in-degree > median, >= floor)
+        """
+        snaps = [
+            _make_snapshot(i, hotspot_symbols=[("SymbolA#", 100), ("SmallSym#", 20)])
+            for i in range(4)
+        ]
+        result = compute_symbol_stability(snaps)
+
+        assert result.total_tracked == 2
+        # Find SymbolA# in load_bearing
+        p = [x for x in result.load_bearing if x.symbol_id == "SymbolA#"][0]
+        assert p.stability_score == 1.0
+        assert p.tier == "load_bearing"
+        assert p.presence_ratio == 1.0
+        assert p.in_degree_variance == 0.0
+        assert p.mean_in_degree == 100.0
+        # median of means = median(100, 20) = 60; 100 > 60 and 100 >= 10 -> candidate
+        assert p.is_chesterton_candidate is True
+
+    def test_symbol_stability_partial_presence(self):
+        """
+        Symbol present in 2 of 4 snapshots -> presence_ratio 0.5.
+
+        Even with zero variance when present, score = 0.5 * 1.0 = 0.5.
+        tier = "moderate" (not load_bearing because presence < 100%).
+        """
+        snaps = [
+            _make_snapshot(0, hotspot_symbols=[]),
+            _make_snapshot(1, hotspot_symbols=[]),
+            _make_snapshot(2, hotspot_symbols=[("PartialSym#", 80)]),
+            _make_snapshot(3, hotspot_symbols=[("PartialSym#", 80)]),
+        ]
+        result = compute_symbol_stability(snaps)
+
+        assert result.total_tracked == 1
+        p = (result.moderate or result.volatile)[0]
+        assert p.presence_ratio == 0.5
+        assert p.in_degree_variance == 0.0
+        assert p.stability_score == 0.5
+        assert p.tier == "moderate"
+
+    def test_symbol_stability_high_variance(self):
+        """
+        Symbol present in all 4 snapshots but in-degree swings wildly
+        (e.g., 10, 100, 10, 100).
+
+        variance = 2700, mean = 55, normalized_variance = min(2700/3025, 1.0) = 0.8926...
+        stability_score = 1.0 * (1.0 - 0.8926) = 0.1074
+        tier = "volatile"
+        """
+        snaps = [
+            _make_snapshot(0, hotspot_symbols=[("WildSym#", 10)]),
+            _make_snapshot(1, hotspot_symbols=[("WildSym#", 100)]),
+            _make_snapshot(2, hotspot_symbols=[("WildSym#", 10)]),
+            _make_snapshot(3, hotspot_symbols=[("WildSym#", 100)]),
+        ]
+        result = compute_symbol_stability(snaps)
+
+        assert result.total_tracked == 1
+        assert len(result.volatile) == 1
+        p = result.volatile[0]
+        assert p.tier == "volatile"
+        assert p.stability_score < 0.4
+        assert p.presence_ratio == 1.0
+
+    def test_symbol_stability_tier_classification(self):
+        """
+        4 symbols with different profiles -> each classified to correct tier.
+
+        A: constant 100, all 4 snaps  -> score 1.0, all present -> load_bearing
+        B: varies 45-55, all 4 snaps  -> score ~0.75, all present -> established
+           (presence=1.0 but variance brings score below 0.9)
+        C: constant 30, 2/4 snaps     -> score 0.5 -> moderate
+        D: swings 10-100, 1/4 snaps   -> score 0.25 -> volatile
+        """
+        snaps = [
+            _make_snapshot(0, hotspot_symbols=[
+                ("SymA#", 100), ("SymB#", 35), ("SymC#", 30),
+            ]),
+            _make_snapshot(1, hotspot_symbols=[
+                ("SymA#", 100), ("SymB#", 65), ("SymC#", 30),
+            ]),
+            _make_snapshot(2, hotspot_symbols=[
+                ("SymA#", 100), ("SymB#", 35),
+            ]),
+            _make_snapshot(3, hotspot_symbols=[
+                ("SymA#", 100), ("SymB#", 65), ("SymD#", 10),
+            ]),
+        ]
+        result = compute_symbol_stability(snaps)
+
+        tier_map = {}
+        for tier_list in [result.load_bearing, result.established, result.moderate, result.volatile]:
+            for p in tier_list:
+                tier_map[p.symbol_id] = p.tier
+
+        assert tier_map["SymA#"] == "load_bearing"
+        assert tier_map["SymB#"] == "established"
+        assert tier_map["SymC#"] == "moderate"
+        assert tier_map["SymD#"] == "volatile"
+
+    def test_symbol_stability_chesterton_threshold(self):
+        """
+        Chesterton candidate requires ALL THREE:
+        1. stability_score > 0.8
+        2. mean_in_degree > median of all tracked symbols
+        3. mean_in_degree >= min_chesterton_in_degree (default 10)
+
+        Test with high-degree stable symbol (candidate) and low-degree stable (not).
+        """
+        snaps = [
+            _make_snapshot(i, hotspot_symbols=[
+                ("HighDeg#", 50),
+                ("LowDeg#", 3),
+            ])
+            for i in range(4)
+        ]
+        result = compute_symbol_stability(snaps, min_chesterton_in_degree=10)
+
+        profiles = {p.symbol_id: p for tier in
+                    [result.load_bearing, result.established, result.moderate, result.volatile]
+                    for p in tier}
+
+        # HighDeg: score=1.0, mean=50 > median(50,3)=26.5, 50 >= 10 -> candidate
+        assert profiles["HighDeg#"].is_chesterton_candidate is True
+        # LowDeg: score=1.0, mean=3, but 3 < 10 (floor) -> NOT candidate
+        assert profiles["LowDeg#"].is_chesterton_candidate is False
+
+    def test_symbol_stability_chesterton_below_median(self):
+        """
+        Symbol with score > 0.8 and mean >= floor but below median -> NOT candidate.
+        """
+        snaps = [
+            _make_snapshot(i, hotspot_symbols=[
+                ("BigSym#", 200),
+                ("MedSym#", 100),
+                ("SmallSym#", 15),
+            ])
+            for i in range(4)
+        ]
+        result = compute_symbol_stability(snaps, min_chesterton_in_degree=10)
+
+        profiles = {p.symbol_id: p for tier in
+                    [result.load_bearing, result.established, result.moderate, result.volatile]
+                    for p in tier}
+
+        # median of means = median(200, 100, 15) = 100
+        # SmallSym: score=1.0, mean=15 >= 10 (floor) BUT 15 < 100 (median) -> NOT
+        assert profiles["SmallSym#"].is_chesterton_candidate is False
+        # BigSym: score=1.0, mean=200 > 100, 200 >= 10 -> candidate
+        assert profiles["BigSym#"].is_chesterton_candidate is True
+
+    def test_symbol_stability_normalization(self):
+        """
+        Two raw symbol IDs that differ only in version produce ONE entry.
+
+        Snapshot 1 hotspots: [("scip-ts npm pkg 0.1.0 Logger#info().", 87)]
+        Snapshot 2 hotspots: [("scip-ts npm pkg 0.1.91 Logger#info().", 90)]
+
+        After normalization: one canonical symbol, in_degrees = [87, 90].
+        Does NOT produce two separate entries.
+        """
+        snaps = [
+            _make_snapshot(0, hotspot_symbols=[
+                ("scip-typescript npm pkg 0.1.0 Logger#info().", 87),
+            ]),
+            _make_snapshot(1, hotspot_symbols=[
+                ("scip-typescript npm pkg 0.1.91 Logger#info().", 90),
+            ]),
+        ]
+        result = compute_symbol_stability(snaps)
+
+        assert result.total_tracked == 1
+        p = result.load_bearing[0] if result.load_bearing else (
+            result.established[0] if result.established else
+            result.moderate[0] if result.moderate else result.volatile[0])
+        assert p.snapshots_present == 2
+        assert p.in_degrees == [87, 90]
+
+    def test_symbol_stability_empty_snapshots(self):
+        """
+        Snapshots with empty hotspot_symbols -> SymbolStabilityResult with
+        all lists empty, total_tracked = 0, no crash.
+        """
+        snaps = [
+            _make_snapshot(0, hotspot_symbols=[]),
+            _make_snapshot(1, hotspot_symbols=[]),
+        ]
+        result = compute_symbol_stability(snaps)
+
+        assert result.total_tracked == 0
+        assert result.load_bearing == []
+        assert result.established == []
+        assert result.moderate == []
+        assert result.volatile == []
+        assert result.chesterton_candidates == 0
+
+    def test_symbol_stability_single_snapshot(self):
+        """
+        1 snapshot -> all symbols have presence_ratio 1.0, variance 0.0.
+        Everything is "load_bearing" by default (trivially stable).
+        """
+        snaps = [
+            _make_snapshot(0, hotspot_symbols=[("OnlySym#", 42)]),
+        ]
+        result = compute_symbol_stability(snaps)
+
+        assert result.total_tracked == 1
+        assert len(result.load_bearing) == 1
+        p = result.load_bearing[0]
+        assert p.stability_score == 1.0
+        assert p.presence_ratio == 1.0
+        assert p.in_degree_variance == 0.0
+
+    def test_symbol_stability_project_attribution(self):
+        """
+        Python and TypeScript symbol IDs map to correct projects.
+
+        Python:     "scip-python python . 1.0.0 `src.services`/Foo#"
+        TypeScript: "scip-typescript npm portcullis-vscode 0.1.91 src/Logger#"
+        """
+        py_sym = "scip-python python . 1.0.0 `src.services`/Foo#"
+        ts_sym = "scip-typescript npm portcullis-vscode 0.1.91 src/Logger#"
+
+        snaps = [
+            _make_snapshot(i, hotspot_symbols=[
+                (py_sym, 100), (ts_sym, 80),
+            ])
+            for i in range(4)
+        ]
+        result = compute_symbol_stability(snaps)
+
+        assert result.total_tracked == 2
+        # Both should be load_bearing with perfect scores
+        assert len(result.load_bearing) == 2
+
+        # Check project attribution
+        lb_projects = result.load_bearing_by_project
+        assert "portcullis-vscode" in lb_projects
+        assert "src.services" in lb_projects

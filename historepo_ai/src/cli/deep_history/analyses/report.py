@@ -17,6 +17,7 @@ from .structural_reverts import compute_structural_reverts, StructuralRevertResu
 from .boundary_stability import compute_boundary_stability, BoundaryStabilityResult
 from .coupling_concentration import compute_coupling_concentration, CouplingConcentrationResult
 from .inheritance_impact import compute_inheritance_impact_drift, InheritanceImpactResult
+from .symbol_stability import compute_symbol_stability, SymbolStabilityResult
 
 
 @dataclass
@@ -28,6 +29,7 @@ class DeepHistoryReport:
     cycle_evolution: Optional[CycleEvolutionResult] = None
     structural_reverts: Optional[StructuralRevertResult] = None
     boundary_stability: Optional[BoundaryStabilityResult] = None
+    symbol_stability: Optional[SymbolStabilityResult] = None
     coupling_concentration: Optional[CouplingConcentrationResult] = None
     inheritance_impact: Optional[InheritanceImpactResult] = None
 
@@ -79,6 +81,7 @@ def generate_report(
         "cycle_evolution": ("P0", False),
         "structural_reverts": ("P1", False),
         "boundary_stability": ("P1", False),
+        "symbol_stability": ("P1", False),
         "coupling_concentration": ("P2", True),
         "inheritance_impact": ("P2", True),
     }
@@ -120,6 +123,12 @@ def generate_report(
         t0 = time.monotonic()
         report.boundary_stability = compute_boundary_stability(valid, edge_provenance)
         report.analysis_timings["boundary_stability"] = time.monotonic() - t0
+
+    # P1: Symbol Stability
+    if should_run("symbol_stability"):
+        t0 = time.monotonic()
+        report.symbol_stability = compute_symbol_stability(valid)
+        report.analysis_timings["symbol_stability"] = time.monotonic() - t0
 
     # P2: Coupling Concentration (requires graph loads)
     if should_run("coupling_concentration") and graph_loader:
@@ -316,11 +325,45 @@ def format_report_text(report: DeepHistoryReport) -> str:
                      f"Recent: {bs.recent_count}, "
                      f"Volatile: {bs.volatile_count}")
 
-    # 6. Coupling Concentration
+    # 6. Symbol Stability
+    if report.symbol_stability:
+        ss = report.symbol_stability
+        lines.append(f"\n{'─' * 90}")
+        lines.append("  6. SYMBOL STABILITY — CHESTERTON'S FENCE CANDIDATES")
+        lines.append(f"{'─' * 90}")
+        lines.append(f"  Load-bearing: {len(ss.load_bearing)}, "
+                     f"Established: {len(ss.established)}, "
+                     f"Moderate: {len(ss.moderate)}, "
+                     f"Volatile: {len(ss.volatile)}")
+        lines.append(f"  Chesterton's Fence candidates: {ss.chesterton_candidates} "
+                     f"(touching these should trigger warnings)")
+
+        for tier_name, tier_list, tier_desc in [
+            ("LOAD_BEARING", ss.load_bearing, "stability_score >= 0.9, present in ALL snapshots"),
+            ("ESTABLISHED", ss.established, "stability_score >= 0.7"),
+        ]:
+            if tier_list:
+                lines.append(f"\n  [{tier_name}] {tier_desc}")
+                lines.append(f"  {'Symbol':<50s} {'InDeg':>6s} {'Variance':>9s} {'Score':>6s} {'Snapshots':<10s}")
+                lines.append(f"  {'─' * 85}")
+                for p in tier_list[:15]:
+                    sym = p.display_name
+                    if len(sym) > 47:
+                        sym = "..." + sym[-44:]
+                    snap_str = f"{p.snapshots_present}/{p.total_snapshots}"
+                    lines.append(f"  {sym:<50s} {p.mean_in_degree:>6.0f} "
+                               f"{p.in_degree_variance:>9.1f} {p.stability_score:>6.3f} {snap_str:<10s}")
+
+        if ss.load_bearing_by_project:
+            lines.append(f"\n  Load-bearing by project:")
+            for proj, count in sorted(ss.load_bearing_by_project.items(), key=lambda x: -x[1]):
+                lines.append(f"    {proj}: {count}")
+
+    # 7. Coupling Concentration
     if report.coupling_concentration:
         cc = report.coupling_concentration
         lines.append(f"\n{'─' * 90}")
-        lines.append("  6. COUPLING CONCENTRATION (God-Object Detection)")
+        lines.append("  7. COUPLING CONCENTRATION (God-Object Detection)")
         lines.append(f"{'─' * 90}")
         lines.append(f"  Candidates: {cc.total_candidates}")
 
@@ -334,11 +377,11 @@ def format_report_text(report: DeepHistoryReport) -> str:
                 lines.append(f"  {sym:<45s} {c.in_degree_last:>6d} {c.in_degree_delta:>+6d} "
                            f"{c.contains_count:>9d} {c.concentration_ratio:>5.1%} {c.trend:<10s}")
 
-    # 7. Inheritance Impact
+    # 8. Inheritance Impact
     if report.inheritance_impact:
         ii = report.inheritance_impact
         lines.append(f"\n{'─' * 90}")
-        lines.append("  7. INHERITANCE IMPACT (Python-only)")
+        lines.append("  8. INHERITANCE IMPACT (Python-only)")
         lines.append(f"{'─' * 90}")
         lines.append(f"  Override methods: {ii.total_override_methods_first} -> {ii.total_override_methods_last}")
         lines.append(f"  Max multiplier: {ii.max_multiplier:.1f}x, "

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 from ..snapshot import GraphSnapshot
+from ..symbol_normalizer import normalize_symbol_id
 
 
 @dataclass
@@ -59,20 +60,26 @@ def compute_hotspot_velocity(
             stable_hotspots=[], new_hotspots=[],
         )
 
-    # Collect all symbols that appear in any snapshot's hotspot list
-    all_symbols: set = set()
+    # Collect all symbols that appear in any snapshot's hotspot list.
+    # Normalize IDs to merge symbols that differ only by version field.
+    all_canonical: set = set()
     for snap in valid:
         for sym, _ in snap.metrics.hotspot_symbols:
-            all_symbols.add(sym)
+            all_canonical.add(normalize_symbol_id(sym))
 
-    # Build degree timeline per symbol
+    # Build degree timeline per canonical symbol.
+    # For each snapshot, build a normalized hotspot map, taking the max
+    # in-degree if multiple raw IDs map to the same canonical ID.
     symbol_degrees: Dict[str, List[int]] = {}
-    for sym in all_symbols:
+    for canonical in all_canonical:
         degrees = []
         for snap in valid:
-            hotspot_map = {s: d for s, d in snap.metrics.hotspot_symbols}
-            degrees.append(hotspot_map.get(sym, 0))
-        symbol_degrees[sym] = degrees
+            normalized_map: Dict[str, int] = {}
+            for raw_sym, deg in snap.metrics.hotspot_symbols:
+                norm = normalize_symbol_id(raw_sym)
+                normalized_map[norm] = max(normalized_map.get(norm, 0), deg)
+            degrees.append(normalized_map.get(canonical, 0))
+        symbol_degrees[canonical] = degrees
 
     # Classify trajectories
     trajectories: List[HotspotTrajectory] = []
