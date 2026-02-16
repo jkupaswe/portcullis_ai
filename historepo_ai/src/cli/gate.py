@@ -771,6 +771,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Minimum days between sampled commits (default: 7)")
     parser.add_argument("--dry-run", action="store_true",
                         help="Sample commits and report plan without indexing")
+    # Deep history Step 2: temporal analysis layer
+    parser.add_argument("--lightweight", action="store_true",
+                        help="Skip P2 analyses that require graph loads (faster)")
+    parser.add_argument("--analysis", type=str, default=None, metavar="NAME",
+                        help="Run a single named analysis (e.g. hotspot_velocity, coupling_drift)")
     return parser
 
 
@@ -1018,6 +1023,36 @@ async def main():
 
             snapshots = await run_snapshot_pipeline(repo_path, dh_config)
             print_snapshot_summary(snapshots)
+
+            # Step 2: Temporal Analysis Layer
+            if not getattr(args, 'dry_run', False):
+                from cli.deep_history.snapshot import compute_edge_provenance, get_snapshot_cache_dir
+                from cli.deep_history.analyses.report import generate_report, format_report_text
+
+                # Build edge provenance
+                edge_provenance = compute_edge_provenance(snapshots)
+
+                # Graph loader for P2 analyses
+                import gzip, json
+                cache_dir = get_snapshot_cache_dir(repo_path, dh_config.cache_dir)
+                def _load_graph(commit_prefix):
+                    graphs_dir = cache_dir / "graphs"
+                    for f in graphs_dir.glob(f"{commit_prefix}*.graph.json.gz"):
+                        with gzip.open(f, "rt") as fh:
+                            return json.load(fh)
+                    return None
+
+                lightweight = getattr(args, 'lightweight', False)
+                single_analysis = getattr(args, 'analysis', None)
+
+                report = generate_report(
+                    snapshots, edge_provenance,
+                    graph_loader=None if lightweight else _load_graph,
+                    lightweight=lightweight,
+                    single_analysis=single_analysis,
+                )
+                print(format_report_text(report))
+
             sys.exit(0)
 
         # ---- Replay mode: historical commit analysis via worktree ----
