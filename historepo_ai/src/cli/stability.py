@@ -30,9 +30,13 @@ class StabilityMetric:
     revert_count: int
     file_age_days: int
     oldest_blame_days: Optional[int]
+    is_new: bool = False
 
     def format_line(self) -> str:
         """Format as a single Stability: line for CLI output."""
+        if self.is_new:
+            return "Stability: New symbol \u2014 no prior history."
+
         parts = []
 
         # Part 1: Recency
@@ -62,6 +66,7 @@ class StabilityMetric:
     def to_dict(self) -> dict:
         """Serialize to dict for JSON output."""
         return {
+            "is_new": self.is_new,
             "days_since_last_modified": self.days_since_last_modified,
             "total_commits_since_last_touch": self.total_commits_since_last_touch,
             "total_modifications": self.total_modifications,
@@ -147,22 +152,34 @@ def _compute_stability_inner(
         ],
         repo_path, timeout,
     )
-    if not log_output or not log_output.strip():
+
+    # git command itself failed — can't determine anything
+    if log_output is None:
         return None
 
     # Parse log lines: each is "hash iso_date"
     commits = []
-    for line in log_output.strip().split('\n'):
-        parts = line.split(' ', 1)
-        if len(parts) != 2:
-            continue
-        commit_hash = parts[0]
-        commit_date = _parse_iso_date(parts[1])
-        if commit_date:
-            commits.append((commit_hash, commit_date))
+    if log_output.strip():
+        for line in log_output.strip().split('\n'):
+            parts = line.split(' ', 1)
+            if len(parts) != 2:
+                continue
+            commit_hash = parts[0]
+            commit_date = _parse_iso_date(parts[1])
+            if commit_date:
+                commits.append((commit_hash, commit_date))
 
+    # git log succeeded but returned zero commits — file is new in this diff.
     if not commits:
-        return None
+        return StabilityMetric(
+            days_since_last_modified=0,
+            total_commits_since_last_touch=0,
+            total_modifications=0,
+            revert_count=0,
+            file_age_days=0,
+            oldest_blame_days=None,
+            is_new=True,
+        )
 
     total_modifications = len(commits)
     most_recent_hash, most_recent_date = commits[0]

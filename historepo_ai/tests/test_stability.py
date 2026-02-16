@@ -88,6 +88,21 @@ class TestFormatLine:
         result = m.format_line()
         assert "3 previous reverts" in result
 
+    def test_format_new_symbol(self):
+        """New symbol with no prior history."""
+        m = StabilityMetric(
+            days_since_last_modified=0,
+            total_commits_since_last_touch=0,
+            total_modifications=0,
+            revert_count=0,
+            file_age_days=0,
+            oldest_blame_days=None,
+            is_new=True,
+        )
+        result = m.format_line()
+        assert result == "Stability: New symbol \u2014 no prior history."
+        assert "Modified" not in result
+
 
 # ============================================================
 # 6-7: compute_stability failure handling
@@ -115,6 +130,25 @@ class TestComputeFailures:
             parent_hash="abc123",
         )
         assert result is None
+
+    @patch('cli.stability._run_git')
+    def test_compute_returns_new_for_empty_log(self, mock_run):
+        """Git log succeeds but returns empty — file is new in this commit."""
+        def side_effect(args, repo_path, timeout):
+            # git log returns empty string (success, no commits)
+            if args[0] == "log":
+                return ""
+            return None
+
+        mock_run.side_effect = side_effect
+        result = compute_stability(
+            repo_path="/fake",
+            file_path="src/brand_new.py",
+            parent_hash="abc123",
+        )
+        assert result is not None
+        assert result.is_new is True
+        assert result.format_line() == "Stability: New symbol \u2014 no prior history."
 
 
 # ============================================================
