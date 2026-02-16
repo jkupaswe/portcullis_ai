@@ -40,6 +40,7 @@ from services.graph.syntactic_context_classifier import (
     resolve_enclosing_scope,
 )
 from services.graph.enrichment_telemetry import EnrichmentTelemetry
+from services.scip.scip_symbol_parser import get_enclosing_scope
 
 # Import the NetworkX graph from the graph module
 from services.graph import (
@@ -203,10 +204,11 @@ class DependencyTracker:
     Locality checks (stdlib / external package exclusion) remain active.
     """
     
-    def __init__(self, git_service: GitService, scip_service):
+    def __init__(self, git_service: GitService, scip_service, emit_structural_edges: bool = False):
         self.git_service = git_service
         self.scip_service = scip_service
-        
+        self._emit_structural = emit_structural_edges
+
         # Cache of graphs by commit hash
         self._graphs: Dict[str, NetworkXDependencyGraph] = {}
         
@@ -820,8 +822,181 @@ class DependencyTracker:
             # Package discovery is non-blocking -- log and continue
             logger.warning(f"[DependencyTracker] Package discovery failed: {e}")
 
+        # ==================== PASS 4: Structural Edges (gated) ====================
+        if self._emit_structural:
+            contains_count = self._emit_containment_edges(graph, index)
+            overrides_count = self._emit_override_edges(graph)
+            logger.info(
+                f"[DependencyTracker] Structural edges: "
+                f"{contains_count} CONTAINS, {overrides_count} OVERRIDES"
+            )
+
         return graph
-    
+
+    def _emit_containment_edges(
+        self, graph: NetworkXDependencyGraph, index: Dict[str, Any]
+    ) -> int:
+        """
+        Emit CONTAINS edges based on SCIP enclosing symbol relationships.
+
+        Uses TWO sources for enclosing scope (priority order):
+        1. SymbolInformation.enclosing_symbol from the SCIP index
+           (future-proofing — neither scip-python nor scip-typescript
+           currently populate this field, but the SCIP protobuf spec
+           defines it and future indexer versions may emit it)
+        2. Structural parsing via get_enclosing_scope() from scip_symbol_parser.py
+           (sole production path today for both Python and TypeScript)
+
+        Called AFTER all symbols have been added to the graph.
+
+        Returns count of CONTAINS edges emitted.
+        """
+        count = 0
+        stats = {
+            "scip_resolved": 0, "fallback_resolved": 0,
+            "unresolved": 0, "external_skipped": 0,
+        }
+
+        # Build lookup: symbol_id → enclosing_symbol from SCIP SymbolInformation
+        scip_enclosing: Dict[str, str] = {}
+        for doc in index.get("documents", []):
+            for sym_info in doc.get("symbols", []):
+                sym_id = sym_info.get("symbol", "")
+                enclosing = sym_info.get("enclosing_symbol", "")
+                if sym_id and enclosing:
+                    scip_enclosing[sym_id] = enclosing
+
+        for symbol_id, symbol_data in graph.iter_symbols():
+            if symbol_data.get("is_external", False):
+                stats["external_skipped"] += 1
+                continue
+
+            # Priority 1: SCIP-provided enclosing_symbol
+            enclosing_id = scip_enclosing.get(symbol_id)
+            resolution_source = "scip"
+
+            # Priority 2: Structural parsing fallback
+            if not enclosing_id:
+                enclosing_id = get_enclosing_scope(symbol_id)
+                resolution_source = "fallback"
+
+            if not enclosing_id or not graph.has_symbol(enclosing_id):
+                stats["unresolved"] += 1
+                continue
+
+            enclosing_data = graph.get_symbol(enclosing_id)
+            contained_kind = symbol_data.get("kind", "")
+            enclosing_kind = enclosing_data.get("kind", "") if enclosing_data else ""
+
+            # Validate containment makes architectural sense
+            valid_containment = (
+                (enclosing_kind == "module" and contained_kind in ("class", "function")) or
+                (enclosing_kind == "class" and contained_kind in ("method", "function"))
+            )
+
+            # L2-P2: TypeScript arrow function class fields are typed as "property"
+            # by scip-typescript. Include class→property containment for TS symbols
+            # so class member counts are accurate. CONTAINS means "is defined within,"
+            # not "is a method of" — downstream analyses should filter by kind if
+            # they need methods-only.
+            if (
+                not valid_containment
+                and enclosing_kind == "class"
+                and contained_kind == "property"
+                and symbol_id.startswith(("scip-typescript ", "scip-javascript "))
+            ):
+                valid_containment = True
+
+            if valid_containment:
+                graph.add_dependency(
+                    source_symbol=enclosing_id,    # container
+                    target_symbol=symbol_id,        # contained
+                    dependency_type=EdgeType.CONTAINS,
+                )
+                count += 1
+                stats[f"{resolution_source}_resolved"] += 1
+
+        logger.info(
+            f"CONTAINS resolution: {stats['scip_resolved']} via SCIP enclosing_symbol, "
+            f"{stats['fallback_resolved']} via ID parsing fallback, "
+            f"{stats['unresolved']} unresolved, {stats['external_skipped']} external skipped"
+        )
+        # Note: enclosing_symbol is universally empty in current scip-python and
+        # scip-typescript versions. ID parsing is the sole production path.
+        # This warning only fires if a future indexer version starts populating
+        # enclosing_symbol but does so incompletely.
+        if stats["fallback_resolved"] > stats["scip_resolved"] and stats["scip_resolved"] > 0:
+            logger.warning(
+                "CONTAINS: ID parsing fallback dominated over SCIP enclosing_symbol. "
+                "This may indicate incomplete SCIP indexing — check indexer version."
+            )
+
+        return count
+
+    def _emit_override_edges(self, graph: NetworkXDependencyGraph) -> int:
+        """
+        Emit OVERRIDES edges: SubClass.method() → BaseClass.method()
+
+        Algorithm:
+        1. For each INHERITANCE or IMPLEMENTATION edge (child_class → parent_class):
+           a. Get all methods in child_class (via get_enclosing_scope)
+           b. Get all methods in parent_class
+           c. For each method name in BOTH:
+              → Emit OVERRIDES edge: child_method → parent_method
+
+        Known limitation (L2): TypeScript override detection requires
+        IMPLEMENTATION edges to survive the import filter. Current drop
+        rate is ~87% because TS structural typing allows a class to satisfy
+        an interface without importing it. Until the import filter policy
+        is updated, inheritance-aware impact analysis is Python-only in
+        practice.
+
+        Returns count of OVERRIDES edges emitted.
+        """
+        count = 0
+
+        # Collect methods by class (keyed by method display_name)
+        class_methods: Dict[str, Dict[str, str]] = {}  # class_id → {method_name: method_id}
+
+        for symbol_id, data in graph.iter_symbols():
+            if data.get("kind") == "method":
+                enclosing_class = get_enclosing_scope(symbol_id)
+                if enclosing_class and graph.has_symbol(enclosing_class):
+                    enclosing_data = graph.get_symbol(enclosing_class)
+                    if enclosing_data and enclosing_data.get("kind") == "class":
+                        method_name = graph.get_display_name(symbol_id)
+                        if enclosing_class not in class_methods:
+                            class_methods[enclosing_class] = {}
+                        class_methods[enclosing_class][method_name] = symbol_id
+
+        # Track emitted override pairs to prevent duplicates
+        emitted_overrides: Set[Tuple[str, str]] = set()
+
+        # For each inheritance/implementation edge, find matching methods
+        for child_class, parent_class, edge_data in graph.iter_dependencies():
+            dep_type = edge_data.get("dependency_type")
+            if dep_type not in (EdgeType.INHERITANCE, EdgeType.IMPLEMENTATION):
+                continue
+
+            child_methods = class_methods.get(child_class, {})
+            parent_methods = class_methods.get(parent_class, {})
+
+            for method_name, child_method_id in child_methods.items():
+                if method_name in parent_methods:
+                    parent_method_id = parent_methods[method_name]
+                    edge_pair = (child_method_id, parent_method_id)
+                    if edge_pair in emitted_overrides:
+                        continue
+                    graph.add_dependency(
+                        source_symbol=child_method_id,   # override
+                        target_symbol=parent_method_id,   # base
+                        dependency_type=EdgeType.OVERRIDES,
+                    )
+                    emitted_overrides.add(edge_pair)
+                    count += 1
+
+        return count
+
     def _find_enclosing_definition(
         self,
         file_path: str,

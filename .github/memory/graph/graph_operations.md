@@ -476,3 +476,51 @@ and do not prevent graph construction.
 is serialized under a nested `metadata` key in `to_dict()` and un-nested back into
 the flat edge data dict in `from_dict()`. This prevents key collision in JSON while
 keeping in-memory access simple (`edge_data.get("edge_types_aggregated")`).
+
+---
+
+### 17. Structural Edges: CONTAINS and OVERRIDES (Dogfood Findings)
+
+Structural edges are emitted in **Pass 4** of `_build_graph_from_index()`,
+gated by `emit_structural_edges=True`. They provide containment hierarchy
+(module→class→method) and override relationships (SubClass.method→BaseClass.method).
+
+**Key files:**
+- `services/temporal/dependency_tracker.py` - `_emit_containment_edges()`, `_emit_override_edges()`
+- `services/graph/dependency_graph.py` - Query methods: `get_contained_symbols()`, `get_overrides()`, etc.
+- `models/edge_types.py` - `EdgeType.CONTAINS`, `EdgeType.OVERRIDES`, `EdgeType.STRUCTURAL`
+- `tests/test_structural_edges.py` - Unit tests
+
+**Known limitations (from full-repo dogfood, 289 docs / 14,137 nodes):**
+
+| Limitation | Impact | Status |
+|------------|--------|--------|
+| L1: `enclosing_symbol` universally empty | Low — ID parsing fallback works | Documentation only |
+| L2: TS override detection starved | Medium — Python overrides work | Import filter ticket needed |
+| L3: Success criteria miscalibrated | Low — real values exceed recalibrated thresholds | Thresholds updated |
+
+**L1: `enclosing_symbol` is universally empty.**
+Neither scip-python nor scip-typescript populates `SymbolInformation.enclosing_symbol`.
+The field exists in the SCIP protobuf spec but indexers don't emit it.
+ID parsing via `get_enclosing_scope()` is the sole production path for both languages.
+The two-priority architecture in `_emit_containment_edges()` is future-proofing —
+if a future indexer version starts populating the field, it will be used automatically.
+
+**L2: TypeScript override detection is starved.**
+Three contributing factors:
+1. Import filter drops ~87% of `implementation` edges (8 detected → 1 survives).
+   TS structural typing allows satisfying an interface without importing it.
+2. TS class members are typed as `property` (not `method`) by scip-typescript
+   when using arrow function class fields. Fixed by allowing `class→property`
+   containment for TS symbols.
+3. TS projects use functional patterns (functions > classes), which is a
+   legitimate architectural choice, not a bug.
+
+**Inheritance-aware impact (recalibrated success criteria):**
+- `get_overrides(BaseExtractor._get_language())` returns 8
+- `get_overrides(BaseExtractor._traverse_tree())` returns 8
+- `≥1.5x` impact multiplier on methods with 4+ overrides
+  (observed: `_traverse_tree` 2.6x, `__init__` 2.1x, `get_language_name` 1.9x)
+- `extract_symbols` has 1 override (correct — intermediate `TreeSitterExtractor`
+  overrides `BaseExtractor.extract_symbols()`, language extractors inherit without
+  redefining it)

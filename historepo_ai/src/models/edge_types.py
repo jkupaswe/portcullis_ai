@@ -28,15 +28,23 @@ class EdgeType:
     ASSIGNMENT = "assignment"
     ATTRIBUTE_ACCESS = "attribute_access"
 
+    # ── Tier 3: Structural edges (containment and override hierarchy) ───
+    CONTAINS = "contains"          # module→class, class→method/function
+    OVERRIDES = "overrides"        # SubClass.method() → BaseClass.method()
+
     # ── Fallback ─────────────────────────────────────────────────────────
     REFERENCE = "reference"
     UNKNOWN = "unknown"
+
+    # ── Structural edge types (excluded from coupling/boundary counts) ──
+    STRUCTURAL = frozenset({"contains", "overrides"})
 
     # ── All valid edge types (for validation) ────────────────────────────
     ALL = frozenset({
         IMPORT, CALL, INSTANTIATION, INHERITANCE,
         TYPE_REFERENCE, PARAMETER_TYPE, IMPLEMENTATION, RETURN_TYPE,
         ARGUMENT, ASSIGNMENT, ATTRIBUTE_ACCESS,
+        CONTAINS, OVERRIDES,
         REFERENCE, UNKNOWN,
     })
 

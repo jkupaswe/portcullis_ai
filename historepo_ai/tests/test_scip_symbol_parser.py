@@ -17,6 +17,7 @@ from services.scip.scip_symbol_parser import (
     extract_display_name,
     is_architectural_symbol,
     get_symbol_type_value,
+    get_enclosing_scope,
 )
 
 
@@ -371,3 +372,64 @@ class TestArchitecturalTypes:
     def test_exactly_four_architectural_types(self):
         """Ensure we have exactly 4 architectural types."""
         assert len(ARCHITECTURAL_TYPES) == 4
+
+
+class TestGetEnclosingScope:
+    """Tests for get_enclosing_scope() — enclosing scope resolution from SCIP IDs."""
+
+    def test_python_method_enclosing_is_class(self):
+        sid = "scip-python python . 1.0.0 `services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol()."
+        assert get_enclosing_scope(sid) == "scip-python python . 1.0.0 `services.graph.dependency_graph`/RustworkxDependencyGraph#"
+
+    def test_python_class_enclosing_is_module(self):
+        sid = "scip-python python . 1.0.0 `services.graph.dependency_graph`/RustworkxDependencyGraph#"
+        assert get_enclosing_scope(sid) == "scip-python python . 1.0.0 `services.graph.dependency_graph`/"
+
+    def test_python_function_enclosing_is_module(self):
+        sid = "scip-python python . 1.0.0 `utils`/format_commit_message()."
+        assert get_enclosing_scope(sid) == "scip-python python . 1.0.0 `utils`/"
+
+    def test_python_module_has_no_enclosing(self):
+        sid = "scip-python python . 1.0.0 `services.graph.dependency_graph`/"
+        assert get_enclosing_scope(sid) is None
+
+    def test_python_parameter_returns_none(self):
+        sid = "scip-python python . 1.0.0 `utils.logger`/MinifierLogger#log_error().(self)"
+        assert get_enclosing_scope(sid) is None
+
+    def test_typescript_method_enclosing_is_class(self):
+        sid = "scip-typescript npm @portcullis/core 1.0.0 `src/services/auth.ts`/AuthService#validate()."
+        assert get_enclosing_scope(sid) == "scip-typescript npm @portcullis/core 1.0.0 `src/services/auth.ts`/AuthService#"
+
+    def test_typescript_class_enclosing_is_module(self):
+        sid = "scip-typescript npm @portcullis/core 1.0.0 `src/services/auth.ts`/AuthService#"
+        assert get_enclosing_scope(sid) == "scip-typescript npm @portcullis/core 1.0.0 `src/services/auth.ts`/"
+
+    def test_nested_class_enclosing_is_outer_class(self):
+        sid = "scip-python python . 1.0.0 `models`/Outer#Inner#"
+        assert get_enclosing_scope(sid) == "scip-python python . 1.0.0 `models`/Outer#"
+
+    def test_nested_class_method_enclosing_is_inner_class(self):
+        sid = "scip-python python . 1.0.0 `models`/Outer#Inner#process()."
+        assert get_enclosing_scope(sid) == "scip-python python . 1.0.0 `models`/Outer#Inner#"
+
+    def test_typescript_backtick_quoted_names(self):
+        """scip-typescript wraps file paths and dashed names in backticks."""
+        sid = "scip-typescript npm @portcullis/core 1.0.0 `src/utils/date-helpers.ts`/formatDate()."
+        assert get_enclosing_scope(sid) == "scip-typescript npm @portcullis/core 1.0.0 `src/utils/date-helpers.ts`/"
+
+    def test_typescript_backtick_class_with_dashes(self):
+        """Class names derived from filenames with dashes get backtick-wrapped in TS."""
+        sid = "scip-typescript npm @portcullis/core 1.0.0 `src/components/my-component.tsx`/`MyComponent`#render()."
+        assert get_enclosing_scope(sid) == "scip-typescript npm @portcullis/core 1.0.0 `src/components/my-component.tsx`/`MyComponent`#"
+
+    def test_typescript_default_export_function(self):
+        """Default exports in TS may have empty display names but valid SCIP IDs."""
+        sid = "scip-typescript npm @portcullis/core 1.0.0 `src/index.ts`/default()."
+        assert get_enclosing_scope(sid) == "scip-typescript npm @portcullis/core 1.0.0 `src/index.ts`/"
+
+    def test_local_symbol_returns_none(self):
+        assert get_enclosing_scope("local 42") is None
+
+    def test_empty_string_returns_none(self):
+        assert get_enclosing_scope("") is None
