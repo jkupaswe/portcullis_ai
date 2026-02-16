@@ -4,10 +4,10 @@ Tests for deep history Step 2: temporal analysis layer.
 All tests use synthetic GraphSnapshot objects with pre-computed metrics.
 No SCIP indexing or real repos required.
 
-42 tests covering:
+43 tests covering:
 - Hotspot velocity (4 tests)
 - Coupling drift (4 tests)
-- Cycle evolution (3 tests)
+- Cycle evolution (4 tests)
 - Structural reverts (2 tests)
 - Boundary stability (3 tests)
 - Report orchestration (8 tests)
@@ -289,6 +289,24 @@ class TestCycleEvolution:
 
         assert result.broken_count == 1
         assert result.persistent_count == 0
+
+    def test_version_rotated_cycles_collapse(self):
+        """Cycles with version-differing symbol IDs collapse to one canonical cycle."""
+        # Same cycle edge but symbol IDs differ only by SCIP version field
+        snaps = [
+            _make_snapshot(0, cycle_edges=[
+                ("scip-typescript npm pkg 0.1.0 src/a.ts#A", "scip-typescript npm pkg 0.1.0 src/b.ts#B"),
+            ]),
+            _make_snapshot(1, cycle_edges=[
+                ("scip-typescript npm pkg 0.1.91 src/a.ts#A", "scip-typescript npm pkg 0.1.91 src/b.ts#B"),
+            ]),
+        ]
+        result = compute_cycle_evolution(snaps)
+
+        # Should be 1 persistent cycle, NOT 2 separate ones
+        assert result.persistent_count == 1
+        assert len(result.cycles) == 1
+        assert result.cycle_count_timeline == [1, 1]
 
 
 # ============================================================

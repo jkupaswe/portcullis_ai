@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 
 from ..snapshot import GraphSnapshot
+from ..symbol_normalizer import normalize_symbol_id
 
 
 @dataclass
@@ -69,7 +70,12 @@ def compute_cycle_evolution(
         canonical_set: Set[Tuple[str, str]] = set()
         for edge in snap.metrics.cycle_edges:
             src, tgt = edge[0], edge[1]
-            canonical = _canonicalize(src, tgt)
+            # Normalize symbol IDs before canonicalization so that
+            # version-rotated cycles (same symbol under 0.1.0 vs 0.1.91)
+            # collapse to a single canonical edge.
+            norm_src = normalize_symbol_id(src)
+            norm_tgt = normalize_symbol_id(tgt)
+            canonical = _canonicalize(norm_src, norm_tgt)
             canonical_set.add(canonical)
             all_canonical.add(canonical)
         snapshot_cycle_sets.append(canonical_set)

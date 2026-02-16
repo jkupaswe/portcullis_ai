@@ -126,7 +126,15 @@ def _classify_trend(
     last_degree: int,
     acceleration_threshold: float,
 ) -> str:
-    """Classify a symbol's trend based on its degree history."""
+    """
+    Classify a symbol's trend based on its degree history.
+
+    Uses a ratio-based formula: a symbol is "accelerating" when
+    last_degree >= first_degree * acceleration_threshold (default 2.0x).
+
+    This means Logger#info() going from 87→123 (1.41x) is "stable", not
+    "accelerating" — the absolute delta doesn't matter, only the ratio.
+    """
     if first_degree == 0 and last_degree == 0:
         return "disappeared"
 
