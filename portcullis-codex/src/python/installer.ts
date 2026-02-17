@@ -4,6 +4,7 @@
 
 import { execFileSync } from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { findSuitablePython, formatVersion, getBundledRuntimeDir } from './detector.js';
@@ -77,6 +78,62 @@ export async function areDependenciesInstalled(
 }
 
 /**
+ * Check if the Python environment is externally managed (PEP 668).
+ * Modern Python installations (e.g., Homebrew Python 3.12+) use this to
+ * prevent pip install --user from modifying the system environment.
+ */
+function isExternallyManaged(pythonPath: string): boolean {
+  try {
+    const stdlibPath = execFileSync(
+      pythonPath,
+      ['-c', 'import sysconfig; print(sysconfig.get_path("stdlib"))'],
+      { timeout: 10000, stdio: 'pipe', encoding: 'utf-8' }
+    ).trim();
+    return fs.existsSync(path.join(stdlibPath, 'EXTERNALLY-MANAGED'));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Get the directory for the portcullis virtual environment.
+ */
+function getVenvDir(): string {
+  return path.join(os.homedir(), '.portcullis', 'venv');
+}
+
+/**
+ * Create or reuse a virtual environment for installing dependencies.
+ * Used when system Python is externally managed (PEP 668).
+ * Returns the path to the venv's Python binary.
+ */
+function ensureVenv(systemPythonPath: string): string {
+  const venvDir = getVenvDir();
+  const isWindows = process.platform === 'win32';
+  const venvPython = isWindows
+    ? path.join(venvDir, 'Scripts', 'python.exe')
+    : path.join(venvDir, 'bin', 'python3');
+
+  // Check if venv already exists and works
+  if (fs.existsSync(venvPython)) {
+    try {
+      execFileSync(venvPython, ['--version'], { timeout: 5000, stdio: 'pipe' });
+      return venvPython;
+    } catch {
+      fs.rmSync(venvDir, { recursive: true, force: true });
+    }
+  }
+
+  fs.mkdirSync(path.dirname(venvDir), { recursive: true });
+  execFileSync(systemPythonPath, ['-m', 'venv', venvDir], {
+    timeout: 60000,
+    stdio: 'pipe',
+  });
+
+  return venvPython;
+}
+
+/**
  * Install Python dependencies from requirements.txt.
  */
 export async function installDependencies(
@@ -90,14 +147,28 @@ export async function installDependencies(
     console.log(`Installing dependencies from ${requirementsPath}`);
   }
 
-  // Use --user flag for system Python to avoid permission issues.
+  // Determine the effective Python path and pip args.
   // Bundled Python installs into its own prefix — no --user needed.
+  // If system Python is externally managed (PEP 668), create a venv.
   const isBundled = pythonPath.includes(getBundledRuntimeDir());
-  const pipArgs = isBundled ? ['--no-cache-dir'] : ['--user', '--no-cache-dir'];
+  let effectivePythonPath = pythonPath;
+  let pipArgs: string[];
+
+  if (isBundled) {
+    pipArgs = ['--no-cache-dir'];
+  } else if (isExternallyManaged(pythonPath)) {
+    if (options.verbose) {
+      console.log('System Python is externally managed (PEP 668), creating virtual environment');
+    }
+    effectivePythonPath = ensureVenv(pythonPath);
+    pipArgs = ['--no-cache-dir'];
+  } else {
+    pipArgs = ['--user', '--no-cache-dir'];
+  }
 
   try {
     const pipCmdArgs = ['-m', 'pip', 'install', ...pipArgs, '-r', requirementsPath];
-    execFileSync(pythonPath, pipCmdArgs, {
+    execFileSync(effectivePythonPath, pipCmdArgs, {
       cwd: historepoPath,
       stdio: options.verbose ? 'inherit' : 'pipe',
       timeout: 300000, // 5 minute timeout

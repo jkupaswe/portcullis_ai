@@ -38,6 +38,7 @@ export class RuntimePythonInstaller {
   private readonly pythonDir: string;
   private readonly lockFile: string;
   private readonly depsLockFile: string;
+  private readonly venvDir: string;
   private resolvedPython: PythonInfo | undefined;
   private depsInstalledForPath: string | undefined;
 
@@ -49,6 +50,7 @@ export class RuntimePythonInstaller {
     this.pythonDir = path.join(this.bundledDir, "python");
     this.lockFile = path.join(this.bundledDir, ".python-installed");
     this.depsLockFile = path.join(this.bundledDir, ".deps-installed");
+    this.venvDir = path.join(this.bundledDir, "venv");
   }
 
   /**
@@ -103,14 +105,93 @@ export class RuntimePythonInstaller {
   }
 
   /**
+   * Check if the Python environment is externally managed (PEP 668).
+   * Modern Python installations (e.g., Homebrew Python 3.12+) use this to
+   * prevent pip install --user from modifying the system environment.
+   */
+  private isExternallyManaged(pythonPath: string): boolean {
+    try {
+      const stdlibPath = execSync(
+        `"${pythonPath}" -c "import sysconfig; print(sysconfig.get_path('stdlib'))"`,
+        { timeout: 10000, stdio: "pipe", encoding: "utf-8" }
+      ).trim();
+      return fs.existsSync(path.join(stdlibPath, "EXTERNALLY-MANAGED"));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Create or reuse a virtual environment for installing dependencies.
+   * Used when system Python is externally managed (PEP 668).
+   * Returns the path to the venv's Python binary.
+   */
+  private ensureVenv(systemPythonPath: string): string {
+    const isWindows = process.platform === "win32";
+    const venvPython = isWindows
+      ? path.join(this.venvDir, "Scripts", "python.exe")
+      : path.join(this.venvDir, "bin", "python3");
+
+    // Check if venv already exists and works
+    if (fs.existsSync(venvPython)) {
+      try {
+        execSync(`"${venvPython}" --version`, {
+          timeout: 5000,
+          stdio: "pipe",
+        });
+        this.logger.debug(
+          `Reusing existing virtual environment at ${this.venvDir}`
+        );
+        return venvPython;
+      } catch {
+        this.logger.warn(
+          "Existing virtual environment is broken, recreating"
+        );
+        fs.rmSync(this.venvDir, { recursive: true, force: true });
+      }
+    }
+
+    this.logger.info(`Creating virtual environment at ${this.venvDir}`);
+    execSync(`"${systemPythonPath}" -m venv "${this.venvDir}"`, {
+      timeout: 60000,
+      stdio: "pipe",
+    });
+
+    return venvPython;
+  }
+
+  /**
    * Ensure all dependencies from requirements.txt are installed for the given Python.
    */
   private async ensureDependenciesInstalled(
     pythonInfo: PythonInfo
   ): Promise<string | undefined> {
+    // If system Python is externally managed (PEP 668), create a venv
+    // so that pip install works without --user or --break-system-packages.
+    let effectivePython = pythonInfo;
+    if (pythonInfo.isSystem && this.isExternallyManaged(pythonInfo.path)) {
+      this.logger.info(
+        "System Python is externally managed (PEP 668), creating virtual environment"
+      );
+      try {
+        const venvPythonPath = this.ensureVenv(pythonInfo.path);
+        effectivePython = {
+          path: venvPythonPath,
+          version: pythonInfo.version,
+          isSystem: false,
+        };
+      } catch (error) {
+        this.logger.warn(
+          "Failed to create virtual environment, falling back to bundled Python",
+          error
+        );
+        return this.setupBundledPython();
+      }
+    }
+
     // Quick check to see if we need to show progress notification
     const depsAlreadyInstalled = await this.areDependenciesInstalled(
-      pythonInfo.path
+      effectivePython.path
     );
 
     if (depsAlreadyInstalled) {
@@ -118,10 +199,10 @@ export class RuntimePythonInstaller {
       // but do it silently without progress notification
       this.logger.debug("Dependencies appear installed, verifying...");
       try {
-        await this.installDependenciesSilent(pythonInfo.path);
-        this.resolvedPython = pythonInfo;
-        this.depsInstalledForPath = pythonInfo.path;
-        return pythonInfo.path;
+        await this.installDependenciesSilent(effectivePython.path);
+        this.resolvedPython = effectivePython;
+        this.depsInstalledForPath = effectivePython.path;
+        return effectivePython.path;
       } catch (error) {
         this.logger.warn(
           "Silent dependency verification failed, will retry with progress",
@@ -139,10 +220,10 @@ export class RuntimePythonInstaller {
       },
       async (progress) => {
         try {
-          await this.installDependencies(pythonInfo.path, progress);
-          this.resolvedPython = pythonInfo;
-          this.depsInstalledForPath = pythonInfo.path;
-          return pythonInfo.path;
+          await this.installDependencies(effectivePython.path, progress);
+          this.resolvedPython = effectivePython;
+          this.depsInstalledForPath = effectivePython.path;
+          return effectivePython.path;
         } catch (error) {
           this.logger.error("Failed to install dependencies", error);
           if (pythonInfo.isSystem) {
