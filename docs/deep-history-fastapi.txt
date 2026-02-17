@@ -1,0 +1,883 @@
+======================================================================
+  DEEP HISTORY: Temporal Snapshot Pipeline
+  Repository: /tmp/fastapi
+  Cache: /tmp/fastapi/.historepo/deep_history
+======================================================================
+
+[DeepHistory] Projects:
+  - fastapi (python, scip-python)
+
+[DeepHistory] Enumerating commit history...
+[DeepHistory] Found 6935 commits
+[DeepHistory] Truncated to last 120 commits (2026-02-05 to 2026-02-14)
+[DeepHistory] Sampled 10 commits (max_snapshots=12, min_interval=7d, recency_bias=0.6)
+[DeepHistory] Cache status: 2 cached, 8 to build
+[Portcullis] Telemetry initialized
+[Portcullis] Telemetry context from env: user_id=None, repo_hash=None, repo_name=None, ide_type=None
+[WorktreeManager] Initialized with base_dir: /tmp/historepo_worktrees_600515e11760
+[WorktreeManager] Max worktrees: 1
+[WorktreeManager] Creating worktree for 97145588 at /tmp/historepo_worktrees_600515e11760/wt_97145588_20260217_041212_150726
+[WorktreeManager] ✓ Created worktree for 97145588
+[SCIP] _find_parent_index for commit 97145588
+[SCIP] Store configured: False
+[SCIP] Repo ID: None
+[SCIP] Found 10 parent commits
+[SCIP] Checking parent 0: 0dd42b74
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 1: b49435be
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 2: 464c359b
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 3: 457cd75c
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 4: 2838dcb4
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 5: b8299364
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 6: b892c312
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 7: 3578270a
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 8: 2224b4e6
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 9: 136d5f0a
+[SCIP] No store configured, skipping persistent check
+[SCIP] ✗ No cached parents found among 10 ancestors
+[SCIP] No parent index found, doing full index
+[SCIP] Starting indexer for commit 97145588...
+[SCIP] _run_indexer starting for commit 97145588
+[SCIP] Temporary output file: /tmp/tmpvjhbtlla/index.scip
+[SCIP] Adding [tool.pyright] to existing pyproject.toml
+[SCIP] Creating temporary pyrightconfig.json
+[SCIP] Running FULL indexer (scip-python doesn't support --files)
+[SCIP] Running indexer command:
+[SCIP]   scip-python index . --project-version 1.0.0 --output /tmp/tmpvjhbtlla/index.scip
+[SCIP]   Working directory: /tmp/historepo_worktrees_600515e11760/wt_97145588_20260217_041212_150726
+[SCIP] Waiting for indexer to complete...
+[SCIP] Indexer finished with return code: 0
+[SCIP] Indexer stdout:
+[SCIP]   Loading configuration file at /tmp/historepo_worktrees_600515e11760/wt_97145588_20260217_041212_150726/pyrightconfig.json
+[SCIP]   Assuming Python platform Linux
+[SCIP]   (04:12:14) Total Project Files 1256
+[SCIP]   (04:12:14) Indexing /tmp/historepo_worktrees_600515e11760/wt_97145588_20260217_041212_150726 with version 1.0.0
+[SCIP]   (04:12:14) Evaluating python environment dependencies
+[SCIP]   (04:12:15)   Gathering environment information
+[SCIP]   (04:12:16) Parse and search for dependencies
+[SCIP]   (04:12:26)   758 / 1256
+[SCIP]   (04:12:30) Index workspace and track project files
+[SCIP]   (04:12:30) Analyze project and dependencies
+[SCIP] Indexer stderr:
+[SCIP]   Warning: Could not find package information for:
+[SCIP] ✓ Indexer completed successfully
+[SCIP] ✓ Output file exists: /tmp/tmpvjhbtlla/index.scip
+[SCIP]   File size: 9536961 bytes
+[SCIP] Parsing indexer output...
+[SCIP] Parsing SCIP output from /tmp/tmpvjhbtlla/index.scip
+[SCIP] File exists: True
+[SCIP] File size: 9536961 bytes
+[SCIP] Attempting protobuf parsing...
+[SCIP] ✓ Imported scip_pb2 directly
+[SCIP] ✓ scip_pb2 module loaded successfully
+[SCIP] Read 9536961 bytes from file
+[SCIP] ✓ Protobuf parsing successful
+[SCIP]   Documents: 1256
+[SCIP] Converting protobuf index for commit 97145588
+[SCIP] Metadata: scip-python v0.6.6
+[SCIP] Processing 1256 documents
+[SCIP] Total occurrences: 93439 (20479 definitions, 72960 references)
+[SCIP] Found 304 external symbols
+[SCIP] ✓ Parsing complete
+[SCIP] ✓ Restored original pyproject.toml
+[SCIP] ✓ Removed temporary pyrightconfig.json
+[SCIP] ✓ Indexing complete for commit 97145588
+[SCIP]   - Documents: 1256
+[SCIP] Cached index in memory for commit 97145588
+[SCIP] ⚠ Cannot persist - store not configured
+[SymbolNameResolver] Indexed 15467 symbols
+WARNING:services.temporal.dependency_tracker:[Range Hydration] LOW HYDRATION: Only 80.6% of definitions hydrated via Tree-sitter. Expected >90%% for supported languages. Check CONTAINER_NODE_TYPES mapping and file readability.
+[WorktreeManager] Force cleaning all worktrees...
+[WorktreeManager] ✓ Force cleanup complete: removed=1, freed=29.08MB
+[DeepHistory] Snapshot 3/10: 97145588 (2026-02-05) — 10092 nodes, 2200 edges [46.0s] ETA: 5m 22s
+[WorktreeManager] Initialized with base_dir: /tmp/historepo_worktrees_600515e11760
+[WorktreeManager] Max worktrees: 1
+[WorktreeManager] Creating worktree for 36985f5f at /tmp/historepo_worktrees_600515e11760/wt_36985f5f_20260217_041255_643980
+[WorktreeManager] ✓ Created worktree for 36985f5f
+[SCIP] _find_parent_index for commit 36985f5f
+[SCIP] Store configured: False
+[SCIP] Repo ID: None
+[SCIP] Found 10 parent commits
+[SCIP] Checking parent 0: 661cdfb8
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 1: f6cc650a
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 2: 201feedd
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 3: 19f13ead
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 4: 01e85c03
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 5: 08233d7f
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 6: fe8c33ea
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 7: f9f79926
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 8: 8e50c55f
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 9: 3b8b310e
+[SCIP] No store configured, skipping persistent check
+[SCIP] ✗ No cached parents found among 10 ancestors
+[SCIP] No parent index found, doing full index
+[SCIP] Starting indexer for commit 36985f5f...
+[SCIP] _run_indexer starting for commit 36985f5f
+[SCIP] Temporary output file: /tmp/tmpk_md9fu5/index.scip
+[SCIP] Adding [tool.pyright] to existing pyproject.toml
+[SCIP] Creating temporary pyrightconfig.json
+[SCIP] Running FULL indexer (scip-python doesn't support --files)
+[SCIP] Running indexer command:
+[SCIP]   scip-python index . --project-version 1.0.0 --output /tmp/tmpk_md9fu5/index.scip
+[SCIP]   Working directory: /tmp/historepo_worktrees_600515e11760/wt_36985f5f_20260217_041255_643980
+[SCIP] Waiting for indexer to complete...
+[SCIP] Indexer finished with return code: 0
+[SCIP] Indexer stdout:
+[SCIP]   Loading configuration file at /tmp/historepo_worktrees_600515e11760/wt_36985f5f_20260217_041255_643980/pyrightconfig.json
+[SCIP]   Assuming Python platform Linux
+[SCIP]   (04:12:57) Total Project Files 1257
+[SCIP]   (04:12:57) Indexing /tmp/historepo_worktrees_600515e11760/wt_36985f5f_20260217_041255_643980 with version 1.0.0
+[SCIP]   (04:12:57) Evaluating python environment dependencies
+[SCIP]   (04:12:59)   Gathering environment information
+[SCIP]   (04:12:59) Parse and search for dependencies
+[SCIP]   (04:13:09)   771 / 1257
+[SCIP]   (04:13:14) Index workspace and track project files
+[SCIP]   (04:13:14) Analyze project and dependencies
+[SCIP] Indexer stderr:
+[SCIP]   Warning: Could not find package information for:
+[SCIP] ✓ Indexer completed successfully
+[SCIP] ✓ Output file exists: /tmp/tmpk_md9fu5/index.scip
+[SCIP]   File size: 9578177 bytes
+[SCIP] Parsing indexer output...
+[SCIP] Parsing SCIP output from /tmp/tmpk_md9fu5/index.scip
+[SCIP] File exists: True
+[SCIP] File size: 9578177 bytes
+[SCIP] Attempting protobuf parsing...
+[SCIP] ✓ Imported scip_pb2 directly
+[SCIP] ✓ scip_pb2 module loaded successfully
+[SCIP] Read 9578177 bytes from file
+[SCIP] ✓ Protobuf parsing successful
+[SCIP]   Documents: 1257
+[SCIP] Converting protobuf index for commit 36985f5f
+[SCIP] Metadata: scip-python v0.6.6
+[SCIP] Processing 1257 documents
+[SCIP] Total occurrences: 93897 (20571 definitions, 73326 references)
+[SCIP] Found 305 external symbols
+[SCIP] ✓ Parsing complete
+[SCIP] ✓ Restored original pyproject.toml
+[SCIP] ✓ Removed temporary pyrightconfig.json
+[SCIP] ✓ Indexing complete for commit 36985f5f
+[SCIP]   - Documents: 1257
+[SCIP] Cached index in memory for commit 36985f5f
+[SCIP] ⚠ Cannot persist - store not configured
+[SymbolNameResolver] Indexed 15539 symbols
+WARNING:services.temporal.dependency_tracker:[Range Hydration] LOW HYDRATION: Only 80.6% of definitions hydrated via Tree-sitter. Expected >90%% for supported languages. Check CONTAINER_NODE_TYPES mapping and file readability.
+[WorktreeManager] Force cleaning all worktrees...
+[WorktreeManager] ✓ Force cleanup complete: removed=1, freed=29.12MB
+[DeepHistory] Snapshot 4/10: 36985f5f (2026-02-06) — 10097 nodes, 2202 edges [42.3s] ETA: 4m 25s
+[WorktreeManager] Initialized with base_dir: /tmp/historepo_worktrees_600515e11760
+[WorktreeManager] Max worktrees: 1
+[WorktreeManager] Creating worktree for 8eac94bd at /tmp/historepo_worktrees_600515e11760/wt_8eac94bd_20260217_041337_954808
+[WorktreeManager] ✓ Created worktree for 8eac94bd
+[SCIP] _find_parent_index for commit 8eac94bd
+[SCIP] Store configured: False
+[SCIP] Repo ID: None
+[SCIP] Found 10 parent commits
+[SCIP] Checking parent 0: 58cdfc7f
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 1: d59fbc34
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 2: cc6ced63
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 3: cf55bade
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 4: ac8362c4
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 5: 3c493462
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 6: 512c3ad8
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 7: cba537ab
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 8: 2eb454ab
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 9: 0f5987b5
+[SCIP] No store configured, skipping persistent check
+[SCIP] ✗ No cached parents found among 10 ancestors
+[SCIP] No parent index found, doing full index
+[SCIP] Starting indexer for commit 8eac94bd...
+[SCIP] _run_indexer starting for commit 8eac94bd
+[SCIP] Temporary output file: /tmp/tmp5m9qk24q/index.scip
+[SCIP] Adding [tool.pyright] to existing pyproject.toml
+[SCIP] Creating temporary pyrightconfig.json
+[SCIP] Running FULL indexer (scip-python doesn't support --files)
+[SCIP] Running indexer command:
+[SCIP]   scip-python index . --project-version 1.0.0 --output /tmp/tmp5m9qk24q/index.scip
+[SCIP]   Working directory: /tmp/historepo_worktrees_600515e11760/wt_8eac94bd_20260217_041337_954808
+[SCIP] Waiting for indexer to complete...
+[SCIP] Indexer finished with return code: 0
+[SCIP] Indexer stdout:
+[SCIP]   Loading configuration file at /tmp/historepo_worktrees_600515e11760/wt_8eac94bd_20260217_041337_954808/pyrightconfig.json
+[SCIP]   Assuming Python platform Linux
+[SCIP]   (04:13:40) Total Project Files 1257
+[SCIP]   (04:13:40) Indexing /tmp/historepo_worktrees_600515e11760/wt_8eac94bd_20260217_041337_954808 with version 1.0.0
+[SCIP]   (04:13:40) Evaluating python environment dependencies
+[SCIP]   (04:13:41)   Gathering environment information
+[SCIP]   (04:13:42) Parse and search for dependencies
+[SCIP]   (04:13:52)   775 / 1257
+[SCIP]   (04:13:56) Index workspace and track project files
+[SCIP]   (04:13:56) Analyze project and dependencies
+[SCIP] Indexer stderr:
+[SCIP]   Warning: Could not find package information for:
+[SCIP] ✓ Indexer completed successfully
+[SCIP] ✓ Output file exists: /tmp/tmp5m9qk24q/index.scip
+[SCIP]   File size: 9557761 bytes
+[SCIP] Parsing indexer output...
+[SCIP] Parsing SCIP output from /tmp/tmp5m9qk24q/index.scip
+[SCIP] File exists: True
+[SCIP] File size: 9557761 bytes
+[SCIP] Attempting protobuf parsing...
+[SCIP] ✓ Imported scip_pb2 directly
+[SCIP] ✓ scip_pb2 module loaded successfully
+[SCIP] Read 9557761 bytes from file
+[SCIP] ✓ Protobuf parsing successful
+[SCIP]   Documents: 1257
+[SCIP] Converting protobuf index for commit 8eac94bd
+[SCIP] Metadata: scip-python v0.6.6
+[SCIP] Processing 1257 documents
+[SCIP] Total occurrences: 93599 (20516 definitions, 73083 references)
+[SCIP] Found 301 external symbols
+[SCIP] ✓ Parsing complete
+[SCIP] ✓ Restored original pyproject.toml
+[SCIP] ✓ Removed temporary pyrightconfig.json
+[SCIP] ✓ Indexing complete for commit 8eac94bd
+[SCIP]   - Documents: 1257
+[SCIP] Cached index in memory for commit 8eac94bd
+[SCIP] ⚠ Cannot persist - store not configured
+[SymbolNameResolver] Indexed 15516 symbols
+WARNING:services.temporal.dependency_tracker:[Range Hydration] LOW HYDRATION: Only 80.6% of definitions hydrated via Tree-sitter. Expected >90%% for supported languages. Check CONTAINER_NODE_TYPES mapping and file readability.
+[WorktreeManager] Force cleaning all worktrees...
+[WorktreeManager] ✓ Force cleanup complete: removed=1, freed=29.58MB
+[DeepHistory] Snapshot 5/10: 8eac94bd (2026-02-07) — 10083 nodes, 2202 edges [42.2s] ETA: 4m 38s
+[WorktreeManager] Initialized with base_dir: /tmp/historepo_worktrees_600515e11760
+[WorktreeManager] Max worktrees: 1
+[WorktreeManager] Creating worktree for dedf1409 at /tmp/historepo_worktrees_600515e11760/wt_dedf1409_20260217_041420_221538
+[WorktreeManager] ✓ Created worktree for dedf1409
+[SCIP] _find_parent_index for commit dedf1409
+[SCIP] Store configured: False
+[SCIP] Repo ID: None
+[SCIP] Found 10 parent commits
+[SCIP] Checking parent 0: 79d4dfb3
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 1: 9f4ecf56
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 2: c48539f4
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 3: 2e7d3754
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 4: 8eac94bd
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 5: 58cdfc7f
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 6: d59fbc34
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 7: cc6ced63
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 8: cf55bade
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 9: ac8362c4
+[SCIP] No store configured, skipping persistent check
+[SCIP] ✗ No cached parents found among 10 ancestors
+[SCIP] No parent index found, doing full index
+[SCIP] Starting indexer for commit dedf1409...
+[SCIP] _run_indexer starting for commit dedf1409
+[SCIP] Temporary output file: /tmp/tmpfyl8c9rd/index.scip
+[SCIP] Adding [tool.pyright] to existing pyproject.toml
+[SCIP] Creating temporary pyrightconfig.json
+[SCIP] Running FULL indexer (scip-python doesn't support --files)
+[SCIP] Running indexer command:
+[SCIP]   scip-python index . --project-version 1.0.0 --output /tmp/tmpfyl8c9rd/index.scip
+[SCIP]   Working directory: /tmp/historepo_worktrees_600515e11760/wt_dedf1409_20260217_041420_221538
+[SCIP] Waiting for indexer to complete...
+[SCIP] Indexer finished with return code: 0
+[SCIP] Indexer stdout:
+[SCIP]   Loading configuration file at /tmp/historepo_worktrees_600515e11760/wt_dedf1409_20260217_041420_221538/pyrightconfig.json
+[SCIP]   Assuming Python platform Linux
+[SCIP]   (04:14:22) Total Project Files 1257
+[SCIP]   (04:14:22) Indexing /tmp/historepo_worktrees_600515e11760/wt_dedf1409_20260217_041420_221538 with version 1.0.0
+[SCIP]   (04:14:22) Evaluating python environment dependencies
+[SCIP]   (04:14:23)   Gathering environment information
+[SCIP]   (04:14:24) Parse and search for dependencies
+[SCIP]   (04:14:34)   774 / 1257
+[SCIP]   (04:14:38) Index workspace and track project files
+[SCIP]   (04:14:38) Analyze project and dependencies
+[SCIP] Indexer stderr:
+[SCIP]   Warning: Could not find package information for:
+[SCIP] ✓ Indexer completed successfully
+[SCIP] ✓ Output file exists: /tmp/tmpfyl8c9rd/index.scip
+[SCIP]   File size: 9578423 bytes
+[SCIP] Parsing indexer output...
+[SCIP] Parsing SCIP output from /tmp/tmpfyl8c9rd/index.scip
+[SCIP] File exists: True
+[SCIP] File size: 9578423 bytes
+[SCIP] Attempting protobuf parsing...
+[SCIP] ✓ Imported scip_pb2 directly
+[SCIP] ✓ scip_pb2 module loaded successfully
+[SCIP] Read 9578423 bytes from file
+[SCIP] ✓ Protobuf parsing successful
+[SCIP]   Documents: 1257
+[SCIP] Converting protobuf index for commit dedf1409
+[SCIP] Metadata: scip-python v0.6.6
+[SCIP] Processing 1257 documents
+[SCIP] Total occurrences: 94322 (20488 definitions, 73834 references)
+[SCIP] Found 302 external symbols
+[SCIP] ✓ Parsing complete
+[SCIP] ✓ Restored original pyproject.toml
+[SCIP] ✓ Removed temporary pyrightconfig.json
+[SCIP] ✓ Indexing complete for commit dedf1409
+[SCIP]   - Documents: 1257
+[SCIP] Cached index in memory for commit dedf1409
+[SCIP] ⚠ Cannot persist - store not configured
+[SymbolNameResolver] Indexed 15499 symbols
+WARNING:services.temporal.dependency_tracker:[Range Hydration] LOW HYDRATION: Only 80.6% of definitions hydrated via Tree-sitter. Expected >90%% for supported languages. Check CONTAINER_NODE_TYPES mapping and file readability.
+[WorktreeManager] Force cleaning all worktrees...
+[WorktreeManager] ✓ Force cleanup complete: removed=1, freed=29.72MB
+[DeepHistory] Snapshot 6/10: dedf1409 (2026-02-08) — 10069 nodes, 2173 edges [41.9s] ETA: 3m 52s
+[WorktreeManager] Initialized with base_dir: /tmp/historepo_worktrees_600515e11760
+[WorktreeManager] Max worktrees: 1
+[WorktreeManager] Creating worktree for fbca586c at /tmp/historepo_worktrees_600515e11760/wt_fbca586c_20260217_041502_098431
+[WorktreeManager] ✓ Created worktree for fbca586c
+[SCIP] _find_parent_index for commit fbca586c
+[SCIP] Store configured: False
+[SCIP] Repo ID: None
+[SCIP] Found 10 parent commits
+[SCIP] Checking parent 0: 4e879799
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 1: 0a4033ae
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 2: ed2512a5
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 3: 0c0f6332
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 4: 227cb85a
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 5: cd31576d
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 6: 376e1085
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 7: dedf1409
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 8: 79d4dfb3
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 9: 9f4ecf56
+[SCIP] No store configured, skipping persistent check
+[SCIP] ✗ No cached parents found among 10 ancestors
+[SCIP] No parent index found, doing full index
+[SCIP] Starting indexer for commit fbca586c...
+[SCIP] _run_indexer starting for commit fbca586c
+[SCIP] Temporary output file: /tmp/tmpcp4piyyz/index.scip
+[SCIP] Adding [tool.pyright] to existing pyproject.toml
+[SCIP] Creating temporary pyrightconfig.json
+[SCIP] Running FULL indexer (scip-python doesn't support --files)
+[SCIP] Running indexer command:
+[SCIP]   scip-python index . --project-version 1.0.0 --output /tmp/tmpcp4piyyz/index.scip
+[SCIP]   Working directory: /tmp/historepo_worktrees_600515e11760/wt_fbca586c_20260217_041502_098431
+[SCIP] Waiting for indexer to complete...
+[SCIP] Indexer finished with return code: 0
+[SCIP] Indexer stdout:
+[SCIP]   Loading configuration file at /tmp/historepo_worktrees_600515e11760/wt_fbca586c_20260217_041502_098431/pyrightconfig.json
+[SCIP]   Assuming Python platform Linux
+[SCIP]   (04:15:04) Total Project Files 1257
+[SCIP]   (04:15:04) Indexing /tmp/historepo_worktrees_600515e11760/wt_fbca586c_20260217_041502_098431 with version 1.0.0
+[SCIP]   (04:15:04) Evaluating python environment dependencies
+[SCIP]   (04:15:05)   Gathering environment information
+[SCIP]   (04:15:06) Parse and search for dependencies
+[SCIP]   (04:15:16)   769 / 1257
+[SCIP]   (04:15:20) Index workspace and track project files
+[SCIP]   (04:15:20) Analyze project and dependencies
+[SCIP] Indexer stderr:
+[SCIP]   Warning: Could not find package information for:
+[SCIP] ✓ Indexer completed successfully
+[SCIP] ✓ Output file exists: /tmp/tmpcp4piyyz/index.scip
+[SCIP]   File size: 9588721 bytes
+[SCIP] Parsing indexer output...
+[SCIP] Parsing SCIP output from /tmp/tmpcp4piyyz/index.scip
+[SCIP] File exists: True
+[SCIP] File size: 9588721 bytes
+[SCIP] Attempting protobuf parsing...
+[SCIP] ✓ Imported scip_pb2 directly
+[SCIP] ✓ scip_pb2 module loaded successfully
+[SCIP] Read 9588721 bytes from file
+[SCIP] ✓ Protobuf parsing successful
+[SCIP]   Documents: 1257
+[SCIP] Converting protobuf index for commit fbca586c
+[SCIP] Metadata: scip-python v0.6.6
+[SCIP] Processing 1257 documents
+[SCIP] Total occurrences: 94434 (20503 definitions, 73931 references)
+[SCIP] Found 302 external symbols
+[SCIP] ✓ Parsing complete
+[SCIP] ✓ Restored original pyproject.toml
+[SCIP] ✓ Removed temporary pyrightconfig.json
+[SCIP] ✓ Indexing complete for commit fbca586c
+[SCIP]   - Documents: 1257
+[SCIP] Cached index in memory for commit fbca586c
+[SCIP] ⚠ Cannot persist - store not configured
+[SymbolNameResolver] Indexed 15508 symbols
+WARNING:services.temporal.dependency_tracker:[Range Hydration] LOW HYDRATION: Only 80.6% of definitions hydrated via Tree-sitter. Expected >90%% for supported languages. Check CONTAINER_NODE_TYPES mapping and file readability.
+[WorktreeManager] Force cleaning all worktrees...
+[WorktreeManager] ✓ Force cleanup complete: removed=1, freed=29.81MB
+[DeepHistory] Snapshot 7/10: fbca586c (2026-02-09) — 10069 nodes, 2173 edges [42.5s] ETA: 2m 9s
+[WorktreeManager] Initialized with base_dir: /tmp/historepo_worktrees_600515e11760
+[WorktreeManager] Max worktrees: 1
+[WorktreeManager] Creating worktree for 8f82c94d at /tmp/historepo_worktrees_600515e11760/wt_8f82c94d_20260217_041544_644827
+[WorktreeManager] ✓ Created worktree for 8f82c94d
+[SCIP] _find_parent_index for commit 8f82c94d
+[SCIP] Store configured: False
+[SCIP] Repo ID: None
+[SCIP] Found 10 parent commits
+[SCIP] Checking parent 0: 5bb34232
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 1: 6ce5e3e9
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 2: 65da3dde
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 3: 81f82fd9
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 4: ff721017
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 5: ca76a4eb
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 6: 1133a459
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 7: 38f96598
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 8: 3f1cc8f8
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 9: 25270fce
+[SCIP] No store configured, skipping persistent check
+[SCIP] ✗ No cached parents found among 10 ancestors
+[SCIP] No parent index found, doing full index
+[SCIP] Starting indexer for commit 8f82c94d...
+[SCIP] _run_indexer starting for commit 8f82c94d
+[SCIP] Temporary output file: /tmp/tmp_1hd_8my/index.scip
+[SCIP] Adding [tool.pyright] to existing pyproject.toml
+[SCIP] Creating temporary pyrightconfig.json
+[SCIP] Running FULL indexer (scip-python doesn't support --files)
+[SCIP] Running indexer command:
+[SCIP]   scip-python index . --project-version 1.0.0 --output /tmp/tmp_1hd_8my/index.scip
+[SCIP]   Working directory: /tmp/historepo_worktrees_600515e11760/wt_8f82c94d_20260217_041544_644827
+[SCIP] Waiting for indexer to complete...
+[SCIP] Indexer finished with return code: 0
+[SCIP] Indexer stdout:
+[SCIP]   Loading configuration file at /tmp/historepo_worktrees_600515e11760/wt_8f82c94d_20260217_041544_644827/pyrightconfig.json
+[SCIP]   Assuming Python platform Linux
+[SCIP]   (04:15:46) Total Project Files 1259
+[SCIP]   (04:15:46) Indexing /tmp/historepo_worktrees_600515e11760/wt_8f82c94d_20260217_041544_644827 with version 1.0.0
+[SCIP]   (04:15:46) Evaluating python environment dependencies
+[SCIP]   (04:15:48)   Gathering environment information
+[SCIP]   (04:15:48) Parse and search for dependencies
+[SCIP]   (04:15:58)   782 / 1259
+[SCIP]   (04:16:02) Index workspace and track project files
+[SCIP]   (04:16:02) Analyze project and dependencies
+[SCIP] Indexer stderr:
+[SCIP]   Warning: Could not find package information for:
+[SCIP] ✓ Indexer completed successfully
+[SCIP] ✓ Output file exists: /tmp/tmp_1hd_8my/index.scip
+[SCIP]   File size: 9595462 bytes
+[SCIP] Parsing indexer output...
+[SCIP] Parsing SCIP output from /tmp/tmp_1hd_8my/index.scip
+[SCIP] File exists: True
+[SCIP] File size: 9595462 bytes
+[SCIP] Attempting protobuf parsing...
+[SCIP] ✓ Imported scip_pb2 directly
+[SCIP] ✓ scip_pb2 module loaded successfully
+[SCIP] Read 9595462 bytes from file
+[SCIP] ✓ Protobuf parsing successful
+[SCIP]   Documents: 1259
+[SCIP] Converting protobuf index for commit 8f82c94d
+[SCIP] Metadata: scip-python v0.6.6
+[SCIP] Processing 1259 documents
+[SCIP] Total occurrences: 94499 (20516 definitions, 73983 references)
+[SCIP] Found 302 external symbols
+[SCIP] ✓ Parsing complete
+[SCIP] ✓ Restored original pyproject.toml
+[SCIP] ✓ Removed temporary pyrightconfig.json
+[SCIP] ✓ Indexing complete for commit 8f82c94d
+[SCIP]   - Documents: 1259
+[SCIP] Cached index in memory for commit 8f82c94d
+[SCIP] ⚠ Cannot persist - store not configured
+[SymbolNameResolver] Indexed 15517 symbols
+WARNING:services.temporal.dependency_tracker:[Range Hydration] LOW HYDRATION: Only 80.6% of definitions hydrated via Tree-sitter. Expected >90%% for supported languages. Check CONTAINER_NODE_TYPES mapping and file readability.
+[WorktreeManager] Force cleaning all worktrees...
+[WorktreeManager] ✓ Force cleanup complete: removed=1, freed=29.82MB
+[DeepHistory] Snapshot 8/10: 8f82c94d (2026-02-10) — 10067 nodes, 2172 edges [41.8s] ETA: 1m 26s
+[WorktreeManager] Initialized with base_dir: /tmp/historepo_worktrees_600515e11760
+[WorktreeManager] Max worktrees: 1
+[WorktreeManager] Creating worktree for bdd20051 at /tmp/historepo_worktrees_600515e11760/wt_bdd20051_20260217_041626_464810
+[WorktreeManager] ✓ Created worktree for bdd20051
+[SCIP] _find_parent_index for commit bdd20051
+[SCIP] Store configured: False
+[SCIP] Repo ID: None
+[SCIP] Found 10 parent commits
+[SCIP] Checking parent 0: 1ed9bd49
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 1: aac30fd7
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 2: 417f1ee0
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 3: ffb89652
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 4: 93fa935f
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 5: f0f3e7a1
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 6: 8f82c94d
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 7: 5bb34232
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 8: 6ce5e3e9
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 9: 65da3dde
+[SCIP] No store configured, skipping persistent check
+[SCIP] ✗ No cached parents found among 10 ancestors
+[SCIP] No parent index found, doing full index
+[SCIP] Starting indexer for commit bdd20051...
+[SCIP] _run_indexer starting for commit bdd20051
+[SCIP] Temporary output file: /tmp/tmpx9gra6sg/index.scip
+[SCIP] Adding [tool.pyright] to existing pyproject.toml
+[SCIP] Creating temporary pyrightconfig.json
+[SCIP] Running FULL indexer (scip-python doesn't support --files)
+[SCIP] Running indexer command:
+[SCIP]   scip-python index . --project-version 1.0.0 --output /tmp/tmpx9gra6sg/index.scip
+[SCIP]   Working directory: /tmp/historepo_worktrees_600515e11760/wt_bdd20051_20260217_041626_464810
+[SCIP] Waiting for indexer to complete...
+[SCIP] Indexer finished with return code: 0
+[SCIP] Indexer stdout:
+[SCIP]   Loading configuration file at /tmp/historepo_worktrees_600515e11760/wt_bdd20051_20260217_041626_464810/pyrightconfig.json
+[SCIP]   Assuming Python platform Linux
+[SCIP]   (04:16:28) Total Project Files 1259
+[SCIP]   (04:16:28) Indexing /tmp/historepo_worktrees_600515e11760/wt_bdd20051_20260217_041626_464810 with version 1.0.0
+[SCIP]   (04:16:28) Evaluating python environment dependencies
+[SCIP]   (04:16:30)   Gathering environment information
+[SCIP]   (04:16:30) Parse and search for dependencies
+[SCIP]   (04:16:40)   776 / 1259
+[SCIP]   (04:16:44) Index workspace and track project files
+[SCIP]   (04:16:44) Analyze project and dependencies
+[SCIP] Indexer stderr:
+[SCIP]   Warning: Could not find package information for:
+[SCIP] ✓ Indexer completed successfully
+[SCIP] ✓ Output file exists: /tmp/tmpx9gra6sg/index.scip
+[SCIP]   File size: 9596567 bytes
+[SCIP] Parsing indexer output...
+[SCIP] Parsing SCIP output from /tmp/tmpx9gra6sg/index.scip
+[SCIP] File exists: True
+[SCIP] File size: 9596567 bytes
+[SCIP] Attempting protobuf parsing...
+[SCIP] ✓ Imported scip_pb2 directly
+[SCIP] ✓ scip_pb2 module loaded successfully
+[SCIP] Read 9596567 bytes from file
+[SCIP] ✓ Protobuf parsing successful
+[SCIP]   Documents: 1259
+[SCIP] Converting protobuf index for commit bdd20051
+[SCIP] Metadata: scip-python v0.6.6
+[SCIP] Processing 1259 documents
+[SCIP] Total occurrences: 94530 (20523 definitions, 74007 references)
+[SCIP] Found 302 external symbols
+[SCIP] ✓ Parsing complete
+[SCIP] ✓ Restored original pyproject.toml
+[SCIP] ✓ Removed temporary pyrightconfig.json
+[SCIP] ✓ Indexing complete for commit bdd20051
+[SCIP]   - Documents: 1259
+[SCIP] Cached index in memory for commit bdd20051
+[SCIP] ⚠ Cannot persist - store not configured
+[SymbolNameResolver] Indexed 15517 symbols
+WARNING:services.temporal.dependency_tracker:[Range Hydration] LOW HYDRATION: Only 80.6% of definitions hydrated via Tree-sitter. Expected >90%% for supported languages. Check CONTAINER_NODE_TYPES mapping and file readability.
+[WorktreeManager] Force cleaning all worktrees...
+[WorktreeManager] ✓ Force cleanup complete: removed=1, freed=29.82MB
+[DeepHistory] Snapshot 9/10: bdd20051 (2026-02-11) — 10067 nodes, 2172 edges [43.1s] ETA: 1m 43s
+[WorktreeManager] Initialized with base_dir: /tmp/historepo_worktrees_600515e11760
+[WorktreeManager] Max worktrees: 1
+[WorktreeManager] Creating worktree for a2e51363 at /tmp/historepo_worktrees_600515e11760/wt_a2e51363_20260217_041709_641797
+[WorktreeManager] ✓ Created worktree for a2e51363
+[SCIP] _find_parent_index for commit a2e51363
+[SCIP] Store configured: False
+[SCIP] Repo ID: None
+[SCIP] Found 10 parent commits
+[SCIP] Checking parent 0: b7ce02ae
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 1: 31d9750a
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 2: 109cc8af
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 3: c82a3d8a
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 4: 0e460654
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 5: c9e2277d
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 6: d06ab3f5
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 7: 3da206c0
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 8: cc903bd4
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 9: ad4e8e00
+[SCIP] No store configured, skipping persistent check
+[SCIP] ✗ No cached parents found among 10 ancestors
+[SCIP] No parent index found, doing full index
+[SCIP] Starting indexer for commit a2e51363...
+[SCIP] _run_indexer starting for commit a2e51363
+[SCIP] Temporary output file: /tmp/tmp9rf500v7/index.scip
+[SCIP] Adding [tool.pyright] to existing pyproject.toml
+[SCIP] Creating temporary pyrightconfig.json
+[SCIP] Running FULL indexer (scip-python doesn't support --files)
+[SCIP] Running indexer command:
+[SCIP]   scip-python index . --project-version 1.0.0 --output /tmp/tmp9rf500v7/index.scip
+[SCIP]   Working directory: /tmp/historepo_worktrees_600515e11760/wt_a2e51363_20260217_041709_641797
+[SCIP] Waiting for indexer to complete...
+[SCIP] Indexer finished with return code: 0
+[SCIP] Indexer stdout:
+[SCIP]   Loading configuration file at /tmp/historepo_worktrees_600515e11760/wt_a2e51363_20260217_041709_641797/pyrightconfig.json
+[SCIP]   Assuming Python platform Linux
+[SCIP]   (04:17:11) Total Project Files 1284
+[SCIP]   (04:17:11) Indexing /tmp/historepo_worktrees_600515e11760/wt_a2e51363_20260217_041709_641797 with version 1.0.0
+[SCIP]   (04:17:11) Evaluating python environment dependencies
+[SCIP]   (04:17:13)   Gathering environment information
+[SCIP]   (04:17:14) Parse and search for dependencies
+[SCIP]   (04:17:24)   803 / 1284
+[SCIP]   (04:17:28) Index workspace and track project files
+[SCIP]   (04:17:28) Analyze project and dependencies
+[SCIP] Indexer stderr:
+[SCIP]   Warning: Could not find package information for:
+[SCIP] ✓ Indexer completed successfully
+[SCIP] ✓ Output file exists: /tmp/tmp9rf500v7/index.scip
+[SCIP]   File size: 9126296 bytes
+[SCIP] Parsing indexer output...
+[SCIP] Parsing SCIP output from /tmp/tmp9rf500v7/index.scip
+[SCIP] File exists: True
+[SCIP] File size: 9126296 bytes
+[SCIP] Attempting protobuf parsing...
+[SCIP] ✓ Imported scip_pb2 directly
+[SCIP] ✓ scip_pb2 module loaded successfully
+[SCIP] Read 9126296 bytes from file
+[SCIP] ✓ Protobuf parsing successful
+[SCIP]   Documents: 1284
+[SCIP] Converting protobuf index for commit a2e51363
+[SCIP] Metadata: scip-python v0.6.6
+[SCIP] Processing 1284 documents
+[SCIP] Total occurrences: 89794 (19658 definitions, 70136 references)
+[SCIP] Found 305 external symbols
+[SCIP] ✓ Parsing complete
+[SCIP] ✓ Restored original pyproject.toml
+[SCIP] ✓ Removed temporary pyrightconfig.json
+[SCIP] ✓ Indexing complete for commit a2e51363
+[SCIP]   - Documents: 1284
+[SCIP] Cached index in memory for commit a2e51363
+[SCIP] ⚠ Cannot persist - store not configured
+[SymbolNameResolver] Indexed 14722 symbols
+WARNING:services.temporal.dependency_tracker:[Range Hydration] LOW HYDRATION: Only 79.2% of definitions hydrated via Tree-sitter. Expected >90%% for supported languages. Check CONTAINER_NODE_TYPES mapping and file readability.
+[WorktreeManager] Force cleaning all worktrees...
+[WorktreeManager] ✓ Force cleanup complete: removed=1, freed=29.47MB
+[DeepHistory] Snapshot 10/10: a2e51363 (2026-02-12) — 9273 nodes, 1941 edges [42.6s] ETA: 0m 0s
+
+======================================================================
+  DEEP HISTORY COMPLETE
+  Built 8/8 new snapshots (2 cached, 0 failed)
+  Total snapshots: 10 successful, 0 failed
+  Edge provenance: 64 cross-package typed edges tracked
+======================================================================
+
+
+======================================================================
+  Deep History Snapshot Summary
+  10 snapshots built, 0 failed
+======================================================================
+
+  Time range: 2026-02-05 to 2026-02-14
+
+  Commit     Date           Nodes   Edges  Contains  Overrides  Pkgs  Duration
+  ─────────────────────────────────────────────────────────────────
+  97145588   2026-02-05   10092    2200       112         15   190     46.0s
+  79406a4b   2026-02-05   10097    2202       112         15   190     40.0s
+  36985f5f   2026-02-06   10097    2202       112         15   190     42.3s
+  8eac94bd   2026-02-07   10083    2202       112         15   190     42.2s
+  dedf1409   2026-02-08   10069    2173       110         15   190     41.9s
+  fbca586c   2026-02-09   10069    2173       110         15   190     42.5s
+  8f82c94d   2026-02-10   10067    2172       110         15   190     41.8s
+  bdd20051   2026-02-11   10067    2172       110         15   190     43.1s
+  a2e51363   2026-02-12    9273    1941       109         15   196     42.6s
+  ed12105c   2026-02-14    9277    1945       109         15   196     39.8s
+
+  Evolution (first -> last):
+    Nodes: 10092 -> 9277 (-815)
+    Edges: 2200 -> 1945 (-255)
+    Packages: 190 -> 196 (+6)
+    Contains: 112 -> 109 (-3)
+    Overrides: 15 -> 15 (+0)
+
+
+==========================================================================================
+  DEEP HISTORY TEMPORAL ANALYSIS REPORT
+  10 snapshots analyzed
+==========================================================================================
+
+  Architecture Health: [=] STABLE
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  1. HOTSPOT VELOCITY
+──────────────────────────────────────────────────────────────────────────────────────────
+  Accelerating: 0, Declining: 0, Stable: 18, New: 2
+
+  Symbol                                                   First   Last  Delta Trend         
+  ───────────────────────────────────────────────────────────────────────────────────────
+  ...python . VERSION `_compat.v2`/ModelField#type_().        17      0    -17 disappeared   
+  ...ython python . VERSION `security.http`/HTTPBasic#         0     16    +16 new           
+  .... VERSION `security.oauth2`/OAuth2PasswordBearer#        36     24    -12 stable        
+  ...SION `security.oauth2`/OAuth2PasswordRequestForm#        25     13    -12 stable        
+  ...ython . VERSION `security.oauth2`/SecurityScopes#        12      0    -12 disappeared   
+  ...ION `security.http`/HTTPAuthorizationCredentials#         0     10    +10 new           
+  ...-python python . VERSION `_compat.v2`/ModelField#        58     50     -8 stable        
+  ...n . VERSION `security.http`/HTTPBasicCredentials#        10     18     +8 stable        
+  ... . VERSION `_compat.shared`/lenient_issubclass().        25     31     +6 stable        
+  ...thon python . VERSION `openapi.models`/Reference#        22     22     +0 stable        
+  ...n . VERSION `openapi.models`/BaseModelWithConfig#        22     22     +0 stable        
+  ...st_params.test_form.utils`/get_body_model_name().        20     20     +0 stable        
+  ...st_params.test_body.utils`/get_body_model_name().        20     20     +0 stable        
+  ...st_params.test_file.utils`/get_body_model_name().        20     20     +0 stable        
+  ... VERSION `dependencies.models`/_unwrapped_call().        18     18     +0 stable        
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  2. COUPLING DRIFT
+──────────────────────────────────────────────────────────────────────────────────────────
+  Coupling density: 0.002 -> 0.001 (-7.6%)
+  Architecture health: stable
+  Growing pairs: 2, Shrinking: 3
+
+  Top changing package pairs:
+  Source                    Target                    Type          Delta Trend     
+  ────────────────────────────────────────────────────────────────────────────────
+  fastapi/dependencies      fastapi/_compat           argument        -10 shrinking 
+  docs_src/custom_docs_ui   fastapi/openapi           call             +6 growing   
+  docs_src/custom_docs_ui   fastapi/openapi           import           +6 growing   
+  docs_src/security         fastapi/security          import           -6 shrinking 
+  docs_src/security         fastapi/security          parameter_type     -4 shrinking 
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  3. CYCLE EVOLUTION
+──────────────────────────────────────────────────────────────────────────────────────────
+  Persistent: 11, Introduced: 0, Broken: 0, Transient: 0
+  Cycle count timeline: [11, 11, 11, 11, 11, 11, 11, 11, 11, 11]
+
+  Cycle Edge                                                   Class         Seen
+  ────────────────────────────────────────────────────────────────────────────────
+  ...n . VERSION `_compat.v2`/get_flat_models_from_field().    persistent      10
+  ...n . VERSION `_compat.v2`/get_flat_models_from_model().    persistent      10
+  ... . VERSION `_compat.v2`/get_flat_models_from_fields().    persistent      10
+  ...n . VERSION `_compat.v2`/get_flat_models_from_model().    persistent      10
+  ...n . VERSION `_compat.v2`/get_flat_models_from_model().    persistent      10
+  ... scip-python python . VERSION `openapi.models`/Header#    persistent      10
+  ...ip-python python . VERSION `openapi.models`/MediaType#    persistent      10
+  ...ython python . VERSION `openapi.models`/ParameterBase#    persistent      10
+  ...ython python . VERSION `openapi.models`/ParameterBase#    persistent      10
+  ...cip-python python . VERSION `openapi.models`/PathItem#    persistent      10
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  4. STRUCTURAL REVERTS
+──────────────────────────────────────────────────────────────────────────────────────────
+  Edges with gaps: 0, Total reverts: 0
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  5. BOUNDARY STABILITY
+──────────────────────────────────────────────────────────────────────────────────────────
+  Load-bearing: 10, Established: 8, Recent: 3, Volatile: 0
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  6. SYMBOL STABILITY — CHESTERTON'S FENCE CANDIDATES
+──────────────────────────────────────────────────────────────────────────────────────────
+  Load-bearing: 18, Established: 1, Moderate: 1, Volatile: 3
+  Chesterton's Fence candidates: 11 (touching these should trigger warnings)
+
+  [LOAD_BEARING] stability_score >= 0.9, present in ALL snapshots
+  Symbol                                              InDeg  Variance  Score Snapshots 
+  ─────────────────────────────────────────────────────────────────────────────────────
+  ...rams.test_form.utils`/get_body_model_name().        20       0.0  1.000 10/10     
+  ...rams.test_body.utils`/get_body_model_name().        20       0.0  1.000 10/10     
+  ...ncies.utils`/_get_flat_fields_from_params().         9       0.0  1.000 10/10     
+  `dependencies.models`/_impartial().                    14       0.0  1.000 10/10     
+  ...arks.test_general_performance`/_bench_get().        16       0.0  1.000 10/10     
+  `dependencies.models`/_unwrapped_call().               18       0.0  1.000 10/10     
+  `dependencies.models`/Dependant#                       17       0.0  1.000 10/10     
+  `security.base`/SecurityBase#                          12       0.0  1.000 10/10     
+  `openapi.models`/Reference#                            22       0.0  1.000 10/10     
+  `benchmarks.test_general_performance`/ItemOut#         12       0.0  1.000 10/10     
+  `openapi.models`/BaseModelWithConfig#                  22       0.0  1.000 10/10     
+  `dependencies.utils`/get_validation_alias().           11       0.0  1.000 10/10     
+  ...rams.test_file.utils`/get_body_model_name().        20       0.0  1.000 10/10     
+  `_compat.v2`/ModelField#                               53      16.9  0.994 10/10     
+  `_compat.shared`/lenient_issubclass().                 29       8.4  0.990 10/10     
+
+  [ESTABLISHED] stability_score >= 0.7
+  Symbol                                              InDeg  Variance  Score Snapshots 
+  ─────────────────────────────────────────────────────────────────────────────────────
+  `security.oauth2`/SecurityScopes#                      12       0.0  0.800 8/10      
+
+  Load-bearing by project:
+    dependencies.models: 3
+    dependencies.utils: 2
+    benchmarks.test_general_performance: 2
+    openapi.models: 2
+    security.oauth2: 2
+    test_request_params.test_form.utils: 1
+    test_request_params.test_body.utils: 1
+    security.base: 1
+    test_request_params.test_file.utils: 1
+    _compat.v2: 1
+    _compat.shared: 1
+    security.http: 1
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  7. COUPLING CONCENTRATION (God-Object Detection)
+──────────────────────────────────────────────────────────────────────────────────────────
+  Candidates: 8
+
+  Symbol                                         InDeg  Delta  Contains  Ratio Trend     
+  ─────────────────────────────────────────────────────────────────────────────────────
+  ...python . 1.0.0 `_compat.v2`/ModelField#        50     -8         9  2.6% stable    
+  ... `_compat.shared`/lenient_issubclass().        31     +6         0  1.6% stable    
+  ...`security.oauth2`/OAuth2PasswordBearer#        24    -12         2  1.2% shrinking 
+  ...0 `openapi.models`/BaseModelWithConfig#        22     +0         0  1.1% stable    
+  ...hon . 1.0.0 `openapi.models`/Reference#        22     +0         0  1.1% stable    
+  ...test_body.utils`/get_body_model_name().        20     +0         0  1.0% stable    
+  ...test_file.utils`/get_body_model_name().        20     +0         0  1.0% stable    
+  ...test_form.utils`/get_body_model_name().        20     +0         0  1.0% stable    
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  8. INHERITANCE IMPACT (Python-only)
+──────────────────────────────────────────────────────────────────────────────────────────
+  Override methods: 15 -> 15
+  Max multiplier: 0.0x, Avg multiplier: 0.0x
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  ANALYSIS TIMINGS
+──────────────────────────────────────────────────────────────────────────────────────────
+  boundary_stability             0.000s
+  coupling_concentration         0.100s
+  coupling_drift                 0.002s
+  cycle_evolution                0.000s
+  hotspot_velocity               0.004s
+  inheritance_impact             0.070s
+  structural_reverts             0.000s
+  symbol_stability               0.001s
+  Total                          0.177s
+
+==========================================================================================
+  END OF DEEP HISTORY TEMPORAL ANALYSIS REPORT
+==========================================================================================
+
