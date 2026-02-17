@@ -1142,3 +1142,113 @@ sequenceDiagram
 - **Package identity from directory paths**: `_file_to_package_name()` uses the directory portion of the file path as the package name (e.g., `src/services/graph/foo.py` → `src/services/graph`). This avoids needing language-specific package resolution but means directory renames appear as package creation + deletion.
 
 - **Cache-keyed by HEAD hash**: Normal-mode cache (`.portcullis/`) is invalidated when HEAD changes. Deep-history cache (`.historepo/deep_history/`) is per-commit and additive — new snapshots are added without invalidating old ones.
+
+---
+
+## 6. CLI Command Reference
+
+**Entry point**: `historepo_ai/portcullis_analyze.py` (wraps `cli/gate.py::main()`)
+
+### Standard Mode — Single-Diff Analysis
+
+Runs the 7 deterministic analyzers against the current dependency graph and a diff.
+
+```bash
+# Analyze uncommitted changes against HEAD
+python portcullis_analyze.py
+
+# Analyze feature branch vs main
+python portcullis_analyze.py --base main
+
+# Analyze only staged changes (useful in pre-commit hooks)
+python portcullis_analyze.py --staged
+
+# Pipe in an external diff
+cat pr-diff.patch | python portcullis_analyze.py --stdin
+
+# Replay analysis on a historical commit (creates a temporary worktree)
+python portcullis_analyze.py --replay HEAD~10
+```
+
+#### Standard Mode Flags
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--base REF` | `HEAD~1` | Base git ref for diff comparison |
+| `--staged` | off | Analyze `git diff --cached` only |
+| `--stdin` | off | Read diff from stdin instead of git |
+| `--replay COMMIT` | — | Replay analysis at a historical commit |
+| `--format {text,json}` | `text` | Output format |
+| `--fail-on {critical,high,medium,low,info}` | `high` | Exit code 1 if findings at/above this severity |
+| `--rebuild` | off | Force-rebuild SCIP index and graph (ignore cache) |
+| `--no-cache` | off | Skip all cache reads and writes |
+| `--repo PATH` | auto-detect | Explicit repository root path |
+| `--scip-file PATH` | — | Use a pre-built `.scip` file (skip SCIP indexing) |
+| `-v, --verbose` | off | Enable debug logging |
+
+### Deep History Mode — Temporal Analysis
+
+Samples commits across the repository's history, builds a dependency graph snapshot at each, and runs the 8 temporal analyses (§3.1–3.8).
+
+```bash
+# Default: sample up to 50 snapshots, 7-day minimum interval
+python portcullis_analyze.py --deep-history
+
+# Tighter sampling: 30 snapshots, 14-day intervals
+python portcullis_analyze.py --deep-history --max-snapshots 30 --min-interval-days 14
+
+# Scope to recent history only
+python portcullis_analyze.py --deep-history --last-n-commits 500
+
+# Dry-run: preview which commits will be sampled without building anything
+python portcullis_analyze.py --deep-history --dry-run
+
+# Skip graph-loading analyses (P2) for speed — runs 6 of 8 analyses
+python portcullis_analyze.py --deep-history --lightweight
+
+# Run a single named analysis
+python portcullis_analyze.py --deep-history --analysis hotspot_velocity
+
+# JSON output for CI integration
+python portcullis_analyze.py --deep-history --format json
+```
+
+#### Deep History Flags
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--deep-history` | off | **Enable** temporal snapshot pipeline |
+| `--max-snapshots N` | `50` | Maximum snapshots to build |
+| `--min-interval-days N` | `7` | Minimum days between sampled commits |
+| `--last-n-commits N` | all | Only consider the most recent N commits |
+| `--dry-run` | off | Print sampling plan without building snapshots |
+| `--lightweight` | off | Skip graph-dependent analyses (§3.7, §3.8) |
+| `--analysis NAME` | all | Run only this analysis (e.g. `coupling_drift`, `cycle_evolution`) |
+
+#### Valid `--analysis` Names
+
+| Name | Section | Priority |
+|------|---------|----------|
+| `hotspot_velocity` | §3.1 | P0 |
+| `coupling_drift` | §3.2 | P0 |
+| `cycle_evolution` | §3.3 | P0 |
+| `structural_reverts` | §3.4 | P1 |
+| `boundary_stability` | §3.5 | P1 |
+| `symbol_stability` | §3.6 | P1 |
+| `coupling_concentration` | §3.7 | P2 (requires graph load) |
+| `inheritance_impact` | §3.8 | P2 (requires graph load) |
+
+### Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | Pass — no findings at or above `--fail-on` severity |
+| `1` | Fail — findings at or above the threshold |
+| `2` | Error — bad arguments, missing index, or crash |
+
+### Cache Locations
+
+| Mode | Path | Invalidation |
+|------|------|-------------|
+| Standard | `.portcullis/` (`graph.json`, `index.pkl`, `HEAD_HASH`) | When `HEAD` changes |
+| Deep history | `.historepo/deep_history/` (per-commit gzipped snapshots) | Additive — old snapshots are reused |
