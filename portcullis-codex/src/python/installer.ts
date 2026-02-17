@@ -171,7 +171,7 @@ export async function installDependencies(
     execFileSync(effectivePythonPath, pipCmdArgs, {
       cwd: historepoPath,
       stdio: options.verbose ? 'inherit' : 'pipe',
-      timeout: 300000, // 5 minute timeout
+      timeout: 900000, // 15 minute timeout for slow networks
     });
   } catch (error) {
     throw new Error(
