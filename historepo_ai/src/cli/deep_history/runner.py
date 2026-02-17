@@ -57,6 +57,7 @@ class DeepHistoryConfig:
     parallel_worktrees: int = 4
     skip_cached: bool = True
     dry_run: bool = False
+    last_n_commits: Optional[int] = None  # Only consider the last N commits
 
 
 # ================================================================
@@ -120,6 +121,13 @@ async def run_snapshot_pipeline(
     if not all_commits:
         print("[DeepHistory] No commits found.", file=sys.stderr)
         return []
+
+    # Truncate to last N commits if requested (keeps most recent history)
+    if config.last_n_commits and config.last_n_commits < len(all_commits):
+        all_commits = all_commits[-config.last_n_commits:]
+        print(f"[DeepHistory] Truncated to last {config.last_n_commits} commits "
+              f"({all_commits[0].timestamp:%Y-%m-%d} to {all_commits[-1].timestamp:%Y-%m-%d})",
+              file=sys.stderr)
 
     # Step 2: Sample commits
     sampled = sample_commits(all_commits, config.sampling)

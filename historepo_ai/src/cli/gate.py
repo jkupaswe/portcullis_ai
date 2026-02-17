@@ -769,6 +769,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Maximum number of historical snapshots to build (default: 50)")
     parser.add_argument("--min-interval-days", type=int, default=7,
                         help="Minimum days between sampled commits (default: 7)")
+    parser.add_argument("--last-n-commits", type=int, default=None,
+                        help="Only consider the last N commits (limits deep history scope)")
     parser.add_argument("--dry-run", action="store_true",
                         help="Sample commits and report plan without indexing")
     # Deep history Step 2: temporal analysis layer
@@ -1019,6 +1021,7 @@ async def main():
                 ),
                 projects=auto_detect_projects(repo_path),
                 dry_run=getattr(args, 'dry_run', False),
+                last_n_commits=getattr(args, 'last_n_commits', None),
             )
 
             snapshots = await run_snapshot_pipeline(repo_path, dh_config)
