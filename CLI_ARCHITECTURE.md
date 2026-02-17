@@ -252,6 +252,31 @@ else:                                                → "stable"
 
 Where `predicted_last = first_degree + delta` (using OLS, not actual endpoint).
 
+#### Concrete Example
+
+Consider a Django project where `services/auth.py` defines `validate_token()`. Over 5 monthly snapshots, more and more modules start importing it as new features add authentication checks:
+
+```python
+# services/auth.py
+def validate_token(token: str) -> User: ...
+
+# Snapshot in-degrees over time (how many symbols reference validate_token):
+#   Jan   Feb   Mar   Apr   May
+#   [12,   14,   19,   25,   31]
+```
+
+The analysis computes:
+```
+symbol:       services.auth/validate_token()
+degrees:      [12, 14, 19, 25, 31]
+first_degree: 12
+last_degree:  31
+OLS slope:    4.7  →  delta = round(4.7 × 4) = 19
+predicted_last: 12 + 19 = 31  →  31 >= 12 × 2.0  →  "accelerating"
+```
+
+**Output**: `validate_token()` shows up in `top_accelerating` — its dependency gravity more than doubled. This signals it may be becoming a bottleneck: a signature change would cascade to 31+ call sites. Compare with a utility like `format_date()` whose in-degree holds steady at `[8, 8, 9, 8, 9]` — OLS slope ≈ 0.2, delta = 1, classified `"stable"`.
+
 #### Known Limitations
 
 - Symbol matching across snapshots relies on `normalize_symbol_id()` stripping the version field. **Package renames** (different SCIP prefix) are treated as different symbols.
@@ -328,6 +353,46 @@ else:                             → "stable"
 | Health: `degrading` | `density_pct_change > +10.0%` |
 | Health: `stable` | within `[-10%, +10%]` |
 
+#### Concrete Example
+
+A project has 4 packages (`api`, `services`, `models`, `utils`) and the team is gradually pulling business logic out of `api/` into `services/`:
+
+```
+Snapshot layout:
+  api/views.py        → imports services.orders, models.user, utils.cache
+  services/orders.py  → imports models.order, models.user
+  services/billing.py → imports models.invoice  (added in snapshot 3)
+  models/user.py      → imports utils.validators
+  utils/cache.py      → (no cross-package imports)
+```
+
+Over 4 snapshots, the team adds more service-layer calls from `api/`:
+
+```
+                       Snap1  Snap2  Snap3  Snap4
+api → services edges:  [  3,     5,     8,    11 ]   ← growing
+api → models edges:    [  6,     5,     4,     3 ]   ← shrinking (good — moving to services)
+services → models:     [  2,     3,     4,     5 ]   ← growing
+
+Cross-package density:
+  pkg_count = 4, cross_edges = [11, 13, 16, 19]
+  density = cross_edges / 4² = [0.688, 0.813, 1.0, 1.188]
+```
+
+The analysis computes:
+```
+density_timeline:  [0.688, 0.813, 1.0, 1.188]
+OLS slope:         0.167  →  density_delta = 0.167 × 3 = 0.500
+density_pct_change = 0.500 / 0.688 × 100 = 72.7%  →  "degrading"
+
+Pair drifts (filtered by min_delta=3):
+  (api, services, imports):  delta = +8  →  "growing"
+  (api, models, imports):    delta = −3  →  "shrinking"
+  (services, models, imports): delta = +3  →  "growing"
+```
+
+**Output**: Architecture health is `"degrading"` — total coupling density rose 73%. The per-pair view tells *why*: `api→services` coupling is growing fast (the refactor is adding new service calls faster than it's removing direct model access). This tells the team their extraction is *net additive* right now — they're wiring up services but haven't yet deleted the old direct `api→models` paths.
+
 #### Known Limitations
 
 - **Density formula** `cross_edges / pkg_count^2` is a graph density proxy but doesn't normalize for package size variation.
@@ -391,6 +456,45 @@ else:                          → "transient"
 
 No numeric thresholds — purely positional.
 
+#### Concrete Example
+
+A team starts with a clean layered architecture, but over time two cycles appear and one gets fixed:
+
+```python
+# Snapshot 1 (Jan) — clean, no cycles
+#   api/views.py → services/orders.py → models/order.py   (one-way)
+
+# Snapshot 2 (Feb) — developer adds a convenience import, creates cycle
+#   services/orders.py  →  api/serializers.py   (new edge)
+#   api/serializers.py  →  services/orders.py   (existing edge)
+#   Cycle detected: (api.serializers, services.orders)
+
+# Snapshot 3 (Mar) — second cycle introduced, first still present
+#   models/user.py  →  services/auth.py     (new edge)
+#   services/auth.py →  models/user.py      (existing edge)
+#   Cycles: (api.serializers, services.orders), (models.user, services.auth)
+
+# Snapshot 4 (Apr) — team fixes the first cycle via refactor
+#   services/orders.py no longer imports api.serializers
+#   Remaining cycle: (models.user, services.auth)
+```
+
+The analysis classifies each canonical cycle edge:
+
+```
+(api.serializers, services.orders):
+  present_in: [snap2, snap3]  →  first_idx=1, last_idx=2
+  in_first=False, in_last=False  →  "transient"
+
+(models.user, services.auth):
+  present_in: [snap3, snap4]  →  first_idx=2, last_idx=3
+  in_first=False, in_last=True  →  "introduced"
+
+cycle_count_timeline: [0, 1, 2, 1]
+```
+
+**Output**: One `"introduced"` cycle (`models↔services.auth`) — still present and needs attention. One `"transient"` cycle (`api↔services`) — appeared and was cleaned up mid-history. The `cycle_count_timeline` shows the team is net-breaking cycles (peak of 2, now down to 1).
+
 #### Known Limitations
 
 - Cycle detection is capped at `limit=100` in `graph.find_circular_dependencies()`. In highly cyclic codebases, not all cycles are tracked.
@@ -450,6 +554,49 @@ The heavy lifting is in `compute_edge_provenance()` (in `snapshot.py`):
 
 None — any edge with `len(gaps) >= 1` is a structural revert. Sorted by gap count descending.
 
+#### Concrete Example
+
+A team keeps flip-flopping on whether `api/` should import directly from `utils/cache.py` or go through `services/`:
+
+```
+Snapshot timeline for edge (api, utils, imports):
+
+  Snap1(Jan)  Snap2(Feb)  Snap3(Mar)  Snap4(Apr)  Snap5(May)  Snap6(Jun)
+  present     present     ABSENT      present     ABSENT      present
+                          ↑ gap 1                 ↑ gap 2
+```
+
+What happened in the codebase:
+```python
+# Jan–Feb: api/views.py imports utils.cache directly
+from utils.cache import get_cached_user
+
+# Mar: Team refactors — removes direct import, routes through services
+from services.user_service import get_user   # uses cache internally
+
+# Apr: Deadline pressure — developer re-adds direct cache import for perf
+from utils.cache import get_cached_user      # "temporary" shortcut
+
+# May: Code review catches it, removes it again
+
+# Jun: Different developer adds it back for a new endpoint
+from utils.cache import invalidate_cache     # different function, same edge
+```
+
+The analysis detects:
+```
+StructuralRevert:
+  source_package: "api"
+  target_package: "utils"
+  edge_type:      "imports"
+  gap_count:      2           ← removed and re-added twice
+  gaps:           [(snap2→snap3), (snap4→snap5)]
+  lifespan:       6 commits
+  is_current:     True        ← still present in latest snapshot
+```
+
+**Output**: This edge appears near the top of the reverts list (sorted by `gap_count` descending). Two gaps means the team tried to remove this dependency twice and it came back both times — a strong signal of design oscillation. Either the `api→utils` path needs to be formally accepted, or the team needs to enforce the `api→services→utils` layering with a lint rule.
+
 #### Known Limitations
 
 - Gap detection operates at package granularity (directory paths), not individual symbol pairs. A package pair that oscillates due to unrelated edges will all show gaps.
@@ -508,6 +655,50 @@ else:                                                             → "recent"
 | `load_bearing` | `present_since_first AND total_edge_count >= 5` (configurable `load_bearing_threshold`) |
 | `established` | `present_since_first AND total_edge_count < 5` |
 | `recent` | NOT present in first snapshot |
+
+#### Concrete Example
+
+A project has been sampled across 6 snapshots. Consider three package boundaries:
+
+```python
+# Boundary 1: models → utils  (core DB models import validation helpers)
+#   Present in: snap1, snap2, snap3, snap4, snap5, snap6  (all 6)
+#   Edge types: {imports}
+#   total_edge_count in latest snapshot: 12
+#   No gaps
+#   → present_since_first=True, has_gaps=False, edges≥5  →  "load_bearing"
+
+# Boundary 2: api → services  (API layer delegates to service layer)
+#   Present in: snap1, snap2, snap3, snap4, snap5, snap6  (all 6)
+#   Edge types: {imports, calls}
+#   total_edge_count in latest snapshot: 3
+#   No gaps
+#   → present_since_first=True, has_gaps=False, edges<5  →  "established"
+
+# Boundary 3: api → utils  (the flip-flopping edge from §3.4)
+#   Present in: snap1, snap2, snap4, snap6  (with gaps at snap3 and snap5)
+#   Edge types: {imports}
+#   total_edge_count in latest snapshot: 2
+#   has_gaps = True
+#   → has_gaps=True  →  "volatile"  (checked first, overrides other tiers)
+
+# Boundary 4: services → notifications  (added 2 months ago)
+#   Present in: snap4, snap5, snap6 only
+#   Edge types: {imports}
+#   total_edge_count: 4
+#   → present_since_first=False  →  "recent"
+```
+
+**Output**:
+```
+BoundaryStabilityResult:
+  load_bearing:  1  (models→utils — core plumbing, do not break)
+  established:   1  (api→services — stable but lightweight)
+  recent:        1  (services→notifications — new, watch for churn)
+  volatile:      1  (api→utils — design oscillation, needs resolution)
+```
+
+The `"load_bearing"` boundaries are the ones that would break the application if removed — they carry 5+ edges and have been present since the earliest snapshot. The `"volatile"` boundary is a red flag: its gaps mean the team has repeatedly added and removed this dependency.
 
 #### Known Limitations
 
@@ -581,6 +772,40 @@ is_chesterton_candidate = (
 
 **Chesterton's Fence**: `stability_score > 0.8 AND mean_in_degree > median AND mean_in_degree >= 10`
 
+#### Concrete Example
+
+Consider three symbols tracked across 5 snapshots in a web application:
+
+```python
+# Symbol 1: models.base/BaseModel#save()  — core ORM method
+#   Present in:  5/5 snapshots
+#   In-degrees:  [28, 29, 28, 30, 29]
+#   mean = 28.8,  variance = 0.7
+#   normalized_variance = 0.7 / 28.8² = 0.0008
+#   presence_ratio = 5/5 = 1.0
+#   stability_score = 1.0 × (1.0 − 0.0008) = 0.999  →  "load_bearing"
+#   mean_in_degree (28.8) > median (15.0) AND ≥ 10  →  Chesterton's Fence candidate ✓
+
+# Symbol 2: services.email/send_notification()  — notification helper
+#   Present in:  4/5 snapshots (absent in snap3 — briefly inlined)
+#   In-degrees:  [8, 10, -, 14, 15]   (only when present)
+#   mean = 11.75,  variance = 9.58
+#   normalized_variance = 9.58 / 11.75² = 0.069
+#   presence_ratio = 4/5 = 0.8
+#   stability_score = 0.8 × (1.0 − 0.069) = 0.745  →  "established"
+#   Not Chesterton's: stability_score < 0.8
+
+# Symbol 3: api.experimental/beta_handler()  — experimental endpoint
+#   Present in:  2/5 snapshots (appeared in snap4, present in snap5)
+#   In-degrees:  [-, -, -, 3, 5]
+#   mean = 4.0,  variance = 2.0
+#   normalized_variance = 2.0 / 4.0² = 0.125
+#   presence_ratio = 2/5 = 0.4
+#   stability_score = 0.4 × (1.0 − 0.125) = 0.35  →  "volatile"
+```
+
+**Output**: `BaseModel#save()` is flagged as both `"load_bearing"` and a **Chesterton's Fence candidate** — meaning it's a highly stable, highly depended-upon symbol that should not be modified without understanding its full impact. If a PR touches this method, the analysis warns: *"this symbol has been structurally central for the entire sampled history."*
+
 #### Known Limitations
 
 - Docstring explicitly notes: *"symbol stability breaks on package renames"* — same `normalize_symbol_id()` limitation.
@@ -640,6 +865,48 @@ else:                                               → "stable"
 | Trend: `shrinking` | `last_deg <= first_deg * 0.7` |
 | Max returned | `top_n = 10` |
 
+#### Concrete Example
+
+A Django project has 80 total dependency edges in its latest snapshot. The full graph is loaded for the first and last snapshots:
+
+```python
+# Last snapshot — full graph edges (simplified):
+#   models/user.py::User           ← imported by 28 other symbols
+#   utils/http.py::make_request    ← imported by 6 other symbols
+#   services/orders.py::OrderService ← imported by 5 other symbols
+#   ... 41 other symbols with 1-3 edges each
+
+# Also in the graph: "contains" edges (structural, not real deps)
+#   models/__init__.py  --contains-->  models/user.py::User
+#   models/__init__.py  --contains-->  models/order.py::Order
+```
+
+The analysis computes for the `User` class:
+
+```
+symbol:             models.user/User
+in_degree_last:     28          (real dependency edges only, excludes "contains")
+total_edges_last:   80
+concentration_ratio: 28 / 80 = 0.35  →  ≥ 0.30 threshold  →  candidate!
+contains_count:      0          (User is a leaf, not a container)
+
+# Compare with first snapshot:
+in_degree_first:    18
+delta:              28 − 18 = +10
+trend:              28 ≥ 18 × 1.5 (27)?  →  Yes  →  "growing"
+```
+
+**Output**:
+```
+GodObjectCandidate:
+  symbol:              models.user/User
+  concentration_ratio: 0.35   ← 35% of all edges point here
+  in_degree:           18 → 28 (+10)
+  trend:               "growing"
+```
+
+**Interpretation**: `User` concentrates 35% of all dependency edges and is *growing* — a classic god object pattern. Nearly every feature touches it. The team should consider splitting it (e.g., extract `UserProfile`, `UserPreferences`) before it becomes even harder to refactor. By contrast, `make_request` with 6/80 = 0.075 ratio doesn't meet the 0.30 threshold and is not flagged.
+
 #### Known Limitations
 
 - Only compares first and last snapshot (2 points). No OLS regression — a symbol that spiked mid-history then returned to baseline looks "stable".
@@ -697,6 +964,53 @@ else:                                              → "stable"
 | Minimum to report | `min_overrides = 4` (in either first or last snapshot) |
 | Trend: `growing` | `last_count > first_count` (any increase) |
 | Trend: `shrinking` | `last_count < first_count` |
+
+#### Concrete Example
+
+A payment processing system defines a base class with a `process()` method that various payment providers override:
+
+```python
+# payments/base.py
+class PaymentProcessor:
+    def process(self, amount: Decimal) -> Receipt:
+        """Base method — overridden by every provider."""
+        raise NotImplementedError
+
+# First snapshot (Jan) — 3 providers:
+# payments/stripe.py     class StripeProcessor(PaymentProcessor):  def process(...)
+# payments/paypal.py     class PaypalProcessor(PaymentProcessor):  def process(...)
+# payments/square.py     class SquareProcessor(PaymentProcessor):  def process(...)
+
+# Last snapshot (Jun) — 2 new providers added:
+# payments/crypto.py     class CryptoProcessor(PaymentProcessor):  def process(...)
+# payments/invoice.py    class InvoiceProcessor(PaymentProcessor): def process(...)
+```
+
+The graph's `overrides` edges look like:
+```
+StripeProcessor#process  --overrides-->  PaymentProcessor#process
+PaypalProcessor#process  --overrides-->  PaymentProcessor#process
+SquareProcessor#process  --overrides-->  PaymentProcessor#process
+CryptoProcessor#process  --overrides-->  PaymentProcessor#process   (last snapshot only)
+InvoiceProcessor#process --overrides-->  PaymentProcessor#process   (last snapshot only)
+```
+
+The analysis computes:
+```
+InheritanceChainMetrics:
+  base_method:          PaymentProcessor#process
+  base_class:           PaymentProcessor
+  file_path:            payments/base.py
+  override_count_first: 3
+  override_count_last:  5
+  delta:                +2
+  multiplier:           5.0   ← changing process() cascades to 5 implementations
+  trend:                "growing"  (5 > 3)
+
+# Passes min_overrides filter (max(3, 5) = 5 ≥ 4)
+```
+
+**Output**: `PaymentProcessor#process` is flagged as a `"growing"` override chain with multiplier 5.0. If someone changes the `process()` signature (e.g., adds a `currency` parameter), they must update 5 subclasses — and that number is increasing. This warns reviewers: *"this base method's blast radius is expanding; consider whether the interface is stable enough, or if the new providers should use composition instead of inheritance."*
 
 #### Known Limitations
 
