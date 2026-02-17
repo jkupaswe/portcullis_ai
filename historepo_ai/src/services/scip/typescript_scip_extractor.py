@@ -190,15 +190,20 @@ class TypeScriptSCIPExtractorWithFallback(TypeScriptSCIPExtractor):
         """
         Determine the best scip-typescript indexer args for this repo.
 
+        scip-typescript CLI:
+            scip-typescript index [options] [projects...]
+        where ``[projects...]`` are positional tsconfig paths.
+
         Strategy:
         1. If a root tsconfig.json exists AND there are auxiliary tsconfig
-           dirs that could break --infer-tsconfig, use --tsconfig explicitly.
-        2. Otherwise use --infer-tsconfig for automatic discovery.
-        3. Preserves any extra flags from the original config (e.g.
-           --no-global-caching for JavaScript extractor).
+           dirs that could break ``--infer-tsconfig``, pass the root
+           tsconfig.json as a positional project arg instead.
+        2. Otherwise use ``--infer-tsconfig`` for automatic discovery.
+        3. Preserves extra flags from the original config (e.g.
+           ``--no-global-caches`` for JavaScript extractor).
 
         Returns:
-            List of indexer args (e.g. ["index", "--tsconfig", "tsconfig.json"]).
+            List of indexer args (e.g. ["index", "tsconfig.json"]).
         """
         # Collect extra flags from original config that aren't tsconfig-related
         original = self._get_config().indexer_args
@@ -221,7 +226,7 @@ class TypeScriptSCIPExtractorWithFallback(TypeScriptSCIPExtractor):
                             has_auxiliary = True
                             print(
                                 f"[TypeScriptSCIP] Found auxiliary tsconfig in {entry}/ "
-                                f"- using root tsconfig instead of --infer-tsconfig",
+                                f"- using explicit root tsconfig instead of --infer-tsconfig",
                                 file=sys.stderr,
                             )
                             break
@@ -229,7 +234,8 @@ class TypeScriptSCIPExtractorWithFallback(TypeScriptSCIPExtractor):
                 pass
 
             if has_auxiliary:
-                return ["index", "--tsconfig", "tsconfig.json"] + extra_flags
+                # Positional project arg — NOT a flag
+                return ["index"] + extra_flags + ["tsconfig.json"]
 
         # No auxiliary risk or no root tsconfig — use auto-discovery
         return ["index", "--infer-tsconfig"] + extra_flags

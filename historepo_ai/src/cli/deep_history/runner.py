@@ -710,13 +710,26 @@ def auto_detect_projects(repo_path: str) -> List[ProjectConfig]:
     # Scan top-level directory
     _check_directory_for_projects(repo_path, ".", projects, seen_paths)
 
+    # Directories that are documentation sites / auxiliary tooling and
+    # should NOT be treated as indexable source projects.  Their
+    # tsconfig.json files typically extend external packages (e.g.
+    # @tsconfig/docusaurus) that are unavailable in worktrees.
+    _SKIP_DIRS = {
+        "node_modules", "dist", "build", "__pycache__", "venv", ".venv",
+        # Documentation / auxiliary
+        "dev-docs", "docs", "website", "docusaurus",
+        "storybook", ".storybook",
+        # Test / CI tooling
+        "e2e", "cypress",
+    }
+
     # Scan one level deep
     try:
         for entry in sorted(os.listdir(repo_path)):
             full_path = os.path.join(repo_path, entry)
             if not os.path.isdir(full_path):
                 continue
-            if entry.startswith(".") or entry in {"node_modules", "dist", "build", "__pycache__", "venv", ".venv"}:
+            if entry.startswith(".") or entry in _SKIP_DIRS:
                 continue
             _check_directory_for_projects(repo_path, entry, projects, seen_paths)
     except OSError:
