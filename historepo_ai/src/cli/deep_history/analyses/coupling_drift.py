@@ -5,11 +5,16 @@ Tracks how coupling between package pairs evolves over time using
 the typed_edge_matrix from SnapshotMetrics. No graph loads required.
 
 Key metric: coupling density = cross_package_edges / (package_count^2).
+
+Delta calculations use OLS regression over the full timeline rather
+than a fragile first-vs-last comparison, making results stable across
+different snapshot counts.
 """
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
 from ..snapshot import GraphSnapshot
+from .trend_utils import predicted_delta
 
 
 @dataclass
@@ -75,7 +80,10 @@ def compute_coupling_drift(
 
     first_density = density_timeline[0]
     last_density = density_timeline[-1]
-    density_delta = last_density - first_density
+
+    # Use OLS regression for the density delta instead of first-vs-last,
+    # so the overall density trend is robust to endpoint jitter.
+    density_delta = predicted_delta(density_timeline)
     density_pct_change = (density_delta / first_density * 100) if first_density > 0 else 0.0
 
     # Collect all (src_pkg, tgt_pkg, edge_type) across snapshots
@@ -102,12 +110,14 @@ def compute_coupling_drift(
 
         first_count = counts[0]
         last_count = counts[-1]
-        delta = last_count - first_count
+
+        # Use OLS regression instead of first-vs-last
+        delta = round(predicted_delta([float(c) for c in counts]))
 
         if abs(delta) < min_delta:
             continue
 
-        trend = _classify_pair_trend(first_count, last_count)
+        trend = _classify_pair_trend(first_count, last_count, delta)
 
         pair_drifts.append(PackagePairDrift(
             source_package=src,
@@ -144,15 +154,20 @@ def compute_coupling_drift(
     )
 
 
-def _classify_pair_trend(first_count: int, last_count: int) -> str:
-    """Classify a package pair's coupling trend."""
+def _classify_pair_trend(first_count: int, last_count: int, delta: int) -> str:
+    """
+    Classify a package pair's coupling trend.
+
+    Structural-break detection (new/removed) uses endpoint values.
+    Growing/shrinking uses the regression-based delta.
+    """
     if first_count == 0 and last_count > 0:
         return "new"
     if first_count > 0 and last_count == 0:
         return "removed"
-    if last_count > first_count:
+    if delta > 0:
         return "growing"
-    if last_count < first_count:
+    if delta < 0:
         return "shrinking"
     return "stable"
 
