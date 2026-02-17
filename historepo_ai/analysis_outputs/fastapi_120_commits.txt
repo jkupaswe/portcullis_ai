@@ -1,0 +1,217 @@
+# FastAPI Deep History Analysis — 120 Commit Window, 10-Day Interval
+# Generated: 2026-02-17
+# Config: last_n_commits=120, min_interval_days=10, max_snapshots=50
+# 10 snapshots sampled across 2026-02-05 to 2026-02-14
+
+
+======================================================================
+  DEEP HISTORY: Temporal Snapshot Pipeline
+  Repository: /home/user/fastapi
+  Cache: /home/user/fastapi/.historepo/deep_history
+======================================================================
+
+[DeepHistory] Projects:
+  - fastapi (python, scip-python)
+
+[DeepHistory] Enumerating commit history...
+[DeepHistory] Found 150 commits
+[DeepHistory] Truncated to last 120 commits (2026-02-05 to 2026-02-14)
+[DeepHistory] Sampled 10 commits (max_snapshots=50, min_interval=10d, recency_bias=0.6)
+[DeepHistory] Cache status: 10 cached, 0 to build
+[DeepHistory] Effective analysis window: b892c312 -> ed12105c
+
+======================================================================
+  DEEP HISTORY COMPLETE
+  Built 0/0 new snapshots (10 cached, 0 failed)
+  Total snapshots: 10 successful, 0 failed
+  Edge provenance: 64 cross-package typed edges tracked
+======================================================================
+
+
+======================================================================
+  Deep History Snapshot Summary
+  10 snapshots built, 0 failed
+======================================================================
+
+  Time range: 2026-02-05 to 2026-02-14
+
+  Commit     Date           Nodes   Edges  Contains  Overrides  Pkgs  Duration
+  ─────────────────────────────────────────────────────────────────
+  b892c312   2026-02-05   10092    2200       112         15   190     61.6s
+  79406a4b   2026-02-05   10097    2202       112         15   190     52.2s
+  36985f5f   2026-02-06   10097    2202       112         15   190     52.9s
+  8eac94bd   2026-02-07   10083    2202       112         15   190     52.4s
+  dedf1409   2026-02-08   10069    2173       110         15   190     51.5s
+  fbca586c   2026-02-09   10069    2173       110         15   190     52.7s
+  8f82c94d   2026-02-10   10067    2172       110         15   190     55.8s
+  bdd20051   2026-02-11   10067    2172       110         15   190     54.0s
+  a2e51363   2026-02-12    9273    1941       109         15   196     49.6s
+  ed12105c   2026-02-14    9277    1945       109         15   196     53.2s
+
+  Evolution (first -> last):
+    Nodes: 10092 -> 9277 (-815)
+    Edges: 2200 -> 1945 (-255)
+    Packages: 190 -> 196 (+6)
+    Contains: 112 -> 109 (-3)
+    Overrides: 15 -> 15 (+0)
+
+
+==========================================================================================
+  DEEP HISTORY TEMPORAL ANALYSIS REPORT
+  10 snapshots analyzed
+==========================================================================================
+
+  Architecture Health: [=] STABLE
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  1. HOTSPOT VELOCITY
+──────────────────────────────────────────────────────────────────────────────────────────
+  Accelerating: 0, Declining: 0, Stable: 18, New: 2
+
+  Symbol                                                   First   Last  Delta Trend         
+  ───────────────────────────────────────────────────────────────────────────────────────
+  ...python . VERSION `_compat.v2`/ModelField#type_().        17      0    -22 disappeared   
+  ...ython python . VERSION `security.http`/HTTPBasic#         0     16    +14 new           
+  ...-python python . VERSION `_compat.v2`/ModelField#        58     50    -10 stable        
+  .... VERSION `security.oauth2`/OAuth2PasswordBearer#        36     24    -10 stable        
+  ...SION `security.oauth2`/OAuth2PasswordRequestForm#        25     13    -10 stable        
+  ...ython . VERSION `security.oauth2`/SecurityScopes#        12      0    -10 disappeared   
+  ...ION `security.http`/HTTPAuthorizationCredentials#         0     10     +9 new           
+  ... . VERSION `_compat.shared`/lenient_issubclass().        25     31     +7 stable        
+  ...n . VERSION `security.http`/HTTPBasicCredentials#        10     18     +7 stable        
+  ...thon python . VERSION `openapi.models`/Operation#         0      0     +4 disappeared   
+  ...thon python . VERSION `openapi.models`/Reference#        22     22     +0 stable        
+  ...n . VERSION `openapi.models`/BaseModelWithConfig#        22     22     +0 stable        
+  ...st_params.test_file.utils`/get_body_model_name().        20     20     +0 stable        
+  ...st_params.test_form.utils`/get_body_model_name().        20     20     +0 stable        
+  ...st_params.test_body.utils`/get_body_model_name().        20     20     +0 stable        
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  2. COUPLING DRIFT
+──────────────────────────────────────────────────────────────────────────────────────────
+  Coupling density: 0.002 -> 0.001 (-7.4%)
+  Architecture health: stable
+  Growing pairs: 2, Shrinking: 4
+
+  Top changing package pairs:
+  Source                    Target                    Type          Delta Trend     
+  ────────────────────────────────────────────────────────────────────────────────
+  fastapi/dependencies      fastapi/_compat           argument        -13 shrinking 
+  docs_src/custom_docs_ui   fastapi/openapi           call             +5 growing   
+  docs_src/custom_docs_ui   fastapi/openapi           import           +5 growing   
+  docs_src/security         fastapi/security          import           -5 shrinking 
+  docs_src/security         fastapi/security          parameter_type     -3 shrinking 
+  fastapi/dependencies      fastapi/_compat           attribute_access     -3 shrinking 
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  3. CYCLE EVOLUTION
+──────────────────────────────────────────────────────────────────────────────────────────
+  Persistent: 11, Introduced: 0, Broken: 0, Transient: 0
+  Cycle count timeline: [11, 11, 11, 11, 11, 11, 11, 11, 11, 11]
+
+  Cycle Edge                                                   Class         Seen
+  ────────────────────────────────────────────────────────────────────────────────
+  ...n . VERSION `_compat.v2`/get_flat_models_from_field().    persistent      10
+  ...n . VERSION `_compat.v2`/get_flat_models_from_model().    persistent      10
+  ... . VERSION `_compat.v2`/get_flat_models_from_fields().    persistent      10
+  ...n . VERSION `_compat.v2`/get_flat_models_from_model().    persistent      10
+  ...n . VERSION `_compat.v2`/get_flat_models_from_model().    persistent      10
+  ... scip-python python . VERSION `openapi.models`/Header#    persistent      10
+  ...ip-python python . VERSION `openapi.models`/MediaType#    persistent      10
+  ...ython python . VERSION `openapi.models`/ParameterBase#    persistent      10
+  ...ython python . VERSION `openapi.models`/ParameterBase#    persistent      10
+  ...cip-python python . VERSION `openapi.models`/PathItem#    persistent      10
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  4. STRUCTURAL REVERTS
+──────────────────────────────────────────────────────────────────────────────────────────
+  Edges with gaps: 0, Total reverts: 0
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  5. BOUNDARY STABILITY
+──────────────────────────────────────────────────────────────────────────────────────────
+  Load-bearing: 10, Established: 8, Recent: 3, Volatile: 0
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  6. SYMBOL STABILITY — CHESTERTON'S FENCE CANDIDATES
+──────────────────────────────────────────────────────────────────────────────────────────
+  Load-bearing: 18, Established: 1, Moderate: 1, Volatile: 3
+  Chesterton's Fence candidates: 11 (touching these should trigger warnings)
+
+  [LOAD_BEARING] stability_score >= 0.9, present in ALL snapshots
+  Symbol                                              InDeg  Variance  Score Snapshots 
+  ─────────────────────────────────────────────────────────────────────────────────────
+  `openapi.models`/Reference#                            22       0.0  1.000 10/10     
+  `security.base`/SecurityBase#                          12       0.0  1.000 10/10     
+  ...rams.test_file.utils`/get_body_model_name().        20       0.0  1.000 10/10     
+  `openapi.models`/BaseModelWithConfig#                  22       0.0  1.000 10/10     
+  `dependencies.models`/Dependant#                       17       0.0  1.000 10/10     
+  ...ncies.utils`/_get_flat_fields_from_params().         9       0.0  1.000 10/10     
+  ...arks.test_general_performance`/_bench_get().        16       0.0  1.000 10/10     
+  ...rams.test_form.utils`/get_body_model_name().        20       0.0  1.000 10/10     
+  `dependencies.utils`/get_validation_alias().           11       0.0  1.000 10/10     
+  `dependencies.models`/_unwrapped_call().               18       0.0  1.000 10/10     
+  `benchmarks.test_general_performance`/ItemOut#         12       0.0  1.000 10/10     
+  ...rams.test_body.utils`/get_body_model_name().        20       0.0  1.000 10/10     
+  `dependencies.models`/_impartial().                    14       0.0  1.000 10/10     
+  `_compat.v2`/ModelField#                               53      16.9  0.994 10/10     
+  `_compat.shared`/lenient_issubclass().                 29       8.4  0.990 10/10     
+
+  [ESTABLISHED] stability_score >= 0.7
+  Symbol                                              InDeg  Variance  Score Snapshots 
+  ─────────────────────────────────────────────────────────────────────────────────────
+  `security.oauth2`/SecurityScopes#                      12       0.0  0.800 8/10      
+
+  Load-bearing by project:
+    dependencies.models: 3
+    openapi.models: 2
+    dependencies.utils: 2
+    benchmarks.test_general_performance: 2
+    security.oauth2: 2
+    security.base: 1
+    test_request_params.test_file.utils: 1
+    test_request_params.test_form.utils: 1
+    test_request_params.test_body.utils: 1
+    _compat.v2: 1
+    _compat.shared: 1
+    security.http: 1
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  7. COUPLING CONCENTRATION (God-Object Detection)
+──────────────────────────────────────────────────────────────────────────────────────────
+  Candidates: 8
+
+  Symbol                                         InDeg  Delta  Contains  Ratio Trend     
+  ─────────────────────────────────────────────────────────────────────────────────────
+  ...python . 1.0.0 `_compat.v2`/ModelField#        50     -8         9  2.6% stable    
+  ... `_compat.shared`/lenient_issubclass().        31     +6         0  1.6% stable    
+  ...`security.oauth2`/OAuth2PasswordBearer#        24    -12         2  1.2% shrinking 
+  ...0 `openapi.models`/BaseModelWithConfig#        22     +0         0  1.1% stable    
+  ...hon . 1.0.0 `openapi.models`/Reference#        22     +0         0  1.1% stable    
+  ...test_body.utils`/get_body_model_name().        20     +0         0  1.0% stable    
+  ...test_file.utils`/get_body_model_name().        20     +0         0  1.0% stable    
+  ...test_form.utils`/get_body_model_name().        20     +0         0  1.0% stable    
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  8. INHERITANCE IMPACT (Python-only)
+──────────────────────────────────────────────────────────────────────────────────────────
+  Override methods: 15 -> 15
+  Max multiplier: 0.0x, Avg multiplier: 0.0x
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  ANALYSIS TIMINGS
+──────────────────────────────────────────────────────────────────────────────────────────
+  boundary_stability             0.000s
+  coupling_concentration         0.161s
+  coupling_drift                 0.002s
+  cycle_evolution                0.000s
+  hotspot_velocity               0.004s
+  inheritance_impact             0.076s
+  structural_reverts             0.000s
+  symbol_stability               0.001s
+  Total                          0.244s
+
+==========================================================================================
+  END OF DEEP HISTORY TEMPORAL ANALYSIS REPORT
+==========================================================================================
+
