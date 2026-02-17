@@ -187,7 +187,7 @@ Commit def456 (v1.1.0): "scip-python python . 1.1.0 `src.services`/AuthService#v
 
 Without this, the analysis would see version 1.0.0 as "disappeared" and 1.1.0 as "new" — a false positive.
 
-The `max()` on line 85 handles a second case: **within a single snapshot**, two raw IDs can collapse to the same canonical. This occurs in monorepo version skew — if two sub-packages both index a shared dependency, SCIP emits the symbol twice under each sub-package's version. Taking the `max()` in-degree uses the most complete view rather than the partial count from one sub-package's index. Without it, the analysis would produce two trajectories for the same symbol, one of which would be classified `"new"` (appeared out of nowhere with high degree).
+The `max()` on line 85 handles a second case: **within a single snapshot**, two raw IDs can collapse to the same canonical. This happens in monorepos where two sub-packages (each with their own version, e.g. `auth@1.0.0` and `billing@1.1.0`) both import a shared symbol. SCIP stamps the *consuming* package's version into the symbol ID, so the shared symbol gets emitted twice — once under each consumer's version. After normalization both collapse to one canonical, and `max()` keeps the highest in-degree (the most complete view) rather than an arbitrary partial count. Without this, the analysis would see duplicate trajectories for the same symbol.
 
 The same normalization + `max()` pattern appears in `symbol_stability.py` (line 121) for the same reason.
 
