@@ -149,6 +149,12 @@ export class RuntimePythonInstaller {
         );
         fs.rmSync(this.venvDir, { recursive: true, force: true });
       }
+    } else if (fs.existsSync(this.venvDir)) {
+      // Directory exists but Python binary is missing — incomplete venv
+      this.logger.warn(
+        "Incomplete virtual environment found, removing before recreating"
+      );
+      fs.rmSync(this.venvDir, { recursive: true, force: true });
     }
 
     this.logger.info(`Creating virtual environment at ${this.venvDir}`);
