@@ -138,6 +138,11 @@ async def run_snapshot_pipeline(
           f"recency_bias={config.sampling.recency_bias})",
           file=sys.stderr)
 
+    # Record pinned endpoints — these are the commits the sampler
+    # guarantees at the window boundaries (oldest and HEAD).
+    pinned_start_hash = sampled[0].hash if sampled else None
+    pinned_head_hash = sampled[-1].hash if sampled else None
+
     # Step 3: Check cache
     cached_count = 0
     uncached_commits = []
@@ -236,9 +241,33 @@ async def run_snapshot_pipeline(
                   f"{commit.hash[:8]} FAILED — {failure_reason} [skipped]",
                   file=sys.stderr)
 
+            # Endpoint failure handling: HEAD failure is fatal because
+            # all analyses need the current state as a reference point.
+            # Start-of-window failure is a warning — the window shifts
+            # forward to the next valid snapshot, which changes the
+            # effective analysis range but doesn't invalidate results.
+            if commit.hash == pinned_head_hash:
+                raise RuntimeError(
+                    f"Analysis failed: Unable to build graph for HEAD commit "
+                    f"({commit.hash[:8]}). Cannot proceed with analysis."
+                ) from e
+            if commit.hash == pinned_start_hash:
+                print(f"[DeepHistory] WARNING: Start of analysis window "
+                      f"({commit.hash[:8]}) failed to build. Window will "
+                      f"shift forward to next valid snapshot.",
+                      file=sys.stderr)
+
     # Step 5: Combine cached + new snapshots
     all_snapshots = cached_snapshots + new_snapshots
     all_snapshots.sort(key=lambda s: s.timestamp or datetime.min)
+
+    # Log effective analysis window after filtering failures.
+    valid_snapshots = [s for s in all_snapshots if not s.failed and s.metrics]
+    if valid_snapshots:
+        print(f"[DeepHistory] Effective analysis window: "
+              f"{valid_snapshots[0].commit_hash[:8]} -> "
+              f"{valid_snapshots[-1].commit_hash[:8]}",
+              file=sys.stderr)
 
     # Step 6: Build typed_edge_matrix on snapshots for provenance
     for snap in all_snapshots:
