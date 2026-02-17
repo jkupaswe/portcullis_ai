@@ -58,6 +58,7 @@ class DeepHistoryConfig:
     skip_cached: bool = True
     dry_run: bool = False
     last_n_commits: Optional[int] = None  # Only consider the last N commits
+    hotspot_top_n: int = 100  # Symbols tracked in hotspot/velocity analysis
 
 
 # ================================================================

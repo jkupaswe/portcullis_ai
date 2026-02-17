@@ -82,7 +82,7 @@ class SymbolStabilityResult:
 
 def compute_symbol_stability(
     snapshots: List[GraphSnapshot],
-    top_n: int = 20,
+    top_n: int = 100,
     min_chesterton_in_degree: int = 10,
 ) -> SymbolStabilityResult:
     """

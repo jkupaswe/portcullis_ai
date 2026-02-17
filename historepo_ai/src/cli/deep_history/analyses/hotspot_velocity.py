@@ -36,7 +36,7 @@ class HotspotVelocityResult:
 
 def compute_hotspot_velocity(
     snapshots: List[GraphSnapshot],
-    top_n: int = 20,
+    top_n: int = 100,
     acceleration_threshold: float = 2.0,
 ) -> HotspotVelocityResult:
     """
