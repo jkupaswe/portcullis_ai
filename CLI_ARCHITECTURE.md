@@ -170,6 +170,27 @@ flowchart LR
 
 **File**: `cli/deep_history/analyses/hotspot_velocity.py`
 
+#### Canonical Normalization and `max()` Collapse
+
+SCIP embeds a package version into every symbol ID. The same function indexed at two different commits produces two different IDs:
+
+```
+Commit abc123 (v1.0.0): "scip-python python . 1.0.0 `src.services`/AuthService#validate_token()."  → in-degree 42
+Commit def456 (v1.1.0): "scip-python python . 1.1.0 `src.services`/AuthService#validate_token()."  → in-degree 45
+```
+
+`normalize_symbol_id()` strips the version to merge these into one canonical ID:
+
+```
+"scip-python python . VERSION `src.services`/AuthService#validate_token()."
+```
+
+Without this, the analysis would see version 1.0.0 as "disappeared" and 1.1.0 as "new" — a false positive.
+
+The `max()` on line 85 handles a second case: **within a single snapshot**, two raw IDs can collapse to the same canonical. This occurs in monorepo version skew — if two sub-packages both index a shared dependency, SCIP emits the symbol twice under each sub-package's version. Taking the `max()` in-degree uses the most complete view rather than the partial count from one sub-package's index. Without it, the analysis would produce two trajectories for the same symbol, one of which would be classified `"new"` (appeared out of nowhere with high degree).
+
+The same normalization + `max()` pattern appears in `symbol_stability.py` (line 121) for the same reason.
+
 #### Calculation Logic
 
 ```python
