@@ -1,0 +1,290 @@
+
+======================================================================
+  DEEP HISTORY: Temporal Snapshot Pipeline
+  Repository: /tmp/fastapi
+  Cache: /tmp/fastapi/.historepo/deep_history
+======================================================================
+
+[DeepHistory] Projects:
+  - fastapi (python, scip-python)
+
+[DeepHistory] Enumerating commit history...
+[DeepHistory] Found 6935 commits
+[DeepHistory] Truncated to last 70 commits (2026-02-09 to 2026-02-14)
+[DeepHistory] Sampled 6 commits (max_snapshots=12, min_interval=7d, recency_bias=0.6)
+[DeepHistory] Cache status: 5 cached, 1 to build
+[Portcullis] Telemetry initialized
+[Portcullis] Telemetry context from env: user_id=None, repo_hash=None, repo_name=None, ide_type=None
+[WorktreeManager] Initialized with base_dir: /tmp/historepo_worktrees_600515e11760
+[WorktreeManager] Max worktrees: 1
+[WorktreeManager] Creating worktree for 4e879799 at /tmp/historepo_worktrees_600515e11760/wt_4e879799_20260217_043803_702299
+[WorktreeManager] ✓ Created worktree for 4e879799
+[SCIP] _find_parent_index for commit 4e879799
+[SCIP] Store configured: False
+[SCIP] Repo ID: None
+[SCIP] Found 10 parent commits
+[SCIP] Checking parent 0: 0a4033ae
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 1: ed2512a5
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 2: 0c0f6332
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 3: 227cb85a
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 4: cd31576d
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 5: 376e1085
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 6: dedf1409
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 7: 79d4dfb3
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 8: 9f4ecf56
+[SCIP] No store configured, skipping persistent check
+[SCIP] Checking parent 9: c48539f4
+[SCIP] No store configured, skipping persistent check
+[SCIP] ✗ No cached parents found among 10 ancestors
+[SCIP] No parent index found, doing full index
+[SCIP] Starting indexer for commit 4e879799...
+[SCIP] _run_indexer starting for commit 4e879799
+[SCIP] Temporary output file: /tmp/tmpmv5w7uu1/index.scip
+[SCIP] Adding [tool.pyright] to existing pyproject.toml
+[SCIP] Creating temporary pyrightconfig.json
+[SCIP] Running FULL indexer (scip-python doesn't support --files)
+[SCIP] Running indexer command:
+[SCIP]   scip-python index . --project-version 1.0.0 --output /tmp/tmpmv5w7uu1/index.scip
+[SCIP]   Working directory: /tmp/historepo_worktrees_600515e11760/wt_4e879799_20260217_043803_702299
+[SCIP] Waiting for indexer to complete...
+[SCIP] Indexer finished with return code: 0
+[SCIP] Indexer stdout:
+[SCIP]   Loading configuration file at /tmp/historepo_worktrees_600515e11760/wt_4e879799_20260217_043803_702299/pyrightconfig.json
+[SCIP]   Assuming Python platform Linux
+[SCIP]   (04:38:05) Total Project Files 1257
+[SCIP]   (04:38:06) Indexing /tmp/historepo_worktrees_600515e11760/wt_4e879799_20260217_043803_702299 with version 1.0.0
+[SCIP]   (04:38:06) Evaluating python environment dependencies
+[SCIP]   (04:38:08)   Gathering environment information
+[SCIP]   (04:38:09) Parse and search for dependencies
+[SCIP]   (04:38:19)   742 / 1257
+[SCIP]   (04:38:24) Index workspace and track project files
+[SCIP]   (04:38:24) Analyze project and dependencies
+[SCIP] Indexer stderr:
+[SCIP]   Warning: Could not find package information for:
+[SCIP] ✓ Indexer completed successfully
+[SCIP] ✓ Output file exists: /tmp/tmpmv5w7uu1/index.scip
+[SCIP]   File size: 9588721 bytes
+[SCIP] Parsing indexer output...
+[SCIP] Parsing SCIP output from /tmp/tmpmv5w7uu1/index.scip
+[SCIP] File exists: True
+[SCIP] File size: 9588721 bytes
+[SCIP] Attempting protobuf parsing...
+[SCIP] ✓ Imported scip_pb2 directly
+[SCIP] ✓ scip_pb2 module loaded successfully
+[SCIP] Read 9588721 bytes from file
+[SCIP] ✓ Protobuf parsing successful
+[SCIP]   Documents: 1257
+[SCIP] Converting protobuf index for commit 4e879799
+[SCIP] Metadata: scip-python v0.6.6
+[SCIP] Processing 1257 documents
+[SCIP] Total occurrences: 94434 (20503 definitions, 73931 references)
+[SCIP] Found 302 external symbols
+[SCIP] ✓ Parsing complete
+[SCIP] ✓ Restored original pyproject.toml
+[SCIP] ✓ Removed temporary pyrightconfig.json
+[SCIP] ✓ Indexing complete for commit 4e879799
+[SCIP]   - Documents: 1257
+[SCIP] Cached index in memory for commit 4e879799
+[SCIP] ⚠ Cannot persist - store not configured
+[SymbolNameResolver] Indexed 15508 symbols
+WARNING:services.temporal.dependency_tracker:[Range Hydration] LOW HYDRATION: Only 80.6% of definitions hydrated via Tree-sitter. Expected >90%% for supported languages. Check CONTAINER_NODE_TYPES mapping and file readability.
+[WorktreeManager] Force cleaning all worktrees...
+[WorktreeManager] ✓ Force cleanup complete: removed=1, freed=29.81MB
+[DeepHistory] Snapshot 6/6: 4e879799 (2026-02-09) — 10069 nodes, 2173 edges [47.5s] ETA: 0m 0s
+
+======================================================================
+  DEEP HISTORY COMPLETE
+  Built 1/1 new snapshots (5 cached, 0 failed)
+  Total snapshots: 6 successful, 0 failed
+  Edge provenance: 63 cross-package typed edges tracked
+======================================================================
+
+
+======================================================================
+  Deep History Snapshot Summary
+  6 snapshots built, 0 failed
+======================================================================
+
+  Time range: 2026-02-09 to 2026-02-14
+
+  Commit     Date           Nodes   Edges  Contains  Overrides  Pkgs  Duration
+  ─────────────────────────────────────────────────────────────────
+  4e879799   2026-02-09   10069    2173       110         15   190     47.5s
+  fbca586c   2026-02-09   10069    2173       110         15   190     42.5s
+  8f82c94d   2026-02-10   10067    2172       110         15   190     41.8s
+  bdd20051   2026-02-11   10067    2172       110         15   190     43.1s
+  a2e51363   2026-02-12    9273    1941       109         15   196     42.6s
+  ed12105c   2026-02-14    9277    1945       109         15   196     39.8s
+
+  Evolution (first -> last):
+    Nodes: 10069 -> 9277 (-792)
+    Edges: 2173 -> 1945 (-228)
+    Packages: 190 -> 196 (+6)
+    Contains: 110 -> 109 (-1)
+    Overrides: 15 -> 15 (+0)
+
+
+==========================================================================================
+  DEEP HISTORY TEMPORAL ANALYSIS REPORT
+  6 snapshots analyzed
+==========================================================================================
+
+  Architecture Health: [=] STABLE
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  1. HOTSPOT VELOCITY
+──────────────────────────────────────────────────────────────────────────────────────────
+  Accelerating: 0, Declining: 0, Stable: 18, New: 2
+
+  Symbol                                                   First   Last  Delta Trend         
+  ───────────────────────────────────────────────────────────────────────────────────────
+  ...ython python . VERSION `security.http`/HTTPBasic#         0     16    +16 new           
+  .... VERSION `security.oauth2`/OAuth2PasswordBearer#        36     24    -12 stable        
+  ...SION `security.oauth2`/OAuth2PasswordRequestForm#        25     13    -12 stable        
+  ...ython . VERSION `security.oauth2`/SecurityScopes#        12      0    -12 disappeared   
+  ...ION `security.http`/HTTPAuthorizationCredentials#         0     10    +10 new           
+  ...thon python . VERSION `openapi.models`/Operation#         9      0     -9 disappeared   
+  ...n . VERSION `security.http`/HTTPBasicCredentials#        10     18     +8 stable        
+  ...-python python . VERSION `_compat.v2`/ModelField#        50     50     +0 stable        
+  ... . VERSION `_compat.shared`/lenient_issubclass().        31     31     +0 stable        
+  ...thon python . VERSION `openapi.models`/Reference#        22     22     +0 stable        
+  ...n . VERSION `openapi.models`/BaseModelWithConfig#        22     22     +0 stable        
+  ...st_params.test_body.utils`/get_body_model_name().        20     20     +0 stable        
+  ...st_params.test_form.utils`/get_body_model_name().        20     20     +0 stable        
+  ...st_params.test_file.utils`/get_body_model_name().        20     20     +0 stable        
+  ... VERSION `dependencies.models`/_unwrapped_call().        18     18     +0 stable        
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  2. COUPLING DRIFT
+──────────────────────────────────────────────────────────────────────────────────────────
+  Coupling density: 0.002 -> 0.001 (-6.0%)
+  Architecture health: stable
+  Growing pairs: 2, Shrinking: 2
+
+  Top changing package pairs:
+  Source                    Target                    Type          Delta Trend     
+  ────────────────────────────────────────────────────────────────────────────────
+  docs_src/custom_docs_ui   fastapi/openapi           import           +6 growing   
+  docs_src/custom_docs_ui   fastapi/openapi           call             +6 growing   
+  docs_src/security         fastapi/security          import           -6 shrinking 
+  docs_src/security         fastapi/security          parameter_type     -4 shrinking 
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  3. CYCLE EVOLUTION
+──────────────────────────────────────────────────────────────────────────────────────────
+  Persistent: 11, Introduced: 0, Broken: 0, Transient: 0
+  Cycle count timeline: [11, 11, 11, 11, 11, 11]
+
+  Cycle Edge                                                   Class         Seen
+  ────────────────────────────────────────────────────────────────────────────────
+  ...n . VERSION `_compat.v2`/get_flat_models_from_field().    persistent       6
+  ...n . VERSION `_compat.v2`/get_flat_models_from_model().    persistent       6
+  ... . VERSION `_compat.v2`/get_flat_models_from_fields().    persistent       6
+  ...n . VERSION `_compat.v2`/get_flat_models_from_model().    persistent       6
+  ...n . VERSION `_compat.v2`/get_flat_models_from_model().    persistent       6
+  ... scip-python python . VERSION `openapi.models`/Header#    persistent       6
+  ...ip-python python . VERSION `openapi.models`/MediaType#    persistent       6
+  ...ython python . VERSION `openapi.models`/ParameterBase#    persistent       6
+  ...ython python . VERSION `openapi.models`/ParameterBase#    persistent       6
+  ...cip-python python . VERSION `openapi.models`/PathItem#    persistent       6
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  4. STRUCTURAL REVERTS
+──────────────────────────────────────────────────────────────────────────────────────────
+  Edges with gaps: 0, Total reverts: 0
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  5. BOUNDARY STABILITY
+──────────────────────────────────────────────────────────────────────────────────────────
+  Load-bearing: 10, Established: 8, Recent: 3, Volatile: 0
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  6. SYMBOL STABILITY — CHESTERTON'S FENCE CANDIDATES
+──────────────────────────────────────────────────────────────────────────────────────────
+  Load-bearing: 17, Established: 1, Moderate: 2, Volatile: 2
+  Chesterton's Fence candidates: 11 (touching these should trigger warnings)
+
+  [LOAD_BEARING] stability_score >= 0.9, present in ALL snapshots
+  Symbol                                              InDeg  Variance  Score Snapshots 
+  ─────────────────────────────────────────────────────────────────────────────────────
+  `benchmarks.test_general_performance`/ItemOut#         12       0.0  1.000 6/6       
+  ...rams.test_body.utils`/get_body_model_name().        20       0.0  1.000 6/6       
+  `openapi.models`/Reference#                            22       0.0  1.000 6/6       
+  `dependencies.models`/_impartial().                    14       0.0  1.000 6/6       
+  `security.base`/SecurityBase#                          12       0.0  1.000 6/6       
+  `_compat.v2`/ModelField#                               50       0.0  1.000 6/6       
+  `_compat.shared`/lenient_issubclass().                 31       0.0  1.000 6/6       
+  ...ncies.utils`/_get_flat_fields_from_params().         9       0.0  1.000 6/6       
+  `openapi.models`/BaseModelWithConfig#                  22       0.0  1.000 6/6       
+  ...rams.test_form.utils`/get_body_model_name().        20       0.0  1.000 6/6       
+  `dependencies.models`/Dependant#                       17       0.0  1.000 6/6       
+  ...rams.test_file.utils`/get_body_model_name().        20       0.0  1.000 6/6       
+  `dependencies.utils`/get_validation_alias().           11       0.0  1.000 6/6       
+  ...arks.test_general_performance`/_bench_get().        16       0.0  1.000 6/6       
+  `dependencies.models`/_unwrapped_call().               18       0.0  1.000 6/6       
+
+  [ESTABLISHED] stability_score >= 0.7
+  Symbol                                              InDeg  Variance  Score Snapshots 
+  ─────────────────────────────────────────────────────────────────────────────────────
+  `security.http`/HTTPBasicCredentials#                  13      17.1  0.894 6/6       
+
+  Load-bearing by project:
+    dependencies.models: 3
+    benchmarks.test_general_performance: 2
+    openapi.models: 2
+    dependencies.utils: 2
+    security.oauth2: 2
+    test_request_params.test_body.utils: 1
+    security.base: 1
+    _compat.v2: 1
+    _compat.shared: 1
+    test_request_params.test_form.utils: 1
+    test_request_params.test_file.utils: 1
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  7. COUPLING CONCENTRATION (God-Object Detection)
+──────────────────────────────────────────────────────────────────────────────────────────
+  Candidates: 8
+
+  Symbol                                         InDeg  Delta  Contains  Ratio Trend     
+  ─────────────────────────────────────────────────────────────────────────────────────
+  ...python . 1.0.0 `_compat.v2`/ModelField#        50     +0         9  2.6% stable    
+  ... `_compat.shared`/lenient_issubclass().        31     +0         0  1.6% stable    
+  ...`security.oauth2`/OAuth2PasswordBearer#        24    -12         2  1.2% shrinking 
+  ...0 `openapi.models`/BaseModelWithConfig#        22     +0         0  1.1% stable    
+  ...hon . 1.0.0 `openapi.models`/Reference#        22     +0         0  1.1% stable    
+  ...test_body.utils`/get_body_model_name().        20     +0         0  1.0% stable    
+  ...test_file.utils`/get_body_model_name().        20     +0         0  1.0% stable    
+  ...test_form.utils`/get_body_model_name().        20     +0         0  1.0% stable    
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  8. INHERITANCE IMPACT (Python-only)
+──────────────────────────────────────────────────────────────────────────────────────────
+  Override methods: 15 -> 15
+  Max multiplier: 0.0x, Avg multiplier: 0.0x
+
+──────────────────────────────────────────────────────────────────────────────────────────
+  ANALYSIS TIMINGS
+──────────────────────────────────────────────────────────────────────────────────────────
+  boundary_stability             0.000s
+  coupling_concentration         0.096s
+  coupling_drift                 0.001s
+  cycle_evolution                0.000s
+  hotspot_velocity               0.003s
+  inheritance_impact             0.072s
+  structural_reverts             0.000s
+  symbol_stability               0.001s
+  Total                          0.174s
+
+==========================================================================================
+  END OF DEEP HISTORY TEMPORAL ANALYSIS REPORT
+==========================================================================================
+
