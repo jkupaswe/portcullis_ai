@@ -191,6 +191,16 @@ The `max()` on line 85 handles a second case: **within a single snapshot**, two 
 
 The same normalization + `max()` pattern appears in `symbol_stability.py` (line 121) for the same reason.
 
+#### Why OLS Regression (Not First-vs-Last)
+
+Both hotspot velocity (§3.1) and coupling drift (§3.2) measure *trend* across snapshots. The naïve approach — subtract the first value from the last — is brittle: if either endpoint happens to land on an outlier commit (e.g., a snapshot sampled during a half-finished refactor), the delta is dominated by noise. **OLS (Ordinary Least Squares) regression** fits a straight line through *all* data points by minimizing the sum of squared residuals, so a single noisy endpoint is diluted by the rest of the series. Concretely, given snapshot indices `x = [0, 1, …, n−1]` and corresponding values `y` (in-degree or edge count), the slope is:
+
+```
+slope = Σ((xᵢ − x̄)(yᵢ − ȳ)) / Σ((xᵢ − x̄)²)
+```
+
+The predicted total change across the window is then `delta = slope × (n − 1)`. This gives a robust, single-number summary of whether a metric is rising, falling, or flat — even when the time-series is short (3–10 snapshots) and individual points are noisy.
+
 #### Calculation Logic
 
 ```python
@@ -256,6 +266,10 @@ Where `predicted_last = first_degree + delta` (using OLS, not actual endpoint).
 **Purpose**: Is the coupling between package pairs increasing, decreasing, or stable over time?
 
 **File**: `cli/deep_history/analyses/coupling_drift.py`
+
+#### Regression Method
+
+Coupling drift uses the same OLS regression approach described in §3.1 ("Why OLS Regression") to compute trend deltas. This applies both to the global density timeline and to per-pair edge count timelines — each series is fit with a least-squares line and the slope is projected across the snapshot window to produce a single `delta` value.
 
 #### Calculation Logic
 
