@@ -646,6 +646,15 @@ export class RuntimePythonInstaller {
   ): Promise<void> {
     return new Promise((resolve, reject) => {
       const file = fs.createWriteStream(destPath);
+      let rejected = false;
+
+      const fail = (err: Error) => {
+        if (rejected) return;
+        rejected = true;
+        file.close();
+        fs.unlink(destPath, () => {});
+        reject(err);
+      };
 
       const request = (downloadUrl: string) => {
         https
@@ -660,7 +669,7 @@ export class RuntimePythonInstaller {
             }
 
             if (response.statusCode !== 200) {
-              reject(new Error(`Download failed: ${response.statusCode}`));
+              fail(new Error(`Download failed: ${response.statusCode}`));
               return;
             }
 
@@ -677,15 +686,35 @@ export class RuntimePythonInstaller {
               }
             });
 
+            // Handle response stream errors (connection drops mid-transfer)
+            response.on("error", (err) => {
+              fail(
+                new Error(`Download stream error: ${err.message}`)
+              );
+            });
+
             response.pipe(file);
             file.on("finish", () => {
               file.close();
+              // Verify we received the full file
+              if (totalSize > 0 && downloaded !== totalSize) {
+                fs.unlink(destPath, () => {});
+                reject(
+                  new Error(
+                    `Incomplete download: received ${downloaded} of ${totalSize} bytes`
+                  )
+                );
+                return;
+              }
               resolve();
+            });
+
+            file.on("error", (err) => {
+              fail(new Error(`File write error: ${err.message}`));
             });
           })
           .on("error", (err) => {
-            fs.unlink(destPath, () => {});
-            reject(err);
+            fail(err);
           });
       };
 
