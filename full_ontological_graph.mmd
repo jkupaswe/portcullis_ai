@@ -1,0 +1,924 @@
+flowchart LR
+
+    %% Portcullis AI - Full Ontological Relationship Graph (historepo_ai/src)
+    %% 145 files | 3212 SCIP definitions | 8450 references | 4395 cross-file edges | 11 edge types | 20 packages
+
+    subgraph sg_adapters ["adapters (3 files, 10 defs)"]
+        historepo_ai_src_adapters___init___py["__init__.py&lt;br/&gt;0 defs | 1 LOC"]
+        historepo_ai_src_adapters_base_adapter_py["base_adapter.py&lt;br/&gt;5 defs | 12 LOC&lt;br/&gt;C: BaseAdapter"]
+        historepo_ai_src_adapters_copilot_adapter_py["copilot_adapter.py&lt;br/&gt;5 defs | 25 LOC&lt;br/&gt;C: CopilotAdapter, GitHubCopilotAdapter&lt;br/&gt;CopilotAdapter extends ABC&lt;br/&gt;GitHubCopilotAdapter extends CopilotAdapter"]
+    end
+
+    subgraph sg_cli ["cli (26 files, 239 defs)"]
+        historepo_ai_src_cli___init___py["__init__.py&lt;br/&gt;0 defs | 4 LOC"]
+        historepo_ai_src_cli_analyzers_py["analyzers.py&lt;br/&gt;19 defs | 1162 LOC&lt;br/&gt;C: IgnoreDirective&lt;br/&gt;F: _resolve_dependent_names(), _sort_key(), detect_circular_deps(), +15"]
+        historepo_ai_src_cli_diff_parser_py["diff_parser.py&lt;br/&gt;6 defs | 226 LOC&lt;br/&gt;C: DiffHunk, FileDiff&lt;br/&gt;F: parse_unified_diff()"]
+        historepo_ai_src_cli_enrichment_py["enrichment.py&lt;br/&gt;6 defs | 260 LOC&lt;br/&gt;C: TemporalContext&lt;br/&gt;F: get_file_churn(), get_blame_for_span(), get_file_reverts(), +2"]
+        historepo_ai_src_cli_formatters_py["formatters.py&lt;br/&gt;10 defs | 265 LOC&lt;br/&gt;C: Finding, GateReport&lt;br/&gt;F: _finding_to_dict(), format_json(), _format_greenfield_finding(), +2"]
+        historepo_ai_src_cli_gate_py["gate.py&lt;br/&gt;22 defs | 1128 LOC&lt;br/&gt;C: GracefulExit&lt;br/&gt;F: _handle_signal(), _get_cache_dir(), _get_head_hash(), +18&lt;br/&gt;GracefulExit extends Exception"]
+        historepo_ai_src_cli_paths_py["paths.py&lt;br/&gt;6 defs | 197 LOC&lt;br/&gt;C: RepoLayout&lt;br/&gt;F: normalize(), detect_layout(), package_path(), +1"]
+        historepo_ai_src_cli_stability_py["stability.py&lt;br/&gt;9 defs | 278 LOC&lt;br/&gt;C: StabilityMetric&lt;br/&gt;F: _run_git(), _parse_iso_date(), _days_between(), +3"]
+        historepo_ai_src_cli_symbol_mapper_py["symbol_mapper.py&lt;br/&gt;11 defs | 522 LOC&lt;br/&gt;C: SymbolSpan, MappedSymbol, SymbolMapping&lt;br/&gt;F: detect_language(), _get_extractor(), extract_spans_from_content(), +5"]
+        historepo_ai_src_cli_test_resolution_py["test_resolution.py&lt;br/&gt;61 defs | 843 LOC&lt;br/&gt;C: TestPythonFunctionSpans, MyClass, TestTypeScriptFunctionSpans, TestDiffParser, +5&lt;br/&gt;F: func_a(), func_b(), test_class_method_spans(), +25"]
+        subgraph sg_cli_deep_history ["cli.deep_history (16 files, 89 defs)"]
+            historepo_ai_src_cli_deep_history___init___py["__init__.py&lt;br/&gt;0 defs | 27 LOC"]
+            historepo_ai_src_cli_deep_history_runner_py["runner.py&lt;br/&gt;16 defs | 879 LOC&lt;br/&gt;C: DeepHistoryConfig, _StubSCIP&lt;br/&gt;F: run_snapshot_pipeline(), _build_single_snapshot(), _index_worktree_projects(), +11"]
+            historepo_ai_src_cli_deep_history_sampler_py["sampler.py&lt;br/&gt;7 defs | 250 LOC&lt;br/&gt;C: CommitInfo, SamplingConfig&lt;br/&gt;F: sample_commits(), _select_from_buckets(), _compute_bucket_boundaries(), +2"]
+            historepo_ai_src_cli_deep_history_snapshot_py["snapshot.py&lt;br/&gt;21 defs | 647 LOC&lt;br/&gt;C: ProjectConfig, SnapshotMetrics, GraphSnapshot, EdgeProvenance&lt;br/&gt;F: compute_edge_provenance(), _detect_gaps(), extract_metrics(), +10"]
+            historepo_ai_src_cli_deep_history_symbol_normalizer_py["symbol_normalizer.py&lt;br/&gt;3 defs | 111 LOC&lt;br/&gt;F: normalize_symbol_id(), extract_display_name(), extract_project_name()"]
+            subgraph sg_cli_deep_history_analyses ["cli.deep_history.analyses (11 files, 42 defs)"]
+                historepo_ai_src_cli_deep_history_analyses___init___py["__init__.py&lt;br/&gt;0 defs | 23 LOC"]
+                historepo_ai_src_cli_deep_history_analyses_boundary_stability_py["boundary_stability.py&lt;br/&gt;4 defs | 171 LOC&lt;br/&gt;C: BoundaryAge, BoundaryStabilityResult&lt;br/&gt;F: compute_boundary_stability(), _classify_boundary()"]
+                historepo_ai_src_cli_deep_history_analyses_coupling_concentration_py["coupling_concentration.py&lt;br/&gt;4 defs | 166 LOC&lt;br/&gt;C: GodObjectCandidate, CouplingConcentrationResult&lt;br/&gt;F: compute_coupling_concentration(), _analyze_graph()"]
+                historepo_ai_src_cli_deep_history_analyses_coupling_drift_py["coupling_drift.py&lt;br/&gt;5 defs | 191 LOC&lt;br/&gt;C: PackagePairDrift, CouplingDriftResult&lt;br/&gt;F: compute_coupling_drift(), _classify_pair_trend(), _classify_health()"]
+                historepo_ai_src_cli_deep_history_analyses_cycle_evolution_py["cycle_evolution.py&lt;br/&gt;5 defs | 161 LOC&lt;br/&gt;C: CycleState, CycleEvolutionResult&lt;br/&gt;F: compute_cycle_evolution(), _canonicalize(), _classify_cycle()"]
+                historepo_ai_src_cli_deep_history_analyses_hotspot_velocity_py["hotspot_velocity.py&lt;br/&gt;4 defs | 170 LOC&lt;br/&gt;C: HotspotTrajectory, HotspotVelocityResult&lt;br/&gt;F: compute_hotspot_velocity(), _classify_trend()"]
+                historepo_ai_src_cli_deep_history_analyses_inheritance_impact_py["inheritance_impact.py&lt;br/&gt;6 defs | 189 LOC&lt;br/&gt;C: InheritanceChainMetrics, InheritanceImpactResult&lt;br/&gt;F: compute_inheritance_impact_drift(), _extract_override_chains(), _build_file_map(), +1"]
+                historepo_ai_src_cli_deep_history_analyses_report_py["report.py&lt;br/&gt;5 defs | 416 LOC&lt;br/&gt;C: DeepHistoryReport&lt;br/&gt;F: generate_report(), should_run(), _compute_health_verdict(), +1"]
+                historepo_ai_src_cli_deep_history_analyses_structural_reverts_py["structural_reverts.py&lt;br/&gt;3 defs | 75 LOC&lt;br/&gt;C: StructuralRevert, StructuralRevertResult&lt;br/&gt;F: compute_structural_reverts()"]
+                historepo_ai_src_cli_deep_history_analyses_symbol_stability_py["symbol_stability.py&lt;br/&gt;3 defs | 243 LOC&lt;br/&gt;C: SymbolStabilityProfile, SymbolStabilityResult&lt;br/&gt;F: compute_symbol_stability()"]
+                historepo_ai_src_cli_deep_history_analyses_trend_utils_py["trend_utils.py&lt;br/&gt;3 defs | 88 LOC&lt;br/&gt;F: calculate_slope(), predicted_delta(), is_stable()"]
+            end
+
+        end
+
+    end
+
+    subgraph sg_config ["config (2 files, 3 defs)"]
+        historepo_ai_src_config___init___py["__init__.py&lt;br/&gt;0 defs | 1 LOC"]
+        historepo_ai_src_config_settings_py["settings.py&lt;br/&gt;3 defs | 22 LOC&lt;br/&gt;C: Config, DevelopmentConfig, ProductionConfig&lt;br/&gt;DevelopmentConfig extends Config&lt;br/&gt;ProductionConfig extends Config"]
+    end
+
+    subgraph sg_models ["models (10 files, 140 defs)"]
+        historepo_ai_src_models___init___py["__init__.py&lt;br/&gt;14 defs | 374 LOC&lt;br/&gt;C: ChangeType, BreakingChangeRisk, SymbolSnapshot, SymbolChange, +6&lt;br/&gt;ChangeType extends Enum&lt;br/&gt;BreakingChangeRisk extends Enum"]
+        historepo_ai_src_models_cross_file_search_py["cross_file_search.py&lt;br/&gt;6 defs | 142 LOC&lt;br/&gt;C: SearchConfidence, CrossFileSearchInstruction, EnhancedImpactAnalysis&lt;br/&gt;F: to_dict()&lt;br/&gt;SearchConfidence extends Enum"]
+        historepo_ai_src_models_edge_types_py["edge_types.py&lt;br/&gt;2 defs | 55 LOC&lt;br/&gt;C: EdgeType"]
+        historepo_ai_src_models_node_types_py["node_types.py&lt;br/&gt;0 defs | 212 LOC"]
+        historepo_ai_src_models_package_schema_py["package_schema.py&lt;br/&gt;2 defs | 76 LOC&lt;br/&gt;C: PackageNodeMetadata, DependsOnEdgeMetadata&lt;br/&gt;PackageNodeMetadata extends TypedDict, total=False&lt;br/&gt;DependsOnEdgeMetadata extends TypedDict, total=False"]
+        historepo_ai_src_models_schemas_py["schemas.py&lt;br/&gt;3 defs | 22 LOC&lt;br/&gt;C: CommitLegend, RepositoryMetadata, AnalysisResult&lt;br/&gt;CommitLegend extends BaseModel&lt;br/&gt;RepositoryMetadata extends BaseModel&lt;br/&gt;AnalysisResult extends BaseModel"]
+        historepo_ai_src_models_scip_schemas_py["scip_schemas.py&lt;br/&gt;43 defs | 369 LOC&lt;br/&gt;C: SymbolRole, SyntaxKind, Language, Position, +8&lt;br/&gt;SymbolRole extends IntEnum&lt;br/&gt;SyntaxKind extends Enum&lt;br/&gt;Language extends Enum"]
+        historepo_ai_src_models_semantic_anchor_py["semantic_anchor.py&lt;br/&gt;23 defs | 379 LOC&lt;br/&gt;C: SymbolKind, InteractionType, ResolutionStrategy, SemanticAnchor, +5&lt;br/&gt;SymbolKind extends Enum&lt;br/&gt;InteractionType extends Enum&lt;br/&gt;ResolutionStrategy extends Enum"]
+        historepo_ai_src_models_sentinel_schemas_py["sentinel_schemas.py&lt;br/&gt;16 defs | 260 LOC&lt;br/&gt;C: RiskLevel, ChangeClassification, RevertType, RevertEvent, +4&lt;br/&gt;F: compute_structural_hash()&lt;br/&gt;RiskLevel extends Enum&lt;br/&gt;ChangeClassification extends Enum&lt;br/&gt;RevertType extends Enum"]
+        historepo_ai_src_models_temporal_schemas_py["temporal_schemas.py&lt;br/&gt;31 defs | 728 LOC&lt;br/&gt;C: ChangeType, BreakingChangeRisk, DependencyType, SymbolSnapshot, +7&lt;br/&gt;ChangeType extends Enum&lt;br/&gt;BreakingChangeRisk extends Enum&lt;br/&gt;DependencyType extends Enum"]
+    end
+
+    subgraph sg_prompts ["prompts (2 files, 4 defs)"]
+        historepo_ai_src_prompts___init___py["__init__.py&lt;br/&gt;0 defs | 1 LOC"]
+        historepo_ai_src_prompts_prompt_templates_py["prompt_templates.py&lt;br/&gt;4 defs | 16 LOC&lt;br/&gt;C: PromptTemplates"]
+    end
+
+    subgraph sg_server ["server (14 files, 81 defs)"]
+        historepo_ai_src_server___init___py["__init__.py&lt;br/&gt;0 defs | 47 LOC"]
+        historepo_ai_src_server_agentic_router_py["agentic_router.py&lt;br/&gt;17 defs | 378 LOC&lt;br/&gt;C: JobState, AnalysisJob, SubAgentConfig, AgenticRouter&lt;br/&gt;F: get_agentic_router()&lt;br/&gt;JobState extends Enum"]
+        historepo_ai_src_server_agentic_tools_py["agentic_tools.py&lt;br/&gt;10 defs | 1903 LOC&lt;br/&gt;F: get_agentic_tools(), handle_agentic_tool(), progress_callback(), +7"]
+        historepo_ai_src_server_clearance_py["clearance.py&lt;br/&gt;5 defs | 338 LOC&lt;br/&gt;F: _generate_token_signature(), generate_clearance_token(), verify_token_signature(), +2"]
+        historepo_ai_src_server_git_utils_py["git_utils.py&lt;br/&gt;2 defs | 62 LOC&lt;br/&gt;F: find_git_root(), get_repo_hash()"]
+        historepo_ai_src_server_handlers_py["handlers.py&lt;br/&gt;2 defs | 28 LOC&lt;br/&gt;F: get_commit_history(), analyze_commits()"]
+        historepo_ai_src_server_installer_tools_py["installer_tools.py&lt;br/&gt;2 defs | 200 LOC&lt;br/&gt;F: get_installer_tools(), handle_installer_tool()"]
+        historepo_ai_src_server_mcp_server_py["mcp_server.py&lt;br/&gt;15 defs | 1331 LOC&lt;br/&gt;F: _is_lite_mode(), _normalize_file_path(), _find_git_root(), +12"]
+        historepo_ai_src_server_original_tools_py["original_tools.py&lt;br/&gt;1 defs | 133 LOC&lt;br/&gt;F: get_original_tools()"]
+        historepo_ai_src_server_risk_reporting_py["risk_reporting.py&lt;br/&gt;2 defs | 158 LOC&lt;br/&gt;F: report_risk(), format_risk_report_response()"]
+        historepo_ai_src_server_scip_tools_py["scip_tools.py&lt;br/&gt;2 defs | 265 LOC&lt;br/&gt;F: get_scip_tools(), handle_scip_tool()"]
+        historepo_ai_src_server_semantic_tools_py["semantic_tools.py&lt;br/&gt;2 defs | 492 LOC&lt;br/&gt;F: get_semantic_tools(), handle_semantic_tool()"]
+        historepo_ai_src_server_sentinel_tools_py["sentinel_tools.py&lt;br/&gt;9 defs | 760 LOC&lt;br/&gt;F: get_sentinel_tools(), handle_sentinel_tool(), _format_risk_assessment(), +6"]
+        historepo_ai_src_server_temporal_tools_py["temporal_tools.py&lt;br/&gt;12 defs | 1194 LOC&lt;br/&gt;F: get_temporal_tools(), handle_temporal_tool(), _handle_predict_change_impact(), +9"]
+    end
+
+    subgraph sg_services ["services (72 files, 1180 defs)"]
+        historepo_ai_src_services___init___py["__init__.py&lt;br/&gt;0 defs | 161 LOC"]
+        historepo_ai_src_services_analysis_service_py["analysis_service.py&lt;br/&gt;5 defs | 32 LOC&lt;br/&gt;C: AnalysisService"]
+        historepo_ai_src_services_coupling_service_py["coupling_service.py&lt;br/&gt;11 defs | 476 LOC&lt;br/&gt;C: CouplingResult, CouplingService"]
+        historepo_ai_src_services_git_service_py["git_service.py&lt;br/&gt;13 defs | 142 LOC&lt;br/&gt;C: GitService"]
+        historepo_ai_src_services_indexer_installer_py["indexer_installer.py&lt;br/&gt;12 defs | 386 LOC&lt;br/&gt;C: InstallStatus, InstallResult, IndexerInstaller&lt;br/&gt;InstallStatus extends Enum"]
+        historepo_ai_src_services_legend_service_py["legend_service.py&lt;br/&gt;35 defs | 1090 LOC&lt;br/&gt;C: DiffAnalysis, EpochSummary, LivingLegend, LegendService&lt;br/&gt;F: _get_file_type(), _extract_header(), invalidate_legend(), +24"]
+        historepo_ai_src_services_llm_service_py["llm_service.py&lt;br/&gt;35 defs | 525 LOC&lt;br/&gt;C: LLMProvider, LLMResponse, BaseLLMProvider, GroqProvider, +4&lt;br/&gt;F: retry_with_exponential_backoff(), analyze_commit_intent(), generate_file_narrative(), +3&lt;br/&gt;LLMProvider extends Enum&lt;br/&gt;BaseLLMProvider extends ABC&lt;br/&gt;GroqProvider extends BaseLLMProvider&lt;br/&gt;OpenAIProvider extends BaseLLMProvider&lt;br/&gt;OllamaProvider extends BaseLLMProvider&lt;br/&gt;ProxyProvider extends BaseLLMProvider"]
+        historepo_ai_src_services_scip_service_py["scip_service.py&lt;br/&gt;19 defs | 648 LOC&lt;br/&gt;C: SymbolAtCommit, SymbolUsageHistory, CrossRepoReference, SCIPService"]
+        subgraph sg_services_breaking_change ["services.breaking_change (4 files, 25 defs)"]
+            historepo_ai_src_services_breaking_change___init___py["__init__.py&lt;br/&gt;0 defs | 37 LOC"]
+            historepo_ai_src_services_breaking_change_risk_engine_py["risk_engine.py&lt;br/&gt;10 defs | 380 LOC&lt;br/&gt;C: BreakingChangeRiskEngine"]
+            historepo_ai_src_services_breaking_change_schemas_py["schemas.py&lt;br/&gt;4 defs | 97 LOC&lt;br/&gt;C: DependencyType, RiskLevel, BreakingChangeAssessment&lt;br/&gt;DependencyType extends Enum&lt;br/&gt;RiskLevel extends str, Enum"]
+            historepo_ai_src_services_breaking_change_zombie_detector_py["zombie_detector.py&lt;br/&gt;11 defs | 222 LOC&lt;br/&gt;C: ZombieMatch, ZombieDetector"]
+        end
+
+        subgraph sg_services_extractors ["services.extractors (14 files, 148 defs)"]
+            historepo_ai_src_services_extractors___init___py["__init__.py&lt;br/&gt;0 defs | 11 LOC"]
+            historepo_ai_src_services_extractors_base_extractor_py["base_extractor.py&lt;br/&gt;12 defs | 116 LOC&lt;br/&gt;C: SymbolType, SymbolInfo, BaseExtractor&lt;br/&gt;SymbolType extends Enum&lt;br/&gt;BaseExtractor extends ABC"]
+            historepo_ai_src_services_extractors_extractor_factory_py["extractor_factory.py&lt;br/&gt;7 defs | 151 LOC&lt;br/&gt;C: ExtractorFactory&lt;br/&gt;F: _register_extractors(), get_extractor_for_file()"]
+            historepo_ai_src_services_extractors_symbol_table_extractor_py["symbol_table_extractor.py&lt;br/&gt;12 defs | 360 LOC&lt;br/&gt;C: ImportBinding, SymbolTableExtractor&lt;br/&gt;F: _find_import_ancestor()"]
+            historepo_ai_src_services_extractors_tree_sitter_extractor_py["tree_sitter_extractor.py&lt;br/&gt;10 defs | 120 LOC&lt;br/&gt;C: TreeSitterExtractor&lt;br/&gt;TreeSitterExtractor extends BaseExtractor"]
+            subgraph sg_services_extractors_languages ["services.extractors.languages (9 files, 107 defs)"]
+                historepo_ai_src_services_extractors_languages___init___py["__init__.py&lt;br/&gt;2 defs | 93 LOC&lt;br/&gt;F: get_extractor(), get_available_languages()"]
+                historepo_ai_src_services_extractors_languages_c_extractor_py["c_extractor.py&lt;br/&gt;12 defs | 253 LOC&lt;br/&gt;C: CExtractor&lt;br/&gt;CExtractor extends TreeSitterExtractor"]
+                historepo_ai_src_services_extractors_languages_cpp_extractor_py["cpp_extractor.py&lt;br/&gt;14 defs | 322 LOC&lt;br/&gt;C: CppExtractor&lt;br/&gt;CppExtractor extends TreeSitterExtractor"]
+                historepo_ai_src_services_extractors_languages_csharp_extractor_py["csharp_extractor.py&lt;br/&gt;17 defs | 355 LOC&lt;br/&gt;C: CSharpExtractor&lt;br/&gt;CSharpExtractor extends TreeSitterExtractor"]
+                historepo_ai_src_services_extractors_languages_go_extractor_py["go_extractor.py&lt;br/&gt;11 defs | 263 LOC&lt;br/&gt;C: GoExtractor&lt;br/&gt;GoExtractor extends TreeSitterExtractor"]
+                historepo_ai_src_services_extractors_languages_java_extractor_py["java_extractor.py&lt;br/&gt;12 defs | 258 LOC&lt;br/&gt;C: JavaExtractor&lt;br/&gt;JavaExtractor extends TreeSitterExtractor"]
+                historepo_ai_src_services_extractors_languages_python_extractor_py["python_extractor.py&lt;br/&gt;8 defs | 175 LOC&lt;br/&gt;C: PythonExtractor&lt;br/&gt;PythonExtractor extends TreeSitterExtractor"]
+                historepo_ai_src_services_extractors_languages_rust_extractor_py["rust_extractor.py&lt;br/&gt;16 defs | 326 LOC&lt;br/&gt;C: RustExtractor&lt;br/&gt;RustExtractor extends TreeSitterExtractor"]
+                historepo_ai_src_services_extractors_languages_typescript_extractor_py["typescript_extractor.py&lt;br/&gt;15 defs | 274 LOC&lt;br/&gt;C: TypeScriptExtractor, JavaScriptExtractor&lt;br/&gt;TypeScriptExtractor extends TreeSitterExtractor&lt;br/&gt;JavaScriptExtractor extends TypeScriptExtractor"]
+            end
+
+        end
+
+        subgraph sg_services_graph ["services.graph (8 files, 182 defs)"]
+            historepo_ai_src_services_graph___init___py["__init__.py&lt;br/&gt;1 defs | 121 LOC&lt;br/&gt;F: is_architectural_symbol()"]
+            historepo_ai_src_services_graph_commit_graph_manager_py["commit_graph_manager.py&lt;br/&gt;20 defs | 384 LOC&lt;br/&gt;C: CommitGraphInfo, CommitGraphManager"]
+            historepo_ai_src_services_graph_dependency_graph_py["dependency_graph.py&lt;br/&gt;56 defs | 1626 LOC&lt;br/&gt;C: CouplingMetrics, ImpactAnalysis, DependencyEdge, RustworkxDependencyGraph&lt;br/&gt;F: create_dependency_graph()"]
+            historepo_ai_src_services_graph_enrichment_telemetry_py["enrichment_telemetry.py&lt;br/&gt;11 defs | 144 LOC&lt;br/&gt;C: EnrichmentTelemetry"]
+            historepo_ai_src_services_graph_import_visibility_py["import_visibility.py&lt;br/&gt;7 defs | 344 LOC&lt;br/&gt;C: ImportVisibilityFilter&lt;br/&gt;F: build_file_to_package_map(), build_import_file_pairs(), has_import_visibility()"]
+            historepo_ai_src_services_graph_incremental_dependency_graph_py["incremental_dependency_graph.py&lt;br/&gt;41 defs | 386 LOC&lt;br/&gt;C: GraphDelta, IncrementalDependencyGraph&lt;br/&gt;F: create_incremental_graph()"]
+            historepo_ai_src_services_graph_package_discovery_py["package_discovery.py&lt;br/&gt;29 defs | 1492 LOC&lt;br/&gt;C: PackageInfo, PackageGraphData&lt;br/&gt;F: classify_domain(), discover_python_packages(), _parse_ts_scip_package_name(), +24"]
+            historepo_ai_src_services_graph_syntactic_context_classifier_py["syntactic_context_classifier.py&lt;br/&gt;17 defs | 793 LOC&lt;br/&gt;C: SyntacticContext, ParsedFile, FileASTCache, ScopeResolution&lt;br/&gt;F: _init_language_registry(), classify_syntactic_context(), resolve_edge_type(), +6&lt;br/&gt;SyntacticContext extends Enum"]
+        end
+
+        subgraph sg_services_scip ["services.scip (13 files, 189 defs)"]
+            historepo_ai_src_services_scip___init___py["__init__.py&lt;br/&gt;0 defs | 71 LOC"]
+            historepo_ai_src_services_scip_base_scip_extractor_py["base_scip_extractor.py&lt;br/&gt;38 defs | 1286 LOC&lt;br/&gt;C: SCIPIndexerConfig, SCIPExtractorError, SCIPExtractor&lt;br/&gt;SCIPExtractorError extends Exception&lt;br/&gt;SCIPExtractor extends ABC"]
+            historepo_ai_src_services_scip_c_extractor_py["c_extractor.py&lt;br/&gt;16 defs | 352 LOC&lt;br/&gt;C: CSCIPExtractor, CSCIPExtractorWithFallback&lt;br/&gt;CSCIPExtractor extends SCIPExtractor&lt;br/&gt;CSCIPExtractorWithFallback extends CSCIPExtractor"]
+            historepo_ai_src_services_scip_cpp_extractor_py["cpp_extractor.py&lt;br/&gt;13 defs | 355 LOC&lt;br/&gt;C: CppSCIPExtractor, CppSCIPExtractorWithFallback&lt;br/&gt;CppSCIPExtractor extends CSCIPExtractor&lt;br/&gt;CppSCIPExtractorWithFallback extends CppSCIPExtractor"]
+            historepo_ai_src_services_scip_csharp_scip_extractor_py["csharp_scip_extractor.py&lt;br/&gt;21 defs | 515 LOC&lt;br/&gt;C: CSharpSCIPExtractor, CSharpSCIPExtractorWithFallback&lt;br/&gt;CSharpSCIPExtractor extends SCIPExtractor&lt;br/&gt;CSharpSCIPExtractorWithFallback extends CSharpSCIPExtractor"]
+            historepo_ai_src_services_scip_go_scip_extractor_py["go_scip_extractor.py&lt;br/&gt;6 defs | 79 LOC&lt;br/&gt;C: GoSCIPExtractor&lt;br/&gt;GoSCIPExtractor extends SCIPExtractor"]
+            historepo_ai_src_services_scip_java_scip_extractor_py["java_scip_extractor.py&lt;br/&gt;7 defs | 112 LOC&lt;br/&gt;C: JavaSCIPExtractor&lt;br/&gt;JavaSCIPExtractor extends SCIPExtractor"]
+            historepo_ai_src_services_scip_python_scip_extractor_py["python_scip_extractor.py&lt;br/&gt;17 defs | 661 LOC&lt;br/&gt;C: SymbolType, PythonSCIPExtractor, PythonSCIPExtractorWithFallback&lt;br/&gt;SymbolType extends Enum&lt;br/&gt;PythonSCIPExtractor extends SCIPExtractor&lt;br/&gt;PythonSCIPExtractorWithFallback extends PythonSCIPExtractor"]
+            historepo_ai_src_services_scip_rust_scip_extractor_py["rust_scip_extractor.py&lt;br/&gt;7 defs | 84 LOC&lt;br/&gt;C: RustSCIPExtractor&lt;br/&gt;RustSCIPExtractor extends SCIPExtractor"]
+            historepo_ai_src_services_scip_scip_factory_py["scip_factory.py&lt;br/&gt;13 defs | 304 LOC&lt;br/&gt;C: SCIPExtractorFactory&lt;br/&gt;F: _register_scip_extractors(), get_scip_extractor(), get_scip_extractor_for_file(), +1"]
+            historepo_ai_src_services_scip_scip_symbol_parser_py["scip_symbol_parser.py&lt;br/&gt;10 defs | 455 LOC&lt;br/&gt;C: SymbolType&lt;br/&gt;F: determine_symbol_type(), extract_descriptor(), extract_name_by_type(), +6&lt;br/&gt;SymbolType extends Enum"]
+            historepo_ai_src_services_scip_symbol_resolver_py["symbol_resolver.py&lt;br/&gt;18 defs | 681 LOC&lt;br/&gt;C: SymbolMatch, SymbolResolver"]
+            historepo_ai_src_services_scip_typescript_scip_extractor_py["typescript_scip_extractor.py&lt;br/&gt;23 defs | 503 LOC&lt;br/&gt;C: SymbolType, TypeScriptSCIPExtractor, JavaScriptSCIPExtractor, TypeScriptSCIPExtractorWithFallback, +1&lt;br/&gt;SymbolType extends Enum&lt;br/&gt;TypeScriptSCIPExtractor extends SCIPExtractor&lt;br/&gt;JavaScriptSCIPExtractor extends TypeScriptSCIPExtractor&lt;br/&gt;TypeScriptSCIPExtractorWithFallback extends TypeScriptSCIPExtractor&lt;br/&gt;JavaScriptSCIPExtractorWithFallback extends TypeScriptSCIPExtractorWithFallback"]
+        end
+
+        subgraph sg_services_sentinel ["services.sentinel (7 files, 128 defs)"]
+            historepo_ai_src_services_sentinel___init___py["__init__.py&lt;br/&gt;0 defs | 99 LOC"]
+            historepo_ai_src_services_sentinel_llm_insight_generator_py["llm_insight_generator.py&lt;br/&gt;30 defs | 736 LOC&lt;br/&gt;C: DiffInsight, CommitInsight, HistoricalRiskInsight, LLMInsightGenerator&lt;br/&gt;F: _generate_fallback_narrative()"]
+            historepo_ai_src_services_sentinel_oscillation_tracker_py["oscillation_tracker.py&lt;br/&gt;9 defs | 297 LOC&lt;br/&gt;C: ChurnWindow, OscillationTracker"]
+            historepo_ai_src_services_sentinel_revert_detector_py["revert_detector.py&lt;br/&gt;17 defs | 429 LOC&lt;br/&gt;C: DetectionMethod, RevertDetector&lt;br/&gt;F: _get_affected_files(), _compute_patch_hashes(), _detect_implicit_reverts(), +5&lt;br/&gt;DetectionMethod extends Enum"]
+            historepo_ai_src_services_sentinel_risk_assessor_py["risk_assessor.py&lt;br/&gt;16 defs | 579 LOC&lt;br/&gt;C: PatchAnalysis, LivingLegendAssessor&lt;br/&gt;F: register_reverted_signature(), build_revert_index()"]
+            historepo_ai_src_services_sentinel_sentinel_service_py["sentinel_service.py&lt;br/&gt;44 defs | 1836 LOC&lt;br/&gt;C: HistoricalContext, AlertSeverity, SentinelAlert, ZombieCodeDetection, +4&lt;br/&gt;F: _generate_fallback_insight(), _get_recommendation(), get_symbol_risk_profile(), +8&lt;br/&gt;AlertSeverity extends Enum&lt;br/&gt;AnalysisPhase extends Enum"]
+            historepo_ai_src_services_sentinel_structural_hasher_py["structural_hasher.py&lt;br/&gt;12 defs | 248 LOC&lt;br/&gt;C: StructuralSignature, StructuralHasher"]
+        end
+
+        subgraph sg_services_temporal ["services.temporal (18 files, 378 defs)"]
+            historepo_ai_src_services_temporal___init___py["__init__.py&lt;br/&gt;1 defs | 152 LOC&lt;br/&gt;F: create_temporal_service()"]
+            historepo_ai_src_services_temporal_breaking_change_detector_py["breaking_change_detector.py&lt;br/&gt;20 defs | 529 LOC&lt;br/&gt;C: BreakingChangeDetector"]
+            historepo_ai_src_services_temporal_cancellation_py["cancellation.py&lt;br/&gt;1 defs | 4 LOC&lt;br/&gt;C: AnalysisCancelled&lt;br/&gt;AnalysisCancelled extends Exception"]
+            historepo_ai_src_services_temporal_cross_file_pattern_generator_py["cross_file_pattern_generator.py&lt;br/&gt;13 defs | 340 LOC&lt;br/&gt;C: SymbolCategory, ResolvedSymbolInfo, CrossFilePatternGenerator&lt;br/&gt;F: get_pattern_generator()&lt;br/&gt;SymbolCategory extends Enum"]
+            historepo_ai_src_services_temporal_dependency_tracker_py["dependency_tracker.py&lt;br/&gt;34 defs | 1574 LOC&lt;br/&gt;C: SCIPSymbolRole, DependencyTracker&lt;br/&gt;F: is_definition(), is_reference(), is_method_or_function_symbol(), +3"]
+            historepo_ai_src_services_temporal_diff_analyzer_py["diff_analyzer.py&lt;br/&gt;14 defs | 402 LOC&lt;br/&gt;C: FileDiff, CommitDiff, DiffAnalyzer"]
+            historepo_ai_src_services_temporal_git_diff_utils_py["git_diff_utils.py&lt;br/&gt;13 defs | 307 LOC&lt;br/&gt;C: ChangeStatus, FileDiffInfo, GitDiffUtils&lt;br/&gt;ChangeStatus extends Enum"]
+            historepo_ai_src_services_temporal_incremental_indexer_py["incremental_indexer.py&lt;br/&gt;18 defs | 370 LOC&lt;br/&gt;C: FileChange, IncrementalIndexPlan, IncrementalIndexer&lt;br/&gt;F: build_scip_files_args()"]
+            historepo_ai_src_services_temporal_insight_accumulator_py["insight_accumulator.py&lt;br/&gt;15 defs | 384 LOC&lt;br/&gt;C: InsightAccumulator&lt;br/&gt;F: _persist_insight(), _persist_all_insights(), _save_combined_insights(), +6"]
+            historepo_ai_src_services_temporal_scip_confidence_py["scip_confidence.py&lt;br/&gt;3 defs | 181 LOC&lt;br/&gt;F: assess_scip_confidence(), calculate_preliminary_risk(), build_reassessment_guidance()"]
+            historepo_ai_src_services_temporal_semantic_query_service_py["semantic_query_service.py&lt;br/&gt;10 defs | 417 LOC&lt;br/&gt;C: ImpactAnalysisResult, SemanticQueryService"]
+            historepo_ai_src_services_temporal_source_resolver_py["source_resolver.py&lt;br/&gt;12 defs | 434 LOC&lt;br/&gt;C: SourceResolver, DocumentSourceResolver&lt;br/&gt;F: enrich_index_with_resolved_names()"]
+            historepo_ai_src_services_temporal_symbol_name_resolver_py["symbol_name_resolver.py&lt;br/&gt;29 defs | 641 LOC&lt;br/&gt;C: SymbolCategory, ResolvedSymbolInfo, SymbolNameResolver&lt;br/&gt;SymbolCategory extends Enum"]
+            historepo_ai_src_services_temporal_symbol_timeline_py["symbol_timeline.py&lt;br/&gt;23 defs | 549 LOC&lt;br/&gt;C: SymbolTimelineService"]
+            historepo_ai_src_services_temporal_temporal_scip_service_py["temporal_scip_service.py&lt;br/&gt;110 defs | 5210 LOC&lt;br/&gt;C: TemporalAnalysisResult, IndexedCommit, IndexTask, IndexResult, +2&lt;br/&gt;F: _save_analysis_state(), _load_analysis_state(), _symbol_changed(), +17"]
+            historepo_ai_src_services_temporal_worktree_gc_py["worktree_gc.py&lt;br/&gt;13 defs | 412 LOC&lt;br/&gt;C: CleanupStats, WorktreeGarbageCollector&lt;br/&gt;F: cleanup_stale_worktrees()"]
+            historepo_ai_src_services_temporal_worktree_indexer_py["worktree_indexer.py&lt;br/&gt;33 defs | 1921 LOC&lt;br/&gt;C: WorktreeIndexTask, WorktreeIndexResult, WorktreeIndexer"]
+            historepo_ai_src_services_temporal_worktree_manager_py["worktree_manager.py&lt;br/&gt;16 defs | 442 LOC&lt;br/&gt;C: Worktree, WorktreeError, WorktreeManager&lt;br/&gt;WorktreeError extends Exception"]
+        end
+
+    end
+
+    subgraph sg_storage ["storage (5 files, 110 defs)"]
+        historepo_ai_src_storage___init___py["__init__.py&lt;br/&gt;0 defs | 41 LOC"]
+        historepo_ai_src_storage_base_store_py["base_store.py&lt;br/&gt;9 defs | 58 LOC&lt;br/&gt;C: BaseStore&lt;br/&gt;BaseStore extends ABC"]
+        historepo_ai_src_storage_json_store_py["json_store.py&lt;br/&gt;19 defs | 216 LOC&lt;br/&gt;C: JSONStore&lt;br/&gt;JSONStore extends BaseStore"]
+        historepo_ai_src_storage_scip_store_py["scip_store.py&lt;br/&gt;51 defs | 1140 LOC&lt;br/&gt;C: SCIPIndexMetadata, IncrementalIndexDelta, SCIPStore&lt;br/&gt;SCIPStore extends BaseStore"]
+        historepo_ai_src_storage_sentinel_store_py["sentinel_store.py&lt;br/&gt;31 defs | 566 LOC&lt;br/&gt;C: CacheEntry, LRUCache, SentinelStore"]
+    end
+
+    subgraph sg_telemetry ["telemetry (3 files, 37 defs)"]
+        historepo_ai_src_telemetry___init___py["__init__.py&lt;br/&gt;0 defs | 22 LOC"]
+        historepo_ai_src_telemetry_collector_py["collector.py&lt;br/&gt;37 defs | 961 LOC&lt;br/&gt;C: TelemetryCollector, TelemetryTimer"]
+        historepo_ai_src_telemetry_config_py["config.py&lt;br/&gt;0 defs | 31 LOC"]
+    end
+
+    subgraph sg_tools ["tools (4 files, 14 defs)"]
+        historepo_ai_src_tools___init___py["__init__.py&lt;br/&gt;0 defs | 1 LOC"]
+        historepo_ai_src_tools_base_tool_py["base_tool.py&lt;br/&gt;5 defs | 12 LOC&lt;br/&gt;C: BaseTool"]
+        historepo_ai_src_tools_github_tools_py["github_tools.py&lt;br/&gt;6 defs | 23 LOC&lt;br/&gt;C: GitHubTools"]
+        historepo_ai_src_tools_history_tools_py["history_tools.py&lt;br/&gt;3 defs | 20 LOC&lt;br/&gt;F: format_commit_history(), filter_commits_by_author(), get_commit_summary()"]
+    end
+
+    subgraph sg_utils ["utils (2 files, 3 defs)"]
+        historepo_ai_src_utils___init___py["__init__.py&lt;br/&gt;0 defs | 1 LOC"]
+        historepo_ai_src_utils_helpers_py["helpers.py&lt;br/&gt;3 defs | 16 LOC&lt;br/&gt;F: format_commit_message(), extract_commit_data(), calculate_commit_statistics()"]
+    end
+
+    subgraph sg_root ["root (2 files)"]
+        historepo_ai_src___init___py["__init__.py&lt;br/&gt;0 defs | 1 LOC"]
+        historepo_ai_src_main_py["main.py&lt;br/&gt;0 defs | 17 LOC"]
+    end
+
+    historepo_ai_src_services_temporal_temporal_scip_service_py ==>|"531 [Ar:258, AA:161, PT:31, I:17, TR:15, C:15, Imp:15, RT:14, As:5]"| historepo_ai_src_models_temporal_schemas_py
+    historepo_ai_src_services_scip_base_scip_extractor_py ==>|"200 [Ar:86, AA:36, I:21, Imp:21, RT:13, PT:12, C:9, TR:2]"| historepo_ai_src_models_scip_schemas_py
+    historepo_ai_src_services_temporal_symbol_timeline_py ==>|"155 [Ar:80, AA:39, RT:9, As:6, PT:6, I:5, Imp:5, C:3, TR:2]"| historepo_ai_src_models_temporal_schemas_py
+    historepo_ai_src_services_temporal_breaking_change_detector_py ==>|"132 [AA:62, Ar:38, PT:13, Imp:8, RT:6, TR:3, C:1, I:1]"| historepo_ai_src_models_temporal_schemas_py
+    historepo_ai_src_services_sentinel_sentinel_service_py ==>|"111 [AA:36, Ar:34, Imp:13, TR:11, C:7, PT:5, RT:3, I:2]"| historepo_ai_src_models_sentinel_schemas_py
+    historepo_ai_src_services_scip_symbol_resolver_py ==>|"103 [Ar:42, AA:28, Imp:9, PT:8, I:7, RT:4, C:2, As:2, TR:1]"| historepo_ai_src_models_semantic_anchor_py
+    historepo_ai_src_services_scip_python_scip_extractor_py ==>|"101 [Ar:57, I:14, Imp:10, RT:7, AA:6, PT:4, C:3]"| historepo_ai_src_models_scip_schemas_py
+    historepo_ai_src_services_scip_typescript_scip_extractor_py ==>|"101 [Ar:25, Ref:24, TR:14, AA:10, Imp:10, PT:6, As:4, RT:3, C:3, I:2]"| historepo_ai_src_models_scip_schemas_py
+    historepo_ai_src_services_sentinel_risk_assessor_py ==>|"95 [AA:33, Ar:32, Imp:9, PT:8, TR:4, RT:3, C:3, I:2, As:1]"| historepo_ai_src_models_sentinel_schemas_py
+    historepo_ai_src_services_extractors_languages_csharp_extractor_py ==>|"94 [Ar:67, I:12, RT:11, TR:2, Imp:2]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_extractors_languages_rust_extractor_py ==>|"77 [Ar:54, RT:10, I:10, Imp:2, TR:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py ==>|"76 [C:34, AA:20, Ar:13, PT:5, Imp:3, TR:1]"| historepo_ai_src_services_graph_dependency_graph_py
+    historepo_ai_src_services_scip_csharp_scip_extractor_py ==>|"70 [Ar:29, AA:19, PT:8, I:6, C:5, RT:3]"| historepo_ai_src_models_scip_schemas_py
+    historepo_ai_src_services_extractors_languages_java_extractor_py ==>|"68 [Ar:50, RT:7, I:7, Imp:2, TR:1, AA:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_extractors_languages_typescript_extractor_py ==>|"66 [Ar:48, RT:7, I:7, Imp:2, TR:1, AA:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_extractors_languages_cpp_extractor_py ==>|"65 [Ar:42, I:9, RT:8, TR:3, Imp:2, C:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_scip_cpp_extractor_py ==>|"58 [Ar:26, AA:13, PT:6, I:6, C:4, RT:3]"| historepo_ai_src_models_scip_schemas_py
+    historepo_ai_src_services_extractors_languages_c_extractor_py ==>|"56 [Ar:37, I:8, RT:7, TR:2, Imp:2]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_extractors_languages_go_extractor_py ==>|"56 [Ar:37, RT:6, I:6, AA:4, Imp:2, TR:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_sentinel_oscillation_tracker_py ==>|"54 [Ar:21, AA:19, Imp:4, PT:3, TR:2, RT:2, C:1, I:1, As:1]"| historepo_ai_src_models_sentinel_schemas_py
+    historepo_ai_src_services_scip_c_extractor_py ==>|"52 [Ar:26, AA:11, I:6, PT:4, RT:3, C:2]"| historepo_ai_src_models_scip_schemas_py
+    historepo_ai_src_services_graph_incremental_dependency_graph_py ==>|"51 [C:38, AA:4, PT:3, RT:2, As:2, Imp:2]"| historepo_ai_src_services_graph_dependency_graph_py
+    historepo_ai_src_services_sentinel_revert_detector_py ==>|"47 [Ar:23, AA:6, RT:5, Imp:5, TR:2, As:2, I:2, C:1, PT:1]"| historepo_ai_src_models_sentinel_schemas_py
+    historepo_ai_src_services_temporal_insight_accumulator_py ==>|"44 [Ar:20, AA:7, RT:5, As:3, C:3, TR:2, I:2, PT:1, Imp:1]"| historepo_ai_src_models_temporal_schemas_py
+    historepo_ai_src_services_graph_commit_graph_manager_py ==>|"38 [C:13, Ar:9, RT:5, AA:4, PT:3, Imp:3, TR:1]"| historepo_ai_src_services_graph_incremental_dependency_graph_py
+    historepo_ai_src_services_extractors_languages_python_extractor_py ==>|"37 [Ar:25, RT:4, I:4, Imp:2, TR:1, C:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_temporal_semantic_query_service_py ==>|"36 [AA:17, Imp:8, Ar:3, TR:2, C:2, I:2, RT:1, PT:1]"| historepo_ai_src_models_semantic_anchor_py
+    historepo_ai_src_services_temporal_dependency_tracker_py ==>|"35 [Ref:24, Ar:4, Imp:4, PT:1, AA:1, C:1]"| historepo_ai_src_services_graph_dependency_graph_py
+    historepo_ai_src_services_scip_typescript_scip_extractor_py ==>|"34 [Ar:17, Ref:4, As:3, C:2, RT:2, I:2, Imp:2, Inh:1, AA:1]"| historepo_ai_src_services_scip_base_scip_extractor_py
+    historepo_ai_src_services_temporal_incremental_indexer_py ==>|"34 [AA:16, Ar:8, C:3, Imp:3, PT:2, TR:1, I:1]"| historepo_ai_src_services_temporal_git_diff_utils_py
+    historepo_ai_src_services_temporal_symbol_name_resolver_py ==>|"33 [AA:28, TR:1, I:1, RT:1, PT:1, Imp:1]"| historepo_ai_src_models_semantic_anchor_py
+    historepo_ai_src_services_scip_python_scip_extractor_py ==>|"31 [C:10, Ar:9, AA:5, Imp:3, Inh:1, RT:1, I:1, TR:1]"| historepo_ai_src_services_scip_base_scip_extractor_py
+    historepo_ai_src_services_breaking_change_risk_engine_py ==>|"27 [Ar:14, AA:8, RT:2, Imp:2, I:1]"| historepo_ai_src_services_breaking_change_schemas_py
+    historepo_ai_src_services_graph_dependency_graph_py ==>|"27 [Ref:14, TR:3, AA:3, As:3, Imp:3, Ar:1]"| historepo_ai_src_models_temporal_schemas_py
+    historepo_ai_src_services_temporal_worktree_indexer_py ==>|"27 [Ar:15, Imp:8, I:4]"| historepo_ai_src_models_scip_schemas_py
+    historepo_ai_src_server_temporal_tools_py ==>|"26 [C:8, AA:8, Ar:6, PT:2, Imp:2]"| historepo_ai_src_services_temporal_temporal_scip_service_py
+    historepo_ai_src_services_extractors_languages_csharp_extractor_py ==>|"26 [C:24, Inh:1, Imp:1]"| historepo_ai_src_services_extractors_tree_sitter_extractor_py
+    historepo_ai_src_server_sentinel_tools_py ==>|"25 [AA:17, Ar:3, PT:2, TR:1, C:1, Imp:1]"| historepo_ai_src_models_sentinel_schemas_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py ==>|"24 [Ar:7, AA:4, C:4, RT:3, Imp:3, TR:2, I:1]"| historepo_ai_src_services_graph_incremental_dependency_graph_py
+    historepo_ai_src_server_semantic_tools_py ==>|"22 [AA:11, C:6, Imp:2, Ar:2, I:1]"| historepo_ai_src_services_temporal_semantic_query_service_py
+    historepo_ai_src_services_extractors_languages_rust_extractor_py ==>|"22 [C:20, Inh:1, Imp:1]"| historepo_ai_src_services_extractors_tree_sitter_extractor_py
+    historepo_ai_src_services_graph_incremental_dependency_graph_py ==>|"21 [Ar:13, TR:2, AA:2, PT:2, Imp:2]"| historepo_ai_src_models_temporal_schemas_py
+    historepo_ai_src_services_sentinel_sentinel_service_py ==>|"21 [C:12, AA:4, Ar:2, Imp:2, I:1]"| historepo_ai_src_services_sentinel_revert_detector_py
+    historepo_ai_src_services_scip_base_scip_extractor_py ==>|"20 [AA:11, Ar:3, Imp:3, TR:1, I:1, RT:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_temporal_dependency_tracker_py ==>|"20 [Ref:9, TR:3, C:3, AA:2, I:1, Ar:1, Imp:1]"| historepo_ai_src_models_edge_types_py
+    historepo_ai_src_server_installer_tools_py ==>|"19 [AA:9, C:5, Imp:4, I:1]"| historepo_ai_src_services_indexer_installer_py
+    historepo_ai_src_server_temporal_tools_py ==>|"19 [AA:11, Ar:3, C:2, Imp:2, PT:1]"| historepo_ai_src_models_cross_file_search_py
+    historepo_ai_src_services_extractors_languages_cpp_extractor_py ==>|"19 [C:17, Inh:1, Imp:1]"| historepo_ai_src_services_extractors_tree_sitter_extractor_py
+    historepo_ai_src_services_extractors_languages_typescript_extractor_py ==>|"19 [C:17, Inh:1, Imp:1]"| historepo_ai_src_services_extractors_tree_sitter_extractor_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py ==>|"19 [Ar:8, C:6, I:2, Imp:2, PT:1]"| historepo_ai_src_storage_scip_store_py
+    historepo_ai_src_services_scip_service_py ==>|"18 [Ar:9, C:3, Imp:3, I:2, PT:1]"| historepo_ai_src_storage_scip_store_py
+    historepo_ai_src_services_extractors_languages_c_extractor_py ==>|"18 [C:16, Inh:1, Imp:1]"| historepo_ai_src_services_extractors_tree_sitter_extractor_py
+    historepo_ai_src_server_scip_tools_py ==>|"17 [AA:7, C:7, PT:1, Ar:1, Imp:1]"| historepo_ai_src_services_scip_service_py
+    historepo_ai_src_services_scip_c_extractor_py ==>|"17 [Ar:10, C:2, Imp:2, Inh:1, RT:1, I:1]"| historepo_ai_src_services_scip_base_scip_extractor_py
+    historepo_ai_src_services_extractors_languages_java_extractor_py ==>|"16 [C:14, Inh:1, Imp:1]"| historepo_ai_src_services_extractors_tree_sitter_extractor_py
+    historepo_ai_src_services_scip_csharp_scip_extractor_py ==>|"16 [Ar:9, C:2, Imp:2, Inh:1, RT:1, I:1]"| historepo_ai_src_services_scip_base_scip_extractor_py
+    historepo_ai_src_services_temporal_dependency_tracker_py ==>|"16 [Ref:6, Imp:5, Ar:2, TR:1, C:1, As:1]"| historepo_ai_src_services_graph_syntactic_context_classifier_py
+    historepo_ai_src_services_temporal_dependency_tracker_py ==>|"15 [Ref:7, Imp:6, TR:2]"| historepo_ai_src_services_scip_scip_symbol_parser_py
+    historepo_ai_src_services_temporal_semantic_query_service_py ==>|"15 [C:6, Ar:5, Imp:2, I:1, AA:1]"| historepo_ai_src_services_scip_symbol_resolver_py
+    historepo_ai_src_services_temporal_worktree_indexer_py ==>|"15 [Ar:4, Imp:3, C:2, PT:2, AA:2, TR:1, I:1]"| historepo_ai_src_services_temporal_incremental_indexer_py
+    historepo_ai_src_services_graph_commit_graph_manager_py ==>|"14 [Ar:10, PT:2, Imp:2]"| historepo_ai_src_models_temporal_schemas_py
+    historepo_ai_src_services_graph_syntactic_context_classifier_py ==>|"14 [AA:13, Imp:1]"| historepo_ai_src_models_edge_types_py
+    historepo_ai_src_services_temporal_cross_file_pattern_generator_py ==>|"14 [PT:6, AA:3, Ar:2, Imp:2, I:1]"| historepo_ai_src_services_temporal_symbol_name_resolver_py
+    historepo_ai_src_services_extractors_languages_go_extractor_py ==>|"13 [C:11, Inh:1, Imp:1]"| historepo_ai_src_services_extractors_tree_sitter_extractor_py
+    historepo_ai_src_services_sentinel_sentinel_service_py ==>|"13 [C:6, Ar:3, PT:2, AA:1, Imp:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py ==>|"13 [C:6, Ar:3, AA:2, PT:1, Imp:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_services_scip_csharp_scip_extractor_py ==>|"12 [AA:10, RT:1, Imp:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_sentinel_llm_insight_generator_py ==>|"12 [AA:6, PT:5, Ar:1]"| historepo_ai_src_models_sentinel_schemas_py
+    historepo_ai_src_services_temporal_cross_file_pattern_generator_py ==>|"12 [Ar:7, RT:2, TR:1, I:1, Imp:1]"| historepo_ai_src_models_cross_file_search_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py ==>|"12 [C:6, AA:4, Imp:2]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_services_graph___init___py ==>|"12 [Imp:12]"| historepo_ai_src_services_graph_package_discovery_py
+    historepo_ai_src_server_agentic_tools_py ==>|"11 [C:7, AA:3, Imp:1]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_server_mcp_server_py ==>|"11 [C:9, Imp:2]"| historepo_ai_src_server_agentic_router_py
+    historepo_ai_src_server_temporal_tools_py ==>|"11 [AA:5, Imp:2, C:2, I:1, Ar:1]"| historepo_ai_src_services_temporal_worktree_gc_py
+    historepo_ai_src_services_breaking_change_risk_engine_py ==>|"11 [AA:6, PT:4, Imp:1]"| historepo_ai_src_models_temporal_schemas_py
+    historepo_ai_src_services_extractors_languages_python_extractor_py ==>|"11 [C:9, Inh:1, Imp:1]"| historepo_ai_src_services_extractors_tree_sitter_extractor_py
+    historepo_ai_src_services_scip_cpp_extractor_py ==>|"11 [Ar:7, Imp:2, RT:1, I:1]"| historepo_ai_src_services_scip_base_scip_extractor_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py ==>|"11 [C:8, TR:1, I:1, Imp:1]"| historepo_ai_src_services_graph_commit_graph_manager_py
+    historepo_ai_src_server_mcp_server_py ==>|"10 [Imp:3, I:2, C:2, AA:2, Ar:1]"| historepo_ai_src_services_temporal_worktree_gc_py
+    historepo_ai_src_server_mcp_server_py ==>|"10 [C:6, AA:3, Imp:1]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_services_llm_service_py ==>|"10 [C:6, AA:3, Imp:1]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_services_scip_service_py ==>|"10 [Ar:6, AA:2, PT:1, Imp:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_services_breaking_change_risk_engine_py ==>|"10 [C:8, PT:1, Imp:1]"| historepo_ai_src_services_graph_dependency_graph_py
+    historepo_ai_src_services_temporal_breaking_change_detector_py ==>|"10 [PT:3, Ar:3, C:3, Imp:1]"| historepo_ai_src_services_graph_dependency_graph_py
+    historepo_ai_src_services_graph___init___py ==>|"10 [Imp:10]"| historepo_ai_src_services_graph_dependency_graph_py
+    historepo_ai_src_server_agentic_tools_py -->|"9 [C:7, Imp:2]"| historepo_ai_src_server_agentic_router_py
+    historepo_ai_src_services_legend_service_py -->|"9 [C:5, PT:1, AA:1, Ar:1, Imp:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"9 [C:3, Imp:3, TR:1, RT:1, I:1]"| historepo_ai_src_services_temporal_worktree_indexer_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"9 [C:5, Imp:3, I:1]"| historepo_ai_src_services_graph_syntactic_context_classifier_py
+    historepo_ai_src_services_temporal_worktree_indexer_py -->|"9 [C:5, AA:3, Imp:1]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_storage_scip_store_py -->|"9 [AA:4, C:4, Imp:1]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_models___init___py -->|"9 [Imp:9]"| historepo_ai_src_models_semantic_anchor_py
+    historepo_ai_src_models___init___py -->|"8 [Imp:8]"| historepo_ai_src_models_sentinel_schemas_py
+    historepo_ai_src_server_sentinel_tools_py -->|"8 [C:6, PT:1, Imp:1]"| historepo_ai_src_services_sentinel_sentinel_service_py
+    historepo_ai_src_services_legend_service_py -->|"8 [C:6, PT:1, Imp:1]"| historepo_ai_src_storage_base_store_py
+    historepo_ai_src_services_breaking_change_risk_engine_py -->|"8 [AA:3, Imp:2, PT:1, I:1, C:1]"| historepo_ai_src_services_breaking_change_zombie_detector_py
+    historepo_ai_src_services_temporal_dependency_tracker_py -->|"8 [Ref:3, Imp:3, C:1, TR:1]"| historepo_ai_src_services_graph_import_visibility_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"8 [TR:4, I:3, Imp:1]"| historepo_ai_src_services_temporal_cancellation_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"8 [AA:3, Imp:2, I:1, C:1, Ar:1]"| historepo_ai_src_services_temporal_worktree_gc_py
+    historepo_ai_src_services_scip___init___py -->|"8 [Imp:8]"| historepo_ai_src_services_scip_scip_symbol_parser_py
+    historepo_ai_src_services_sentinel___init___py -->|"8 [Imp:8]"| historepo_ai_src_services_sentinel_sentinel_service_py
+    historepo_ai_src_services_legend_service_py -->|"7 [C:5, PT:1, Imp:1]"| historepo_ai_src_services_llm_service_py
+    historepo_ai_src_services_scip_service_py -->|"7 [C:4, AA:2, Imp:1]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_services_graph_syntactic_context_classifier_py -->|"7 [AA:4, Imp:2, C:1]"| historepo_ai_src_services_scip_scip_symbol_parser_py
+    historepo_ai_src_services_scip_python_scip_extractor_py -->|"7 [Imp:3, AA:2, C:2]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_services_scip_scip_factory_py -->|"7 [RT:4, C:2, Imp:1]"| historepo_ai_src_services_scip_base_scip_extractor_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"7 [C:5, I:1, Imp:1]"| historepo_ai_src_services_temporal_insight_accumulator_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"7 [Imp:3, TR:1, RT:1, I:1, PT:1]"| historepo_ai_src_services_temporal_symbol_name_resolver_py
+    historepo_ai_src_services_temporal_worktree_indexer_py -->|"7 [C:3, Imp:2, I:1, TR:1]"| historepo_ai_src_services_temporal_worktree_manager_py
+    historepo_ai_src_telemetry_collector_py -->|"7 [Ref:3, Imp:3, Ar:1]"| historepo_ai_src_telemetry_config_py
+    historepo_ai_src_server_clearance_py -->|"6 [C:3, AA:2, Imp:1]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_server_risk_reporting_py -->|"6 [C:3, AA:2, Imp:1]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_server_semantic_tools_py -->|"6 [AA:5, Ar:1]"| historepo_ai_src_models_semantic_anchor_py
+    historepo_ai_src_services_extractors_tree_sitter_extractor_py -->|"6 [Imp:3, TR:2, Inh:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_scip_scip_factory_py -->|"6 [Imp:4, TR:2]"| historepo_ai_src_services_scip_typescript_scip_extractor_py
+    historepo_ai_src_services_sentinel_sentinel_service_py -->|"6 [C:4, I:1, Imp:1]"| historepo_ai_src_services_sentinel_oscillation_tracker_py
+    historepo_ai_src_services_temporal_dependency_tracker_py -->|"6 [TR:3, Imp:2, Ar:1]"| historepo_ai_src_services_extractors_symbol_table_extractor_py
+    historepo_ai_src_services_temporal_worktree_indexer_py -->|"6 [I:3, Ar:2, Imp:1]"| historepo_ai_src_services_temporal_cancellation_py
+    historepo_ai_src_server_mcp_server_py -->|"5 [C:3, Imp:2]"| historepo_ai_src_server_scip_tools_py
+    historepo_ai_src_server_mcp_server_py -->|"5 [C:3, Imp:2]"| historepo_ai_src_server_installer_tools_py
+    historepo_ai_src_server_mcp_server_py -->|"5 [C:3, Imp:2]"| historepo_ai_src_server_temporal_tools_py
+    historepo_ai_src_server_mcp_server_py -->|"5 [C:3, Imp:2]"| historepo_ai_src_server_semantic_tools_py
+    historepo_ai_src_server_mcp_server_py -->|"5 [C:3, Imp:2]"| historepo_ai_src_server_sentinel_tools_py
+    historepo_ai_src_server_mcp_server_py -->|"5 [C:3, Imp:2]"| historepo_ai_src_server_agentic_tools_py
+    historepo_ai_src_services_scip_service_py -->|"5 [Imp:2, I:1, Ref:1, C:1]"| historepo_ai_src_services_temporal_source_resolver_py
+    historepo_ai_src_services_graph_commit_graph_manager_py -->|"5 [C:3, PT:1, Imp:1]"| historepo_ai_src_storage_scip_store_py
+    historepo_ai_src_services_sentinel_llm_insight_generator_py -->|"5 [C:3, PT:1, Imp:1]"| historepo_ai_src_services_llm_service_py
+    historepo_ai_src_services_sentinel_revert_detector_py -->|"5 [C:3, PT:1, Imp:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_services_sentinel_risk_assessor_py -->|"5 [C:3, PT:1, Imp:1]"| historepo_ai_src_services_sentinel_revert_detector_py
+    historepo_ai_src_services_sentinel_risk_assessor_py -->|"5 [C:2, Imp:2, PT:1]"| historepo_ai_src_services_graph_dependency_graph_py
+    historepo_ai_src_services_temporal_breaking_change_detector_py -->|"5 [PT:2, Ar:1, AA:1, Imp:1]"| historepo_ai_src_services_temporal_temporal_scip_service_py
+    historepo_ai_src_services_temporal_dependency_tracker_py -->|"5 [Imp:3, TR:1, Ar:1]"| historepo_ai_src_services_temporal_symbol_name_resolver_py
+    historepo_ai_src_services_temporal_dependency_tracker_py -->|"5 [Imp:4, TR:1]"| historepo_ai_src_models_temporal_schemas_py
+    historepo_ai_src_services_temporal_worktree_indexer_py -->|"5 [C:3, Imp:2]"| historepo_ai_src_services_temporal_source_resolver_py
+    historepo_ai_src_server_agentic_tools_py -->|"4 [C:2, Imp:2]"| historepo_ai_src_server_clearance_py
+    historepo_ai_src_server_agentic_tools_py -->|"4 [C:2, Imp:2]"| historepo_ai_src_server_risk_reporting_py
+    historepo_ai_src_server_clearance_py -->|"4 [C:2, Imp:2]"| historepo_ai_src_server_git_utils_py
+    historepo_ai_src_server_installer_tools_py -->|"4 [Imp:2, AA:1, C:1]"| historepo_ai_src_services_extractors_extractor_factory_py
+    historepo_ai_src_server_mcp_server_py -->|"4 [Imp:2, Ar:1, C:1]"| historepo_ai_src_services_sentinel_sentinel_service_py
+    historepo_ai_src_server_risk_reporting_py -->|"4 [C:2, Imp:2]"| historepo_ai_src_server_git_utils_py
+    historepo_ai_src_server_semantic_tools_py -->|"4 [C:2, AA:1, Imp:1]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_server_sentinel_tools_py -->|"4 [C:2, AA:1, Imp:1]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_server_temporal_tools_py -->|"4 [C:2, AA:1, Imp:1]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_services_coupling_service_py -->|"4 [PT:1, AA:1, C:1, Imp:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_services_coupling_service_py -->|"4 [C:2, PT:1, Imp:1]"| historepo_ai_src_storage_base_store_py
+    historepo_ai_src_services_indexer_installer_py -->|"4 [Imp:2, I:1, C:1]"| historepo_ai_src_services_scip_service_py
+    historepo_ai_src_services_indexer_installer_py -->|"4 [Imp:2, AA:1, C:1]"| historepo_ai_src_services_extractors_extractor_factory_py
+    historepo_ai_src_services_scip_service_py -->|"4 [Imp:3, C:1]"| historepo_ai_src_services_scip_scip_factory_py
+    historepo_ai_src_services_scip_service_py -->|"4 [Imp:2, AA:1, C:1]"| historepo_ai_src_services_extractors_extractor_factory_py
+    historepo_ai_src_services_extractors_extractor_factory_py -->|"4 [RT:3, Imp:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_graph_commit_graph_manager_py -->|"4 [C:2, Imp:2]"| historepo_ai_src_services_graph_dependency_graph_py
+    historepo_ai_src_services_sentinel_sentinel_service_py -->|"4 [Imp:3, TR:1]"| historepo_ai_src_models_temporal_schemas_py
+    historepo_ai_src_services_sentinel_sentinel_service_py -->|"4 [PT:2, I:1, Imp:1]"| historepo_ai_src_storage_sentinel_store_py
+    historepo_ai_src_services_sentinel_sentinel_service_py -->|"4 [PT:2, C:1, Imp:1]"| historepo_ai_src_services_graph_commit_graph_manager_py
+    historepo_ai_src_services_sentinel_sentinel_service_py -->|"4 [C:2, Imp:2]"| historepo_ai_src_services_graph_incremental_dependency_graph_py
+    historepo_ai_src_services_temporal___init___py -->|"4 [Imp:2, RT:1, I:1]"| historepo_ai_src_services_temporal_temporal_scip_service_py
+    historepo_ai_src_services_temporal_dependency_tracker_py -->|"4 [TR:1, As:1, Ar:1, Imp:1]"| historepo_ai_src_services_graph_enrichment_telemetry_py
+    historepo_ai_src_services_temporal_diff_analyzer_py -->|"4 [C:2, PT:1, Imp:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"4 [Imp:3, I:1]"| historepo_ai_src_services_temporal_dependency_tracker_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"4 [Imp:2, I:1, C:1]"| historepo_ai_src_services_temporal_git_diff_utils_py
+    historepo_ai_src_services_graph___init___py -->|"4 [Imp:4]"| historepo_ai_src_services_graph_syntactic_context_classifier_py
+    historepo_ai_src_services_graph___init___py -->|"4 [Imp:4]"| historepo_ai_src_services_graph_import_visibility_py
+    historepo_ai_src_services_scip___init___py -->|"4 [Imp:4]"| historepo_ai_src_services_scip_scip_factory_py
+    historepo_ai_src_services_sentinel___init___py -->|"4 [Imp:4]"| historepo_ai_src_models_sentinel_schemas_py
+    historepo_ai_src_services_temporal_symbol_timeline_py -->|"4 [Imp:4]"| historepo_ai_src_models_scip_schemas_py
+    historepo_ai_src_telemetry___init___py -->|"4 [Imp:4]"| historepo_ai_src_telemetry_config_py
+    historepo_ai_src_models_scip_schemas_py -->|"3 [Imp:2, C:1]"| historepo_ai_src_services_scip_scip_symbol_parser_py
+    historepo_ai_src_server_mcp_server_py -->|"3 [Imp:2, C:1]"| historepo_ai_src_services_temporal___init___py
+    historepo_ai_src_server_mcp_server_py -->|"3 [Imp:2, I:1]"| historepo_ai_src_storage_scip_store_py
+    historepo_ai_src_server_mcp_server_py -->|"3 [Imp:2, I:1]"| historepo_ai_src_storage_sentinel_store_py
+    historepo_ai_src_services_indexer_installer_py -->|"3 [Imp:2, I:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_services_legend_service_py -->|"3 [Imp:2, C:1]"| historepo_ai_src_services_extractors_extractor_factory_py
+    historepo_ai_src_services_legend_service_py -->|"3 [C:1, AA:1, Imp:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_scip_service_py -->|"3 [C:2, Imp:1]"| historepo_ai_src_services_scip_base_scip_extractor_py
+    historepo_ai_src_services_scip_service_py -->|"3 [Imp:2, C:1]"| historepo_ai_src_services_scip_scip_symbol_parser_py
+    historepo_ai_src_services_extractors_extractor_factory_py -->|"3 [Imp:2, TR:1]"| historepo_ai_src_services_extractors_languages_python_extractor_py
+    historepo_ai_src_services_extractors_extractor_factory_py -->|"3 [Imp:2, TR:1]"| historepo_ai_src_services_extractors_languages_typescript_extractor_py
+    historepo_ai_src_services_extractors_extractor_factory_py -->|"3 [Imp:2, TR:1]"| historepo_ai_src_services_extractors_languages_java_extractor_py
+    historepo_ai_src_services_extractors_extractor_factory_py -->|"3 [Imp:2, TR:1]"| historepo_ai_src_services_extractors_languages_go_extractor_py
+    historepo_ai_src_services_extractors_extractor_factory_py -->|"3 [Imp:2, TR:1]"| historepo_ai_src_services_extractors_languages_rust_extractor_py
+    historepo_ai_src_services_extractors_extractor_factory_py -->|"3 [Imp:2, TR:1]"| historepo_ai_src_services_extractors_languages_cpp_extractor_py
+    historepo_ai_src_services_extractors_extractor_factory_py -->|"3 [Imp:2, TR:1]"| historepo_ai_src_services_extractors_languages_csharp_extractor_py
+    historepo_ai_src_services_graph_dependency_graph_py -->|"3 [TR:1, AA:1, Imp:1]"| historepo_ai_src_models_edge_types_py
+    historepo_ai_src_services_graph_incremental_dependency_graph_py -->|"3 [Imp:2, C:1]"| historepo_ai_src_services_scip_scip_symbol_parser_py
+    historepo_ai_src_services_graph_package_discovery_py -->|"3 [Ar:2, Imp:1]"| historepo_ai_src_models_package_schema_py
+    historepo_ai_src_services_graph_syntactic_context_classifier_py -->|"3 [Ar:1, AA:1, Ref:1]"| historepo_ai_src_models_node_types_py
+    historepo_ai_src_services_scip_base_scip_extractor_py -->|"3 [AA:1, C:1, Imp:1]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_services_scip_csharp_scip_extractor_py -->|"3 [Imp:2, I:1]"| historepo_ai_src_services_extractors_languages_csharp_extractor_py
+    historepo_ai_src_services_scip_python_scip_extractor_py -->|"3 [RT:1, AA:1, Imp:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_scip_python_scip_extractor_py -->|"3 [Imp:2, I:1]"| historepo_ai_src_services_extractors_languages_python_extractor_py
+    historepo_ai_src_services_scip_rust_scip_extractor_py -->|"3 [Imp:2, Inh:1]"| historepo_ai_src_services_scip_base_scip_extractor_py
+    historepo_ai_src_services_scip_rust_scip_extractor_py -->|"3 [Imp:2, RT:1]"| historepo_ai_src_models_scip_schemas_py
+    historepo_ai_src_services_scip_scip_factory_py -->|"3 [Imp:2, TR:1]"| historepo_ai_src_services_scip_python_scip_extractor_py
+    historepo_ai_src_services_scip_scip_factory_py -->|"3 [Imp:2, TR:1]"| historepo_ai_src_services_scip_java_scip_extractor_py
+    historepo_ai_src_services_scip_scip_factory_py -->|"3 [Imp:2, TR:1]"| historepo_ai_src_services_scip_go_scip_extractor_py
+    historepo_ai_src_services_scip_scip_factory_py -->|"3 [Imp:2, TR:1]"| historepo_ai_src_services_scip_rust_scip_extractor_py
+    historepo_ai_src_services_scip_scip_factory_py -->|"3 [Imp:2, TR:1]"| historepo_ai_src_services_scip_csharp_scip_extractor_py
+    historepo_ai_src_services_scip_symbol_resolver_py -->|"3 [Imp:2, C:1]"| historepo_ai_src_services_scip_scip_symbol_parser_py
+    historepo_ai_src_services_scip_typescript_scip_extractor_py -->|"3 [RT:1, AA:1, Imp:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_sentinel_risk_assessor_py -->|"3 [PT:1, C:1, Imp:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_services_sentinel_risk_assessor_py -->|"3 [PT:1, C:1, Imp:1]"| historepo_ai_src_services_sentinel_oscillation_tracker_py
+    historepo_ai_src_services_sentinel_risk_assessor_py -->|"3 [PT:1, C:1, Imp:1]"| historepo_ai_src_services_llm_service_py
+    historepo_ai_src_services_sentinel_sentinel_service_py -->|"3 [PT:2, Imp:1]"| historepo_ai_src_services_llm_service_py
+    historepo_ai_src_services_temporal_dependency_tracker_py -->|"3 [TR:1, Ref:1, Imp:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_services_temporal_symbol_name_resolver_py -->|"3 [Imp:2, C:1]"| historepo_ai_src_services_scip_scip_symbol_parser_py
+    historepo_ai_src_services_temporal_symbol_timeline_py -->|"3 [PT:1, C:1, Imp:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"3 [I:1, C:1, Imp:1]"| historepo_ai_src_services_temporal_breaking_change_detector_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"3 [Imp:2, I:1]"| historepo_ai_src_services_scip_python_scip_extractor_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"3 [Imp:2, I:1]"| historepo_ai_src_services_scip_typescript_scip_extractor_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"3 [Imp:2, C:1]"| historepo_ai_src_services_graph_package_discovery_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"3 [Imp:2, C:1]"| historepo_ai_src_services_scip_scip_symbol_parser_py
+    historepo_ai_src_services_temporal_worktree_indexer_py -->|"3 [Imp:2, I:1]"| historepo_ai_src_services_scip_python_scip_extractor_py
+    historepo_ai_src_services_temporal_worktree_indexer_py -->|"3 [Imp:2, I:1]"| historepo_ai_src_services_scip_typescript_scip_extractor_py
+    historepo_ai_src_models___init___py -->|"3 [Imp:3]"| historepo_ai_src_models_cross_file_search_py
+    historepo_ai_src_server_temporal_tools_py -->|"3 [Imp:3]"| historepo_ai_src_services_temporal_scip_confidence_py
+    historepo_ai_src_services___init___py -->|"3 [Imp:3]"| historepo_ai_src_services_breaking_change_schemas_py
+    historepo_ai_src_services_breaking_change___init___py -->|"3 [Imp:3]"| historepo_ai_src_services_breaking_change_schemas_py
+    historepo_ai_src_services_extractors___init___py -->|"3 [Imp:3]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_graph___init___py -->|"3 [Imp:3]"| historepo_ai_src_services_graph_incremental_dependency_graph_py
+    historepo_ai_src_services_scip___init___py -->|"3 [Imp:3]"| historepo_ai_src_services_scip_base_scip_extractor_py
+    historepo_ai_src_services_temporal___init___py -->|"3 [Imp:3]"| historepo_ai_src_services_temporal_git_diff_utils_py
+    historepo_ai_src_services_temporal___init___py -->|"3 [Imp:3]"| historepo_ai_src_services_temporal_symbol_name_resolver_py
+    historepo_ai_src_services_temporal___init___py -->|"3 [Imp:3]"| historepo_ai_src_services_temporal_worktree_manager_py
+    historepo_ai_src_services_temporal___init___py -->|"3 [Imp:3]"| historepo_ai_src_services_temporal_worktree_gc_py
+    historepo_ai_src_services_temporal___init___py -->|"3 [Imp:3]"| historepo_ai_src_services_temporal_scip_confidence_py
+    historepo_ai_src_services_temporal___init___py -->|"3 [Imp:3]"| historepo_ai_src_services_temporal_dependency_tracker_py
+    historepo_ai_src_services_temporal___init___py -->|"3 [Imp:3]"| historepo_ai_src_services_temporal_worktree_indexer_py
+    historepo_ai_src_services_temporal___init___py -->|"3 [Imp:3]"| historepo_ai_src_services_temporal_incremental_indexer_py
+    historepo_ai_src_storage___init___py -->|"3 [Imp:3]"| historepo_ai_src_storage_sentinel_store_py
+    historepo_ai_src_storage___init___py -->|"3 [Imp:3]"| historepo_ai_src_storage_scip_store_py
+    historepo_ai_src_telemetry___init___py -->|"3 [Imp:3]"| historepo_ai_src_telemetry_collector_py
+    historepo_ai_src_server_agentic_router_py -->|"2 [TR:1, Imp:1]"| historepo_ai_src_services_temporal_cancellation_py
+    historepo_ai_src_server_handlers_py -->|"2 [C:1, Imp:1]"| historepo_ai_src_services_analysis_service_py
+    historepo_ai_src_server_mcp_server_py -->|"2 [I:1, Imp:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_server_mcp_server_py -->|"2 [I:1, Imp:1]"| historepo_ai_src_storage_json_store_py
+    historepo_ai_src_server_mcp_server_py -->|"2 [I:1, Imp:1]"| historepo_ai_src_services_llm_service_py
+    historepo_ai_src_server_mcp_server_py -->|"2 [I:1, Imp:1]"| historepo_ai_src_services_coupling_service_py
+    historepo_ai_src_server_mcp_server_py -->|"2 [I:1, Imp:1]"| historepo_ai_src_services_legend_service_py
+    historepo_ai_src_server_mcp_server_py -->|"2 [I:1, Imp:1]"| historepo_ai_src_services_scip_service_py
+    historepo_ai_src_server_mcp_server_py -->|"2 [C:1, Imp:1]"| historepo_ai_src_server_original_tools_py
+    historepo_ai_src_services_extractors_languages___init___py -->|"2 [RT:1, Imp:1]"| historepo_ai_src_services_extractors_base_extractor_py
+    historepo_ai_src_services_graph_dependency_graph_py -->|"2 [Ref:1, Imp:1]"| historepo_ai_src_services_scip_scip_symbol_parser_py
+    historepo_ai_src_services_scip_python_scip_extractor_py -->|"2 [C:2]"| historepo_ai_src_services_extractors_tree_sitter_extractor_py
+    historepo_ai_src_services_scip_typescript_scip_extractor_py -->|"2 [TR:1, Imp:1]"| historepo_ai_src_services_extractors_languages_typescript_extractor_py
+    historepo_ai_src_services_sentinel_oscillation_tracker_py -->|"2 [PT:1, Imp:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_services_sentinel_sentinel_service_py -->|"2 [I:1, Imp:1]"| historepo_ai_src_services_sentinel_risk_assessor_py
+    historepo_ai_src_services_temporal_breaking_change_detector_py -->|"2 [PT:1, Imp:1]"| historepo_ai_src_services_git_service_py
+    historepo_ai_src_services_temporal_dependency_tracker_py -->|"2 [Ref:1, Imp:1]"| historepo_ai_src_services_graph_package_discovery_py
+    historepo_ai_src_services_temporal_diff_analyzer_py -->|"2 [C:1, Imp:1]"| historepo_ai_src_services_extractors_extractor_factory_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"2 [PT:1, Imp:1]"| historepo_ai_src_services_scip_service_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"2 [PT:1, Imp:1]"| historepo_ai_src_services_llm_service_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"2 [I:1, Imp:1]"| historepo_ai_src_services_temporal_symbol_timeline_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"2 [I:1, Imp:1]"| historepo_ai_src_services_temporal_diff_analyzer_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"2 [C:2]"| historepo_ai_src_services_scip_base_scip_extractor_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"2 [I:1, Imp:1]"| historepo_ai_src_services_graph_enrichment_telemetry_py
+    historepo_ai_src_services_temporal_worktree_indexer_py -->|"2 [C:2]"| historepo_ai_src_services_scip_base_scip_extractor_py
+    historepo_ai_src_storage_json_store_py -->|"2 [Inh:1, Imp:1]"| historepo_ai_src_storage_base_store_py
+    historepo_ai_src_storage_scip_store_py -->|"2 [Inh:1, Imp:1]"| historepo_ai_src_storage_base_store_py
+    historepo_ai_src_server___init___py -->|"2 [Imp:2]"| historepo_ai_src_server_scip_tools_py
+    historepo_ai_src_server___init___py -->|"2 [Imp:2]"| historepo_ai_src_server_temporal_tools_py
+    historepo_ai_src_server___init___py -->|"2 [Imp:2]"| historepo_ai_src_server_sentinel_tools_py
+    historepo_ai_src_server___init___py -->|"2 [Imp:2]"| historepo_ai_src_server_semantic_tools_py
+    historepo_ai_src_server___init___py -->|"2 [Imp:2]"| historepo_ai_src_server_installer_tools_py
+    historepo_ai_src_server_temporal_tools_py -->|"2 [Imp:2]"| historepo_ai_src_services_temporal_cross_file_pattern_generator_py
+    historepo_ai_src_services___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_scip_symbol_resolver_py
+    historepo_ai_src_services___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_temporal_temporal_scip_service_py
+    historepo_ai_src_services___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_sentinel_sentinel_service_py
+    historepo_ai_src_services___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_sentinel_revert_detector_py
+    historepo_ai_src_services___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_breaking_change_zombie_detector_py
+    historepo_ai_src_services_breaking_change___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_breaking_change_zombie_detector_py
+    historepo_ai_src_services_extractors___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_extractors_extractor_factory_py
+    historepo_ai_src_services_extractors_languages___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_extractors_languages_typescript_extractor_py
+    historepo_ai_src_services_graph___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_graph_commit_graph_manager_py
+    historepo_ai_src_services_graph___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_temporal_dependency_tracker_py
+    historepo_ai_src_services_scip___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_scip_symbol_resolver_py
+    historepo_ai_src_services_scip___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_scip_python_scip_extractor_py
+    historepo_ai_src_services_sentinel___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_sentinel_revert_detector_py
+    historepo_ai_src_services_sentinel_sentinel_service_py -->|"2 [Imp:2]"| historepo_ai_src_services_graph_dependency_graph_py
+    historepo_ai_src_services_temporal___init___py -->|"2 [Imp:2]"| historepo_ai_src_services_temporal_cross_file_pattern_generator_py
+    historepo_ai_src_services_temporal_breaking_change_detector_py -->|"2 [Imp:2]"| historepo_ai_src_services_temporal_dependency_tracker_py
+    historepo_ai_src_services_temporal_dependency_tracker_py -->|"2 [Imp:2]"| historepo_ai_src_services_temporal_source_resolver_py
+    historepo_ai_src_services_temporal_temporal_scip_service_py -->|"2 [Imp:2]"| historepo_ai_src_services_temporal_worktree_manager_py
+
+    style historepo_ai_src___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_adapters___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_adapters_base_adapter_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_adapters_copilot_adapter_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_cli_analyzers_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_deep_history___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_cli_deep_history_analyses___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_cli_deep_history_analyses_boundary_stability_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_deep_history_analyses_coupling_concentration_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_deep_history_analyses_coupling_drift_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_deep_history_analyses_cycle_evolution_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_deep_history_analyses_hotspot_velocity_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_deep_history_analyses_inheritance_impact_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_deep_history_analyses_report_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_deep_history_analyses_structural_reverts_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_deep_history_analyses_symbol_stability_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_deep_history_analyses_trend_utils_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_cli_deep_history_runner_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_deep_history_sampler_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_deep_history_snapshot_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_deep_history_symbol_normalizer_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_cli_diff_parser_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_enrichment_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_formatters_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_gate_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_paths_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_stability_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_symbol_mapper_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_cli_test_resolution_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_config___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_config_settings_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_main_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_models___init___py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_models_cross_file_search_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_models_edge_types_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_models_node_types_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_models_package_schema_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_models_schemas_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_models_scip_schemas_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_models_semantic_anchor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_models_sentinel_schemas_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_models_temporal_schemas_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_prompts___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_prompts_prompt_templates_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_server___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_server_agentic_router_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_server_agentic_tools_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_server_clearance_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_server_git_utils_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_server_handlers_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_server_installer_tools_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_server_mcp_server_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_server_original_tools_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_server_risk_reporting_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_server_scip_tools_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_server_semantic_tools_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_server_sentinel_tools_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_server_temporal_tools_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_services___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_services_analysis_service_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_breaking_change___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_services_breaking_change_risk_engine_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_breaking_change_schemas_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_breaking_change_zombie_detector_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_coupling_service_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_extractors___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_services_extractors_base_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_extractors_extractor_factory_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_extractors_languages___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_services_extractors_languages_c_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_extractors_languages_cpp_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_extractors_languages_csharp_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_extractors_languages_go_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_extractors_languages_java_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_extractors_languages_python_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_extractors_languages_rust_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_extractors_languages_typescript_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_extractors_symbol_table_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_extractors_tree_sitter_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_git_service_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_graph___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_services_graph_commit_graph_manager_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_graph_dependency_graph_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_graph_enrichment_telemetry_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_graph_import_visibility_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_graph_incremental_dependency_graph_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_graph_package_discovery_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_graph_syntactic_context_classifier_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_indexer_installer_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_legend_service_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_llm_service_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_scip___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_services_scip_base_scip_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_scip_c_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_scip_cpp_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_scip_csharp_scip_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_scip_go_scip_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_scip_java_scip_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_scip_python_scip_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_scip_rust_scip_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_scip_scip_factory_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_scip_scip_symbol_parser_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_scip_symbol_resolver_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_scip_typescript_scip_extractor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_scip_service_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_sentinel___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_services_sentinel_llm_insight_generator_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_sentinel_oscillation_tracker_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_sentinel_revert_detector_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_sentinel_risk_assessor_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_sentinel_sentinel_service_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_sentinel_structural_hasher_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_services_temporal_breaking_change_detector_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_cancellation_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_cross_file_pattern_generator_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_dependency_tracker_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_diff_analyzer_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_git_diff_utils_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_incremental_indexer_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_insight_accumulator_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_scip_confidence_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_services_temporal_semantic_query_service_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_source_resolver_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_symbol_name_resolver_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_symbol_timeline_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_temporal_scip_service_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_worktree_gc_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_worktree_indexer_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_services_temporal_worktree_manager_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_storage___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_storage_base_store_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_storage_json_store_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_storage_scip_store_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_storage_sentinel_store_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_telemetry___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_telemetry_collector_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_telemetry_config_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_tools___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_tools_base_tool_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_tools_github_tools_py fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style historepo_ai_src_tools_history_tools_py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_utils___init___py fill:#dcfce7,stroke:#22c55e,color:#166534
+    style historepo_ai_src_utils_helpers_py fill:#dcfce7,stroke:#22c55e,color:#166534
+
+    linkStyle 0 stroke:#ea580c,stroke-width:3px
+    linkStyle 1 stroke:#ea580c,stroke-width:3px
+    linkStyle 2 stroke:#ea580c,stroke-width:3px
+    linkStyle 3 stroke:#d97706,stroke-width:3px
+    linkStyle 4 stroke:#d97706,stroke-width:3px
+    linkStyle 5 stroke:#ea580c,stroke-width:3px
+    linkStyle 6 stroke:#ea580c,stroke-width:3px
+    linkStyle 7 stroke:#ea580c,stroke-width:3px
+    linkStyle 8 stroke:#d97706,stroke-width:3px
+    linkStyle 9 stroke:#ea580c,stroke-width:3px
+    linkStyle 10 stroke:#ea580c,stroke-width:3px
+    linkStyle 11 stroke:#2563eb,stroke-width:3px
+    linkStyle 12 stroke:#ea580c,stroke-width:3px
+    linkStyle 13 stroke:#ea580c,stroke-width:3px
+    linkStyle 14 stroke:#ea580c,stroke-width:3px
+    linkStyle 15 stroke:#ea580c,stroke-width:3px
+    linkStyle 16 stroke:#ea580c,stroke-width:3px
+    linkStyle 17 stroke:#ea580c,stroke-width:3px
+    linkStyle 18 stroke:#ea580c,stroke-width:3px
+    linkStyle 19 stroke:#ea580c,stroke-width:3px
+    linkStyle 20 stroke:#ea580c,stroke-width:3px
+    linkStyle 21 stroke:#2563eb,stroke-width:3px
+    linkStyle 22 stroke:#ea580c,stroke-width:3px
+    linkStyle 23 stroke:#ea580c,stroke-width:3px
+    linkStyle 24 stroke:#2563eb,stroke-width:3px
+    linkStyle 25 stroke:#ea580c,stroke-width:3px
+    linkStyle 26 stroke:#d97706,stroke-width:3px
+    linkStyle 27 stroke:#94a3b8,stroke-width:3px
+    linkStyle 28 stroke:#ea580c,stroke-width:3px
+    linkStyle 29 stroke:#d97706,stroke-width:3px
+    linkStyle 30 stroke:#d97706,stroke-width:3px
+    linkStyle 31 stroke:#2563eb,stroke-width:3px
+    linkStyle 32 stroke:#ea580c,stroke-width:3px
+    linkStyle 33 stroke:#94a3b8,stroke-width:3px
+    linkStyle 34 stroke:#ea580c,stroke-width:3px
+    linkStyle 35 stroke:#2563eb,stroke-width:3px
+    linkStyle 36 stroke:#2563eb,stroke-width:3px
+    linkStyle 37 stroke:#d97706,stroke-width:3px
+    linkStyle 38 stroke:#ea580c,stroke-width:3px
+    linkStyle 39 stroke:#d97706,stroke-width:3px
+    linkStyle 40 stroke:#2563eb,stroke-width:3px
+    linkStyle 41 stroke:#ea580c,stroke-width:3px
+    linkStyle 42 stroke:#2563eb,stroke-width:3px
+    linkStyle 43 stroke:#d97706,stroke-width:3px
+    linkStyle 44 stroke:#94a3b8,stroke-width:3px
+    linkStyle 45 stroke:#d97706,stroke-width:3px
+    linkStyle 46 stroke:#d97706,stroke-width:3px
+    linkStyle 47 stroke:#2563eb,stroke-width:3px
+    linkStyle 48 stroke:#2563eb,stroke-width:3px
+    linkStyle 49 stroke:#ea580c,stroke-width:3px
+    linkStyle 50 stroke:#ea580c,stroke-width:3px
+    linkStyle 51 stroke:#2563eb,stroke-width:3px
+    linkStyle 52 stroke:#d97706,stroke-width:3px
+    linkStyle 53 stroke:#ea580c,stroke-width:3px
+    linkStyle 54 stroke:#2563eb,stroke-width:3px
+    linkStyle 55 stroke:#ea580c,stroke-width:3px
+    linkStyle 56 stroke:#94a3b8,stroke-width:3px
+    linkStyle 57 stroke:#94a3b8,stroke-width:3px
+    linkStyle 58 stroke:#2563eb,stroke-width:3px
+    linkStyle 59 stroke:#ea580c,stroke-width:3px
+    linkStyle 60 stroke:#ea580c,stroke-width:3px
+    linkStyle 61 stroke:#d97706,stroke-width:3px
+    linkStyle 62 stroke:#0891b2,stroke-width:3px
+    linkStyle 63 stroke:#2563eb,stroke-width:3px
+    linkStyle 64 stroke:#2563eb,stroke-width:3px
+    linkStyle 65 stroke:#2563eb,stroke-width:3px
+    linkStyle 66 stroke:#d97706,stroke-width:3px
+    linkStyle 67 stroke:#d97706,stroke-width:3px
+    linkStyle 68 stroke:#ea580c,stroke-width:3px
+    linkStyle 69 stroke:#2563eb,stroke-width:3px
+    linkStyle 70 stroke:#6b7280,stroke-width:3px
+    linkStyle 71 stroke:#2563eb,stroke-width:3px
+    linkStyle 72 stroke:#2563eb,stroke-width:3px
+    linkStyle 73 stroke:#d97706,stroke-width:3px
+    linkStyle 74 stroke:#d97706,stroke-width:3px
+    linkStyle 75 stroke:#2563eb,stroke-width:3px
+    linkStyle 76 stroke:#ea580c,stroke-width:3px
+    linkStyle 77 stroke:#2563eb,stroke-width:3px
+    linkStyle 78 stroke:#6b7280,stroke-width:3px
+    linkStyle 79 stroke:#2563eb,stroke-width:3px
+    linkStyle 80 stroke:#2563eb,stroke-width:3px
+    linkStyle 81 stroke:#ea580c,stroke-width:3px
+    linkStyle 82 stroke:#2563eb,stroke-width:3px
+    linkStyle 83 stroke:#0891b2,stroke-width:3px
+    linkStyle 84 stroke:#6b7280,stroke-width:3px
+    linkStyle 85 stroke:#2563eb,stroke-width:2px
+    linkStyle 86 stroke:#2563eb,stroke-width:2px
+    linkStyle 87 stroke:#2563eb,stroke-width:2px
+    linkStyle 88 stroke:#2563eb,stroke-width:2px
+    linkStyle 89 stroke:#2563eb,stroke-width:2px
+    linkStyle 90 stroke:#d97706,stroke-width:2px
+    linkStyle 91 stroke:#6b7280,stroke-width:2px
+    linkStyle 92 stroke:#6b7280,stroke-width:2px
+    linkStyle 93 stroke:#2563eb,stroke-width:2px
+    linkStyle 94 stroke:#2563eb,stroke-width:2px
+    linkStyle 95 stroke:#d97706,stroke-width:2px
+    linkStyle 96 stroke:#94a3b8,stroke-width:2px
+    linkStyle 97 stroke:#059669,stroke-width:2px
+    linkStyle 98 stroke:#d97706,stroke-width:2px
+    linkStyle 99 stroke:#6b7280,stroke-width:2px
+    linkStyle 100 stroke:#6b7280,stroke-width:2px
+    linkStyle 101 stroke:#2563eb,stroke-width:2px
+    linkStyle 102 stroke:#2563eb,stroke-width:2px
+    linkStyle 103 stroke:#d97706,stroke-width:2px
+    linkStyle 104 stroke:#6b7280,stroke-width:2px
+    linkStyle 105 stroke:#0d9488,stroke-width:2px
+    linkStyle 106 stroke:#2563eb,stroke-width:2px
+    linkStyle 107 stroke:#6b7280,stroke-width:2px
+    linkStyle 108 stroke:#2563eb,stroke-width:2px
+    linkStyle 109 stroke:#94a3b8,stroke-width:2px
+    linkStyle 110 stroke:#2563eb,stroke-width:2px
+    linkStyle 111 stroke:#2563eb,stroke-width:2px
+    linkStyle 112 stroke:#d97706,stroke-width:2px
+    linkStyle 113 stroke:#6b7280,stroke-width:2px
+    linkStyle 114 stroke:#6b7280,stroke-width:2px
+    linkStyle 115 stroke:#2563eb,stroke-width:2px
+    linkStyle 116 stroke:#059669,stroke-width:2px
+    linkStyle 117 stroke:#7c3aed,stroke-width:2px
+    linkStyle 118 stroke:#2563eb,stroke-width:2px
+    linkStyle 119 stroke:#2563eb,stroke-width:2px
+    linkStyle 120 stroke:#2563eb,stroke-width:2px
+    linkStyle 121 stroke:#2563eb,stroke-width:2px
+    linkStyle 122 stroke:#2563eb,stroke-width:2px
+    linkStyle 123 stroke:#2563eb,stroke-width:2px
+    linkStyle 124 stroke:#6b7280,stroke-width:2px
+    linkStyle 125 stroke:#2563eb,stroke-width:2px
+    linkStyle 126 stroke:#2563eb,stroke-width:2px
+    linkStyle 127 stroke:#2563eb,stroke-width:2px
+    linkStyle 128 stroke:#2563eb,stroke-width:2px
+    linkStyle 129 stroke:#2563eb,stroke-width:2px
+    linkStyle 130 stroke:#0891b2,stroke-width:2px
+    linkStyle 131 stroke:#6b7280,stroke-width:2px
+    linkStyle 132 stroke:#6b7280,stroke-width:2px
+    linkStyle 133 stroke:#2563eb,stroke-width:2px
+    linkStyle 134 stroke:#2563eb,stroke-width:1px
+    linkStyle 135 stroke:#2563eb,stroke-width:1px
+    linkStyle 136 stroke:#2563eb,stroke-width:1px
+    linkStyle 137 stroke:#6b7280,stroke-width:1px
+    linkStyle 138 stroke:#6b7280,stroke-width:1px
+    linkStyle 139 stroke:#2563eb,stroke-width:1px
+    linkStyle 140 stroke:#2563eb,stroke-width:1px
+    linkStyle 141 stroke:#2563eb,stroke-width:1px
+    linkStyle 142 stroke:#2563eb,stroke-width:1px
+    linkStyle 143 stroke:#0891b2,stroke-width:1px
+    linkStyle 144 stroke:#2563eb,stroke-width:1px
+    linkStyle 145 stroke:#6b7280,stroke-width:1px
+    linkStyle 146 stroke:#6b7280,stroke-width:1px
+    linkStyle 147 stroke:#6b7280,stroke-width:1px
+    linkStyle 148 stroke:#6b7280,stroke-width:1px
+    linkStyle 149 stroke:#0d9488,stroke-width:1px
+    linkStyle 150 stroke:#2563eb,stroke-width:1px
+    linkStyle 151 stroke:#6b7280,stroke-width:1px
+    linkStyle 152 stroke:#0891b2,stroke-width:1px
+    linkStyle 153 stroke:#0891b2,stroke-width:1px
+    linkStyle 154 stroke:#2563eb,stroke-width:1px
+    linkStyle 155 stroke:#6b7280,stroke-width:1px
+    linkStyle 156 stroke:#059669,stroke-width:1px
+    linkStyle 157 stroke:#2563eb,stroke-width:1px
+    linkStyle 158 stroke:#6b7280,stroke-width:1px
+    linkStyle 159 stroke:#6b7280,stroke-width:1px
+    linkStyle 160 stroke:#6b7280,stroke-width:1px
+    linkStyle 161 stroke:#6b7280,stroke-width:1px
+    linkStyle 162 stroke:#6b7280,stroke-width:1px
+    linkStyle 163 stroke:#6b7280,stroke-width:1px
+    linkStyle 164 stroke:#6b7280,stroke-width:1px
+    linkStyle 165 stroke:#6b7280,stroke-width:1px
+    linkStyle 166 stroke:#6b7280,stroke-width:1px
+    linkStyle 167 stroke:#6b7280,stroke-width:1px
+    linkStyle 168 stroke:#6b7280,stroke-width:1px
+    linkStyle 169 stroke:#6b7280,stroke-width:1px
+    linkStyle 170 stroke:#6b7280,stroke-width:1px
+    linkStyle 171 stroke:#6b7280,stroke-width:1px
+    linkStyle 172 stroke:#2563eb,stroke-width:1px
+    linkStyle 173 stroke:#2563eb,stroke-width:1px
+    linkStyle 174 stroke:#6b7280,stroke-width:1px
+    linkStyle 175 stroke:#6b7280,stroke-width:1px
+    linkStyle 176 stroke:#6b7280,stroke-width:1px
+    linkStyle 177 stroke:#6b7280,stroke-width:1px
+    linkStyle 178 stroke:#6b7280,stroke-width:1px
+    linkStyle 179 stroke:#6b7280,stroke-width:1px
+    linkStyle 180 stroke:#6b7280,stroke-width:1px
+    linkStyle 181 stroke:#6b7280,stroke-width:1px
+    linkStyle 182 stroke:#059669,stroke-width:1px
+    linkStyle 183 stroke:#6b7280,stroke-width:1px
+    linkStyle 184 stroke:#ea580c,stroke-width:1px
+    linkStyle 185 stroke:#ea580c,stroke-width:1px
+    linkStyle 186 stroke:#d97706,stroke-width:1px
+    linkStyle 187 stroke:#6b7280,stroke-width:1px
+    linkStyle 188 stroke:#0d9488,stroke-width:1px
+    linkStyle 189 stroke:#6b7280,stroke-width:1px
+    linkStyle 190 stroke:#6b7280,stroke-width:1px
+    linkStyle 191 stroke:#6b7280,stroke-width:1px
+    linkStyle 192 stroke:#6b7280,stroke-width:1px
+    linkStyle 193 stroke:#6b7280,stroke-width:1px
+    linkStyle 194 stroke:#6b7280,stroke-width:1px
+    linkStyle 195 stroke:#6b7280,stroke-width:1px
+    linkStyle 196 stroke:#6b7280,stroke-width:1px
+    linkStyle 197 stroke:#6b7280,stroke-width:1px
+    linkStyle 198 stroke:#0d9488,stroke-width:1px
+    linkStyle 199 stroke:#0891b2,stroke-width:1px
+    linkStyle 200 stroke:#0891b2,stroke-width:1px
+    linkStyle 201 stroke:#0891b2,stroke-width:1px
+    linkStyle 202 stroke:#0891b2,stroke-width:1px
+    linkStyle 203 stroke:#059669,stroke-width:1px
+    linkStyle 204 stroke:#6b7280,stroke-width:1px
+    linkStyle 205 stroke:#0891b2,stroke-width:1px
+    linkStyle 206 stroke:#7c3aed,stroke-width:1px
+    linkStyle 207 stroke:#6b7280,stroke-width:1px
+    linkStyle 208 stroke:#6b7280,stroke-width:1px
+    linkStyle 209 stroke:#6b7280,stroke-width:1px
+    linkStyle 210 stroke:#6b7280,stroke-width:1px
+    linkStyle 211 stroke:#6b7280,stroke-width:1px
+    linkStyle 212 stroke:#6b7280,stroke-width:1px
+    linkStyle 213 stroke:#6b7280,stroke-width:1px
+    linkStyle 214 stroke:#6b7280,stroke-width:1px
+    linkStyle 215 stroke:#6b7280,stroke-width:1px
+    linkStyle 216 stroke:#6b7280,stroke-width:1px
+    linkStyle 217 stroke:#6b7280,stroke-width:1px
+    linkStyle 218 stroke:#6b7280,stroke-width:1px
+    linkStyle 219 stroke:#6b7280,stroke-width:1px
+    linkStyle 220 stroke:#6b7280,stroke-width:1px
+    linkStyle 221 stroke:#6b7280,stroke-width:1px
+    linkStyle 222 stroke:#6b7280,stroke-width:1px
+    linkStyle 223 stroke:#6b7280,stroke-width:1px
+    linkStyle 224 stroke:#6b7280,stroke-width:1px
+    linkStyle 225 stroke:#6b7280,stroke-width:1px
+    linkStyle 226 stroke:#6b7280,stroke-width:1px
+    linkStyle 227 stroke:#6b7280,stroke-width:1px
+    linkStyle 228 stroke:#6b7280,stroke-width:1px
+    linkStyle 229 stroke:#6b7280,stroke-width:1px
+    linkStyle 230 stroke:#6b7280,stroke-width:1px
+    linkStyle 231 stroke:#059669,stroke-width:1px
+    linkStyle 232 stroke:#2563eb,stroke-width:1px
+    linkStyle 233 stroke:#7c3aed,stroke-width:1px
+    linkStyle 234 stroke:#7c3aed,stroke-width:1px
+    linkStyle 235 stroke:#7c3aed,stroke-width:1px
+    linkStyle 236 stroke:#7c3aed,stroke-width:1px
+    linkStyle 237 stroke:#7c3aed,stroke-width:1px
+    linkStyle 238 stroke:#7c3aed,stroke-width:1px
+    linkStyle 239 stroke:#2563eb,stroke-width:1px
+    linkStyle 240 stroke:#0d9488,stroke-width:1px
+    linkStyle 241 stroke:#94a3b8,stroke-width:1px
+    linkStyle 242 stroke:#2563eb,stroke-width:1px
+    linkStyle 243 stroke:#059669,stroke-width:1px
+    linkStyle 244 stroke:#0891b2,stroke-width:1px
+    linkStyle 245 stroke:#7c3aed,stroke-width:1px
+    linkStyle 246 stroke:#0891b2,stroke-width:1px
+    linkStyle 247 stroke:#94a3b8,stroke-width:1px
+    linkStyle 248 stroke:#2563eb,stroke-width:1px
+    linkStyle 249 stroke:#0891b2,stroke-width:1px
+    linkStyle 250 stroke:#0891b2,stroke-width:1px
+    linkStyle 251 stroke:#7c3aed,stroke-width:1px
+    linkStyle 252 stroke:#7c3aed,stroke-width:1px
+    linkStyle 253 stroke:#2563eb,stroke-width:1px
+    linkStyle 254 stroke:#7c3aed,stroke-width:1px
+    linkStyle 255 stroke:#2563eb,stroke-width:1px
+    linkStyle 256 stroke:#dc2626,stroke-width:1px
+    linkStyle 257 stroke:#dc2626,stroke-width:1px
+    linkStyle 258 stroke:#6b7280,stroke-width:1px
+    linkStyle 259 stroke:#6b7280,stroke-width:1px
+    linkStyle 260 stroke:#6b7280,stroke-width:1px
+    linkStyle 261 stroke:#6b7280,stroke-width:1px
+    linkStyle 262 stroke:#6b7280,stroke-width:1px
+    linkStyle 263 stroke:#6b7280,stroke-width:1px
+    linkStyle 264 stroke:#6b7280,stroke-width:1px
+    linkStyle 265 stroke:#6b7280,stroke-width:1px
+    linkStyle 266 stroke:#6b7280,stroke-width:1px
+    linkStyle 267 stroke:#6b7280,stroke-width:1px
+    linkStyle 268 stroke:#6b7280,stroke-width:1px
+    linkStyle 269 stroke:#6b7280,stroke-width:1px
+    linkStyle 270 stroke:#6b7280,stroke-width:1px
+    linkStyle 271 stroke:#6b7280,stroke-width:1px
+    linkStyle 272 stroke:#6b7280,stroke-width:1px
+    linkStyle 273 stroke:#6b7280,stroke-width:1px
+    linkStyle 274 stroke:#6b7280,stroke-width:1px
+    linkStyle 275 stroke:#6b7280,stroke-width:1px
+    linkStyle 276 stroke:#6b7280,stroke-width:1px
+    linkStyle 277 stroke:#6b7280,stroke-width:1px
+    linkStyle 278 stroke:#6b7280,stroke-width:1px
+    linkStyle 279 stroke:#6b7280,stroke-width:1px
+    linkStyle 280 stroke:#6b7280,stroke-width:1px
+    linkStyle 281 stroke:#6b7280,stroke-width:1px
