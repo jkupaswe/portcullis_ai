@@ -18,11 +18,23 @@ const PLATFORM_URLS: Record<string, string> = {
   "win32-x64": `https://github.com/indygreg/python-build-standalone/releases/download/${PYTHON_BUILD_STANDALONE_VERSION}/cpython-${PYTHON_VERSION}+${PYTHON_BUILD_STANDALONE_VERSION}-x86_64-pc-windows-msvc-shared-install_only.tar.gz`,
 };
 
-// Common Python binary names to check
+// Common Python binary names to check (includes versioned names for
+// systems where the default `python3` symlink may not exist or may
+// point to an older version).
 const PYTHON_CANDIDATES =
   process.platform === "win32"
     ? ["python", "python3", "py -3"]
-    : ["python3", "python", "/usr/bin/python3", "/usr/local/bin/python3"];
+    : [
+        "python3",
+        "python3.14",
+        "python3.13",
+        "python3.12",
+        "python3.11",
+        "python3.10",
+        "python",
+        "/usr/bin/python3",
+        "/usr/local/bin/python3",
+      ];
 
 // Timeout for checking if SCIP indexers are available
 const SCIP_CHECK_TIMEOUT = 5000;
@@ -38,6 +50,7 @@ export class RuntimePythonInstaller {
   private readonly pythonDir: string;
   private readonly lockFile: string;
   private readonly depsLockFile: string;
+  private readonly venvDir: string;
   private resolvedPython: PythonInfo | undefined;
   private depsInstalledForPath: string | undefined;
 
@@ -49,6 +62,7 @@ export class RuntimePythonInstaller {
     this.pythonDir = path.join(this.bundledDir, "python");
     this.lockFile = path.join(this.bundledDir, ".python-installed");
     this.depsLockFile = path.join(this.bundledDir, ".deps-installed");
+    this.venvDir = path.join(this.bundledDir, "venv");
   }
 
   /**
@@ -103,14 +117,99 @@ export class RuntimePythonInstaller {
   }
 
   /**
+   * Check if the Python environment is externally managed (PEP 668).
+   * Modern Python installations (e.g., Homebrew Python 3.12+) use this to
+   * prevent pip install --user from modifying the system environment.
+   */
+  private isExternallyManaged(pythonPath: string): boolean {
+    try {
+      const stdlibPath = execSync(
+        `"${pythonPath}" -c "import sysconfig; print(sysconfig.get_path('stdlib'))"`,
+        { timeout: 10000, stdio: "pipe", encoding: "utf-8" }
+      ).trim();
+      return fs.existsSync(path.join(stdlibPath, "EXTERNALLY-MANAGED"));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Create or reuse a virtual environment for installing dependencies.
+   * Used when system Python is externally managed (PEP 668).
+   * Returns the path to the venv's Python binary.
+   */
+  private ensureVenv(systemPythonPath: string): string {
+    const isWindows = process.platform === "win32";
+    const venvPython = isWindows
+      ? path.join(this.venvDir, "Scripts", "python.exe")
+      : path.join(this.venvDir, "bin", "python3");
+
+    // Check if venv already exists and works
+    if (fs.existsSync(venvPython)) {
+      try {
+        execSync(`"${venvPython}" --version`, {
+          timeout: 5000,
+          stdio: "pipe",
+        });
+        this.logger.debug(
+          `Reusing existing virtual environment at ${this.venvDir}`
+        );
+        return venvPython;
+      } catch {
+        this.logger.warn(
+          "Existing virtual environment is broken, recreating"
+        );
+        fs.rmSync(this.venvDir, { recursive: true, force: true });
+      }
+    } else if (fs.existsSync(this.venvDir)) {
+      // Directory exists but Python binary is missing — incomplete venv
+      this.logger.warn(
+        "Incomplete virtual environment found, removing before recreating"
+      );
+      fs.rmSync(this.venvDir, { recursive: true, force: true });
+    }
+
+    this.logger.info(`Creating virtual environment at ${this.venvDir}`);
+    execSync(`"${systemPythonPath}" -m venv "${this.venvDir}"`, {
+      timeout: 60000,
+      stdio: "pipe",
+    });
+
+    return venvPython;
+  }
+
+  /**
    * Ensure all dependencies from requirements.txt are installed for the given Python.
    */
   private async ensureDependenciesInstalled(
     pythonInfo: PythonInfo
   ): Promise<string | undefined> {
+    // If system Python is externally managed (PEP 668), create a venv
+    // so that pip install works without --user or --break-system-packages.
+    let effectivePython = pythonInfo;
+    if (pythonInfo.isSystem && this.isExternallyManaged(pythonInfo.path)) {
+      this.logger.info(
+        "System Python is externally managed (PEP 668), creating virtual environment"
+      );
+      try {
+        const venvPythonPath = this.ensureVenv(pythonInfo.path);
+        effectivePython = {
+          path: venvPythonPath,
+          version: pythonInfo.version,
+          isSystem: false,
+        };
+      } catch (error) {
+        this.logger.warn(
+          "Failed to create virtual environment, falling back to bundled Python",
+          error
+        );
+        return this.setupBundledPython();
+      }
+    }
+
     // Quick check to see if we need to show progress notification
     const depsAlreadyInstalled = await this.areDependenciesInstalled(
-      pythonInfo.path
+      effectivePython.path
     );
 
     if (depsAlreadyInstalled) {
@@ -118,10 +217,10 @@ export class RuntimePythonInstaller {
       // but do it silently without progress notification
       this.logger.debug("Dependencies appear installed, verifying...");
       try {
-        await this.installDependenciesSilent(pythonInfo.path);
-        this.resolvedPython = pythonInfo;
-        this.depsInstalledForPath = pythonInfo.path;
-        return pythonInfo.path;
+        await this.installDependenciesSilent(effectivePython.path);
+        this.resolvedPython = effectivePython;
+        this.depsInstalledForPath = effectivePython.path;
+        return effectivePython.path;
       } catch (error) {
         this.logger.warn(
           "Silent dependency verification failed, will retry with progress",
@@ -139,10 +238,10 @@ export class RuntimePythonInstaller {
       },
       async (progress) => {
         try {
-          await this.installDependencies(pythonInfo.path, progress);
-          this.resolvedPython = pythonInfo;
-          this.depsInstalledForPath = pythonInfo.path;
-          return pythonInfo.path;
+          await this.installDependencies(effectivePython.path, progress);
+          this.resolvedPython = effectivePython;
+          this.depsInstalledForPath = effectivePython.path;
+          return effectivePython.path;
         } catch (error) {
           this.logger.error("Failed to install dependencies", error);
           if (pythonInfo.isSystem) {
@@ -314,6 +413,10 @@ export class RuntimePythonInstaller {
           return pythonPath;
         } catch (error) {
           this.logger.error("Failed to install Python runtime", error);
+          // Clean up the broken installation so the next retry starts fresh
+          // (downloadAndInstallPython already cleans up on extraction failure,
+          //  but deps installation failure can also leave a non-functional state)
+          await this.cleanupBundledPython();
           vscode.window.showErrorMessage(
             `Failed to set up Python: ${
               error instanceof Error ? error.message : "Unknown error"
@@ -356,6 +459,31 @@ export class RuntimePythonInstaller {
     }
   }
 
+  /**
+   * Remove the bundled Python directory and related marker files so the next
+   * attempt starts from a completely clean slate.
+   */
+  private async cleanupBundledPython(): Promise<void> {
+    try {
+      if (fs.existsSync(this.pythonDir)) {
+        await fs.promises.rm(this.pythonDir, { recursive: true, force: true });
+      }
+      if (fs.existsSync(this.lockFile)) {
+        await fs.promises.unlink(this.lockFile).catch(() => {});
+      }
+      if (fs.existsSync(this.depsLockFile)) {
+        await fs.promises.unlink(this.depsLockFile).catch(() => {});
+      }
+      const tempFile = path.join(this.bundledDir, "python.tar.gz");
+      if (fs.existsSync(tempFile)) {
+        await fs.promises.unlink(tempFile).catch(() => {});
+      }
+      this.logger.info("Cleaned up corrupted bundled Python installation");
+    } catch (cleanupError) {
+      this.logger.warn("Failed to clean up bundled Python", cleanupError);
+    }
+  }
+
   private async downloadAndInstallPython(
     progress: vscode.Progress<{ message?: string; increment?: number }>
   ): Promise<void> {
@@ -374,40 +502,75 @@ export class RuntimePythonInstaller {
     }
 
     const tempFile = path.join(this.bundledDir, "python.tar.gz");
-
-    // Download
-    await this.downloadFile(url, tempFile, (percent) => {
-      progress.report({
-        message: `Downloading Python... ${percent}%`,
-        increment: 0,
-      });
-    });
-
-    progress.report({ message: "Extracting Python...", increment: 50 });
-
-    // Extract
-    await tar.extract({
-      file: tempFile,
-      cwd: this.bundledDir,
-    });
-
-    // Rename extracted folder if needed
-    const entries = await fs.promises.readdir(this.bundledDir);
-    const pythonFolder = entries.find(
-      (e) => e.startsWith("python") || e.startsWith("cpython")
-    );
-    if (pythonFolder && pythonFolder !== "python") {
-      const srcPath = path.join(this.bundledDir, pythonFolder);
-      await fs.promises.rename(srcPath, this.pythonDir);
+    // Clean up any leftover temp file from a previous failed attempt
+    if (fs.existsSync(tempFile)) {
+      await fs.promises.unlink(tempFile).catch(() => {});
     }
 
-    // Clean up temp file
-    await fs.promises.unlink(tempFile).catch(() => {});
+    try {
+      // Download
+      await this.downloadFile(url, tempFile, (percent) => {
+        progress.report({
+          message: `Downloading Python... ${percent}%`,
+          increment: 0,
+        });
+      });
 
-    // Write lock file
-    await fs.promises.writeFile(this.lockFile, new Date().toISOString());
+      progress.report({ message: "Extracting Python...", increment: 50 });
 
-    this.logger.info("Python runtime installed successfully");
+      // Extract
+      await tar.extract({
+        file: tempFile,
+        cwd: this.bundledDir,
+      });
+
+      // Rename extracted folder if needed
+      const entries = await fs.promises.readdir(this.bundledDir);
+      const pythonFolder = entries.find(
+        (e) => e.startsWith("python") || e.startsWith("cpython")
+      );
+      if (pythonFolder && pythonFolder !== "python") {
+        const srcPath = path.join(this.bundledDir, pythonFolder);
+        await fs.promises.rename(srcPath, this.pythonDir);
+      }
+
+      // Clean up temp file
+      await fs.promises.unlink(tempFile).catch(() => {});
+
+      // Verify the extracted Python actually works before declaring success
+      const pythonPath = this.getBundledPythonPath();
+      try {
+        execSync(
+          `"${pythonPath}" -c "import os.path; import sys; print(sys.version)"`,
+          { timeout: 10000, stdio: "pipe" }
+        );
+      } catch {
+        throw new Error(
+          "Downloaded Python runtime is corrupted (stdlib verification failed)"
+        );
+      }
+
+      // Write lock file only after verification passes
+      await fs.promises.writeFile(this.lockFile, new Date().toISOString());
+
+      this.logger.info("Python runtime installed successfully");
+    } catch (error) {
+      // Clean up corrupted/partial extraction and temp file so the next
+      // retry (auto-restart) starts completely fresh.
+      this.logger.warn(
+        "Python download/extraction failed, cleaning up corrupted files"
+      );
+      if (fs.existsSync(this.pythonDir)) {
+        await fs.promises.rm(this.pythonDir, { recursive: true, force: true });
+      }
+      if (fs.existsSync(tempFile)) {
+        await fs.promises.unlink(tempFile).catch(() => {});
+      }
+      if (fs.existsSync(this.lockFile)) {
+        await fs.promises.unlink(this.lockFile).catch(() => {});
+      }
+      throw error;
+    }
   }
 
   private async installDependencies(
@@ -439,7 +602,7 @@ export class RuntimePythonInstaller {
         {
           cwd: serverDir,
           stdio: "pipe",
-          timeout: 300000, // 5 minute timeout
+          timeout: 900000, // 15 minute timeout for slow networks
         }
       );
 
@@ -481,7 +644,7 @@ export class RuntimePythonInstaller {
       {
         cwd: serverDir,
         stdio: "pipe",
-        timeout: 300000, // 5 minute timeout
+        timeout: 900000, // 15 minute timeout for slow networks
       }
     );
 
@@ -495,6 +658,15 @@ export class RuntimePythonInstaller {
   ): Promise<void> {
     return new Promise((resolve, reject) => {
       const file = fs.createWriteStream(destPath);
+      let rejected = false;
+
+      const fail = (err: Error) => {
+        if (rejected) return;
+        rejected = true;
+        file.close();
+        fs.unlink(destPath, () => {});
+        reject(err);
+      };
 
       const request = (downloadUrl: string) => {
         https
@@ -509,7 +681,7 @@ export class RuntimePythonInstaller {
             }
 
             if (response.statusCode !== 200) {
-              reject(new Error(`Download failed: ${response.statusCode}`));
+              fail(new Error(`Download failed: ${response.statusCode}`));
               return;
             }
 
@@ -526,15 +698,35 @@ export class RuntimePythonInstaller {
               }
             });
 
+            // Handle response stream errors (connection drops mid-transfer)
+            response.on("error", (err) => {
+              fail(
+                new Error(`Download stream error: ${err.message}`)
+              );
+            });
+
             response.pipe(file);
             file.on("finish", () => {
               file.close();
+              // Verify we received the full file
+              if (totalSize > 0 && downloaded !== totalSize) {
+                fs.unlink(destPath, () => {});
+                reject(
+                  new Error(
+                    `Incomplete download: received ${downloaded} of ${totalSize} bytes`
+                  )
+                );
+                return;
+              }
               resolve();
+            });
+
+            file.on("error", (err) => {
+              fail(new Error(`File write error: ${err.message}`));
             });
           })
           .on("error", (err) => {
-            fs.unlink(destPath, () => {});
-            reject(err);
+            fail(err);
           });
       };
 
