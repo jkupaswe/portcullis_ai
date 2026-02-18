@@ -1,0 +1,283 @@
+flowchart LR
+
+    %% historepo-vscode - Full Ontological Relationship Graph (src/)
+    %% 24 files (+ 2 empty) | 8810 LOC | 10 packages | ~55 cross-file edges
+    %%
+    %% Edge legend:
+    %%   Imp = import, C = call, I = instantiation, TR = type reference,
+    %%   Inh = extends/implements, RE = re-export
+    %%
+    %% Edge weight → line style:
+    %%   ≥10  ==>  (thick)
+    %%    5-9  -->  (normal)
+    %%    <5   -.-> (thin/dashed)
+
+    %% ─────────────────────────────────────────────────────────────
+    %% PACKAGE SUBGRAPHS
+    %% ─────────────────────────────────────────────────────────────
+
+    subgraph sg_root ["src (1 file, 6 defs)"]
+        style sg_root fill:#e8f4fd,stroke:#2196F3
+        extension_ts["extension.ts<br/>6 defs | 336 LOC<br/>F: activate(), deactivate()<br/>F: getMCPClient(), getJobManager()<br/>F: getLogger(), getWorkspaceEditTracker()"]
+    end
+
+    subgraph sg_commands ["commands (1 file, 7 defs)"]
+        style sg_commands fill:#fff3e0,stroke:#FF9800
+        commands_index_ts["index.ts<br/>7 defs | 1179 LOC<br/>I: CommandServices<br/>F: registerCommands()<br/>F: clearPortcullisCache(), formatBytes()<br/>F: isValidCachePath(), getDirectorySize()"]
+    end
+
+    subgraph sg_chat ["chat (1 file, 1 def)"]
+        style sg_chat fill:#f3e5f5,stroke:#9C27B0
+        chat_participant_ts["participant.ts<br/>1 def | 304 LOC<br/>F: registerChatParticipant()"]
+    end
+
+    subgraph sg_mcp ["mcp (4 files, 25 defs)"]
+        style sg_mcp fill:#e8f5e9,stroke:#4CAF50
+        mcp_client_ts["client.ts<br/>3 defs | 920 LOC<br/>C: PortcullisMCPClient<br/>I: MCPDisconnectContext, PendingRequest"]
+        mcp_lifecycle_ts["lifecycle.ts<br/>1 def | 316 LOC<br/>C: MCPLifecycleManager<br/>MCPLifecycleManager implements Disposable"]
+        mcp_protocol_ts["protocol.ts<br/>18 defs | 145 LOC<br/>I: JsonRpcRequest, JsonRpcResponse<br/>I: JsonRpcNotification, JsonRpcError<br/>I: MCPToolCallParams, MCPToolResult<br/>T: MCPConnectionStatus<br/>E: JobState<br/>I: JobStatus, JobInfo<br/>I: StartFullAnalysisArgs, CheckJobStatusArgs<br/>I: QuickSafetyCheckArgs, WhyDoesThisExistArgs<br/>I: GetSymbolEvolutionArgs, PredictChangeImpactArgs<br/>F: parseJobStatusFromText()<br/>F: extractJobIdFromText()"]
+        mcp_serverProvider_ts["serverProvider.ts<br/>4 defs | 737 LOC<br/>I: MCPToolDefinition, MCPServerDefinition<br/>F: registerMCPServerProvider()<br/>F: getMCPServerConfig()"]
+    end
+
+    subgraph sg_jobs ["jobs (2 files, 3 defs)"]
+        style sg_jobs fill:#fce4ec,stroke:#E91E63
+        jobs_jobManager_ts["jobManager.ts<br/>2 defs | 248 LOC<br/>C: JobManager<br/>I: TrackedJob"]
+        jobs_pollingService_ts["pollingService.ts<br/>1 def | 144 LOC<br/>C: PollingService"]
+    end
+
+    subgraph sg_python ["python (1 file, 1 def)"]
+        style sg_python fill:#e0f7fa,stroke:#00BCD4
+        python_runtimeInstaller_ts["runtimeInstaller.ts<br/>1 def | 1146 LOC<br/>C: RuntimePythonInstaller"]
+    end
+
+    subgraph sg_statusBar ["statusBar (2 files, 2 defs)"]
+        style sg_statusBar fill:#f9fbe7,stroke:#CDDC39
+        statusBar_mcpStatus_ts["mcpStatus.ts<br/>1 def | 47 LOC<br/>C: MCPStatusBar<br/>MCPStatusBar implements Disposable"]
+        statusBar_jobProgress_ts["jobProgress.ts<br/>1 def | 94 LOC<br/>C: JobProgressStatusBar<br/>JobProgressStatusBar implements Disposable"]
+    end
+
+    subgraph sg_telemetry ["telemetry (3 files, 8 defs)"]
+        style sg_telemetry fill:#ede7f6,stroke:#673AB7
+        telemetry_telemetry_ts["telemetry.ts<br/>3 defs | 762 LOC<br/>C: TelemetryService (singleton)<br/>I: TelemetryProperties<br/>F: buildTelemetryEnvVars()"]
+        telemetry_config_ts["config.ts<br/>5 defs | 21 LOC<br/>K: POSTHOG_API_KEY, POSTHOG_HOST<br/>K: IS_DEVELOPMENT<br/>K: FLUSH_AT, FLUSH_INTERVAL"]
+        telemetry_index_ts["index.ts<br/>0 unique defs | 10 LOC<br/>(barrel re-exports)"]
+    end
+
+    subgraph sg_tracking ["tracking (2 files, 2 defs)"]
+        style sg_tracking fill:#fff8e1,stroke:#FFC107
+        tracking_workspaceEditTracker_ts["workspaceEditTracker.ts<br/>2 defs | 400 LOC<br/>C: WorkspaceEditTracker<br/>I: EditEvent"]
+        tracking_index_ts["index.ts<br/>0 unique defs | 5 LOC<br/>(barrel re-exports)"]
+    end
+
+    subgraph sg_utils ["utils (5 files, 34 defs)"]
+        style sg_utils fill:#efebe9,stroke:#795548
+        utils_agentSetup_ts["agentSetup.ts<br/>10 defs | 538 LOC<br/>F: setupAgentFile(), removeAgentFile()<br/>F: agentFileExists(), getAgentFilePath()<br/>F: shouldPromptForSetup()<br/>F: promptAndSetup()<br/>F: setupAllAgentIntegrations()<br/>F: needsAgentSetup()<br/>F: promptUnifiedSetup()<br/>F: refreshCopilotAgents()"]
+        utils_config_ts["config.ts<br/>4 defs | 101 LOC<br/>I: PortcullisConfig<br/>F: getConfig(), updateConfig()<br/>F: onConfigChange()"]
+        utils_context_ts["context.ts<br/>4 defs | 135 LOC<br/>C: ContextManager (singleton)<br/>K: CONTEXT_KEYS<br/>T: ContextKey<br/>F: getContextManager()"]
+        utils_cursorSetup_ts["cursorSetup.ts<br/>12 defs | 748 LOC<br/>F: isCursorIDE()<br/>F: buildCursorMCPConfig()<br/>F: hasCursorMCPConfig()<br/>F: setupCursorMCPConfig()<br/>F: setupGlobalCursorMCPConfig()<br/>F: hasCursorRules()<br/>F: hasPortcullisCursorRules()<br/>F: setupCursorRules()<br/>F: addCursorFilesToGitignore()<br/>F: setupCursorIntegration()<br/>F: promptCursorSetup()<br/>F: shouldPromptForCursorSetup()"]
+        utils_logger_ts["logger.ts<br/>4 defs | 174 LOC<br/>E: LogLevel<br/>C: Logger (singleton)<br/>F: getLogger()<br/>K: log"]
+    end
+
+    subgraph sg_views ["views (4 files, 3 defs)"]
+        style sg_views fill:#e3f2fd,stroke:#2196F3
+        views_jobStatusProvider_ts["jobStatusProvider.ts<br/>2 defs | 167 LOC<br/>C: JobTreeItem, JobStatusTreeProvider"]
+        views_welcomeViewProvider_ts["welcomeViewProvider.ts<br/>1 def | 133 LOC<br/>C: WelcomeViewProvider"]
+        views_historyTreeProvider_ts["historyTreeProvider.ts<br/>0 defs | 0 LOC<br/>(empty placeholder)"]
+        views_alertsTreeProvider_ts["alertsTreeProvider.ts<br/>0 defs | 0 LOC<br/>(empty placeholder)"]
+    end
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: extension.ts (hub — imports from 13 modules)
+    %% ─────────────────────────────────────────────────────────────
+
+    extension_ts ==>|"Imp,I,C ×12"| mcp_client_ts
+    extension_ts -->|"Imp,I,C ×6"| mcp_lifecycle_ts
+    extension_ts ==>|"Imp,I,C ×10"| jobs_jobManager_ts
+    extension_ts -.->|"Imp,I,C ×3"| statusBar_mcpStatus_ts
+    extension_ts -.->|"Imp,I,C ×3"| statusBar_jobProgress_ts
+    extension_ts -.->|"Imp,C ×2"| commands_index_ts
+    extension_ts -->|"Imp,I,C ×5"| utils_context_ts
+    extension_ts -.->|"Imp,I ×2"| utils_logger_ts
+    extension_ts -.->|"Imp,C ×2"| utils_config_ts
+    extension_ts -.->|"Imp,I ×2"| views_jobStatusProvider_ts
+    extension_ts -.->|"Imp,C ×2"| chat_participant_ts
+    extension_ts -.->|"Imp,C ×2"| mcp_serverProvider_ts
+    extension_ts -->|"Imp,C ×8"| utils_agentSetup_ts
+    extension_ts -->|"Imp,C ×6"| telemetry_index_ts
+    extension_ts -.->|"Imp,I ×2"| tracking_index_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: commands/index.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    commands_index_ts -.->|"Imp,TR ×3"| mcp_client_ts
+    commands_index_ts -.->|"Imp,TR,C ×4"| mcp_lifecycle_ts
+    commands_index_ts -->|"Imp,C ×7"| jobs_jobManager_ts
+    commands_index_ts -->|"Imp,C ×5"| utils_logger_ts
+    commands_index_ts -.->|"Imp,TR ×1"| utils_context_ts
+    commands_index_ts -.->|"Imp,C ×2"| utils_config_ts
+    commands_index_ts -.->|"Imp,C ×2"| mcp_serverProvider_ts
+    commands_index_ts ==>|"Imp,C ×14"| utils_agentSetup_ts
+    commands_index_ts -.->|"Imp,C ×4"| utils_cursorSetup_ts
+    commands_index_ts ==>|"Imp,C ×20"| telemetry_index_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: chat/participant.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    chat_participant_ts -->|"Imp,C ×6"| mcp_client_ts
+    chat_participant_ts -.->|"Imp,C ×2"| mcp_lifecycle_ts
+    chat_participant_ts -.->|"Imp,C ×2"| utils_logger_ts
+    chat_participant_ts -->|"Imp,C ×7"| jobs_jobManager_ts
+    chat_participant_ts -.->|"Imp,C ×4"| telemetry_index_ts
+    chat_participant_ts -.->|"Imp,C ×2"| extension_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: mcp/client.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    mcp_client_ts ==>|"Imp,TR ×14"| mcp_protocol_ts
+    mcp_client_ts -.->|"Imp ×1"| utils_logger_ts
+    mcp_client_ts -.->|"Imp,C ×2"| utils_config_ts
+    mcp_client_ts ==>|"Imp,C ×10"| telemetry_index_ts
+    mcp_client_ts -.->|"Imp ×1"| telemetry_config_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: mcp/lifecycle.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    mcp_lifecycle_ts -.->|"Imp,C ×4"| mcp_client_ts
+    mcp_lifecycle_ts -.->|"Imp ×1"| utils_logger_ts
+    mcp_lifecycle_ts -.->|"Imp,C ×2"| utils_config_ts
+    mcp_lifecycle_ts -.->|"Imp,I,C ×3"| python_runtimeInstaller_ts
+    mcp_lifecycle_ts -.->|"Imp,C ×3"| telemetry_index_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: mcp/serverProvider.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    mcp_serverProvider_ts -.->|"Imp,C ×2"| utils_logger_ts
+    mcp_serverProvider_ts -.->|"Imp,C ×2"| telemetry_index_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: jobs/jobManager.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    jobs_jobManager_ts -->|"Imp,C ×5"| mcp_client_ts
+    jobs_jobManager_ts -.->|"Imp,TR,RE ×3"| mcp_protocol_ts
+    jobs_jobManager_ts -.->|"Imp ×1"| utils_logger_ts
+    jobs_jobManager_ts -.->|"Imp,C ×2"| utils_config_ts
+    jobs_jobManager_ts -.->|"Imp,C ×2"| telemetry_index_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: jobs/pollingService.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    jobs_pollingService_ts -.->|"Imp,C ×3"| mcp_client_ts
+    jobs_pollingService_ts -.->|"Imp,TR ×1"| mcp_protocol_ts
+    jobs_pollingService_ts -.->|"Imp ×1"| utils_logger_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: python/runtimeInstaller.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    python_runtimeInstaller_ts -.->|"Imp ×1"| utils_logger_ts
+    python_runtimeInstaller_ts -->|"Imp,C ×8"| telemetry_index_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: statusBar/mcpStatus.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    statusBar_mcpStatus_ts -.->|"Imp,TR ×2"| mcp_protocol_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: statusBar/jobProgress.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    statusBar_jobProgress_ts -.->|"Imp,TR ×2"| jobs_jobManager_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: telemetry/telemetry.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    telemetry_telemetry_ts -.->|"Imp ×4"| telemetry_config_ts
+    telemetry_telemetry_ts -.->|"Imp,C ×2"| utils_cursorSetup_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: telemetry/index.ts (barrel)
+    %% ─────────────────────────────────────────────────────────────
+
+    telemetry_index_ts -.->|"RE ×3"| telemetry_telemetry_ts
+    telemetry_index_ts -.->|"RE ×3"| telemetry_config_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: tracking/workspaceEditTracker.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    tracking_workspaceEditTracker_ts -->|"Imp,C ×5"| telemetry_index_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: tracking/index.ts (barrel)
+    %% ─────────────────────────────────────────────────────────────
+
+    tracking_index_ts -.->|"RE ×1"| tracking_workspaceEditTracker_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: utils/agentSetup.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    utils_agentSetup_ts -->|"Imp,C,RE ×8"| utils_cursorSetup_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: utils/cursorSetup.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    utils_cursorSetup_ts -.->|"Imp,C ×2"| utils_logger_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: utils/logger.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    utils_logger_ts -.->|"Imp,C ×2"| utils_config_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGES: views/jobStatusProvider.ts
+    %% ─────────────────────────────────────────────────────────────
+
+    views_jobStatusProvider_ts -.->|"Imp,TR ×4"| jobs_jobManager_ts
+    views_jobStatusProvider_ts -.->|"Imp,TR ×2"| mcp_protocol_ts
+
+    %% ─────────────────────────────────────────────────────────────
+    %% (views/welcomeViewProvider.ts — no local imports)
+    %% (views/historyTreeProvider.ts — empty file)
+    %% (views/alertsTreeProvider.ts — empty file)
+    %% (mcp/protocol.ts — no local imports, leaf node)
+    %% (utils/config.ts — no local imports, leaf node)
+    %% (utils/context.ts — no local imports, leaf node)
+    %% (telemetry/config.ts — no local imports, leaf node)
+    %% ─────────────────────────────────────────────────────────────
+
+    %% ─────────────────────────────────────────────────────────────
+    %% NODE STYLES
+    %% ─────────────────────────────────────────────────────────────
+
+    %% Hub files (high fan-out or fan-in) — bold border
+    style extension_ts stroke-width:3px,stroke:#2196F3
+    style commands_index_ts stroke-width:3px,stroke:#FF9800
+    style mcp_client_ts stroke-width:3px,stroke:#4CAF50
+    style telemetry_index_ts stroke-width:2px,stroke:#673AB7
+
+    %% Leaf nodes (no outgoing local imports) — dashed border
+    style mcp_protocol_ts stroke-dasharray:5 5,stroke:#4CAF50
+    style utils_config_ts stroke-dasharray:5 5,stroke:#795548
+    style utils_context_ts stroke-dasharray:5 5,stroke:#795548
+    style telemetry_config_ts stroke-dasharray:5 5,stroke:#673AB7
+    style views_welcomeViewProvider_ts stroke-dasharray:5 5,stroke:#2196F3
+    style views_historyTreeProvider_ts stroke-dasharray:5 5,stroke:#999
+    style views_alertsTreeProvider_ts stroke-dasharray:5 5,stroke:#999
+
+    %% ─────────────────────────────────────────────────────────────
+    %% EDGE STYLES (color by type)
+    %% ─────────────────────────────────────────────────────────────
+
+    linkStyle default stroke:#666,stroke-width:1px
