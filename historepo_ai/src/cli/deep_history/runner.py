@@ -57,6 +57,8 @@ class DeepHistoryConfig:
     parallel_worktrees: int = 4
     skip_cached: bool = True
     dry_run: bool = False
+    last_n_commits: Optional[int] = None  # Only consider the last N commits
+    hotspot_top_n: int = 100  # Symbols tracked in hotspot/velocity analysis
 
 
 # ================================================================
@@ -121,6 +123,13 @@ async def run_snapshot_pipeline(
         print("[DeepHistory] No commits found.", file=sys.stderr)
         return []
 
+    # Truncate to last N commits if requested (keeps most recent history)
+    if config.last_n_commits and config.last_n_commits < len(all_commits):
+        all_commits = all_commits[-config.last_n_commits:]
+        print(f"[DeepHistory] Truncated to last {config.last_n_commits} commits "
+              f"({all_commits[0].timestamp:%Y-%m-%d} to {all_commits[-1].timestamp:%Y-%m-%d})",
+              file=sys.stderr)
+
     # Step 2: Sample commits
     sampled = sample_commits(all_commits, config.sampling)
     print(f"[DeepHistory] Sampled {len(sampled)} commits "
@@ -128,6 +137,11 @@ async def run_snapshot_pipeline(
           f"min_interval={config.sampling.min_interval_days}d, "
           f"recency_bias={config.sampling.recency_bias})",
           file=sys.stderr)
+
+    # Record pinned endpoints — these are the commits the sampler
+    # guarantees at the window boundaries (oldest and HEAD).
+    pinned_start_hash = sampled[0].hash if sampled else None
+    pinned_head_hash = sampled[-1].hash if sampled else None
 
     # Step 3: Check cache
     cached_count = 0
@@ -227,9 +241,33 @@ async def run_snapshot_pipeline(
                   f"{commit.hash[:8]} FAILED — {failure_reason} [skipped]",
                   file=sys.stderr)
 
+            # Endpoint failure handling: HEAD failure is fatal because
+            # all analyses need the current state as a reference point.
+            # Start-of-window failure is a warning — the window shifts
+            # forward to the next valid snapshot, which changes the
+            # effective analysis range but doesn't invalidate results.
+            if commit.hash == pinned_head_hash:
+                raise RuntimeError(
+                    f"Analysis failed: Unable to build graph for HEAD commit "
+                    f"({commit.hash[:8]}). Cannot proceed with analysis."
+                ) from e
+            if commit.hash == pinned_start_hash:
+                print(f"[DeepHistory] WARNING: Start of analysis window "
+                      f"({commit.hash[:8]}) failed to build. Window will "
+                      f"shift forward to next valid snapshot.",
+                      file=sys.stderr)
+
     # Step 5: Combine cached + new snapshots
     all_snapshots = cached_snapshots + new_snapshots
     all_snapshots.sort(key=lambda s: s.timestamp or datetime.min)
+
+    # Log effective analysis window after filtering failures.
+    valid_snapshots = [s for s in all_snapshots if not s.failed and s.metrics]
+    if valid_snapshots:
+        print(f"[DeepHistory] Effective analysis window: "
+              f"{valid_snapshots[0].commit_hash[:8]} -> "
+              f"{valid_snapshots[-1].commit_hash[:8]}",
+              file=sys.stderr)
 
     # Step 6: Build typed_edge_matrix on snapshots for provenance
     for snap in all_snapshots:
@@ -702,13 +740,26 @@ def auto_detect_projects(repo_path: str) -> List[ProjectConfig]:
     # Scan top-level directory
     _check_directory_for_projects(repo_path, ".", projects, seen_paths)
 
+    # Directories that are documentation sites / auxiliary tooling and
+    # should NOT be treated as indexable source projects.  Their
+    # tsconfig.json files typically extend external packages (e.g.
+    # @tsconfig/docusaurus) that are unavailable in worktrees.
+    _SKIP_DIRS = {
+        "node_modules", "dist", "build", "__pycache__", "venv", ".venv",
+        # Documentation / auxiliary
+        "dev-docs", "docs", "website", "docusaurus",
+        "storybook", ".storybook",
+        # Test / CI tooling
+        "e2e", "cypress",
+    }
+
     # Scan one level deep
     try:
         for entry in sorted(os.listdir(repo_path)):
             full_path = os.path.join(repo_path, entry)
             if not os.path.isdir(full_path):
                 continue
-            if entry.startswith(".") or entry in {"node_modules", "dist", "build", "__pycache__", "venv", ".venv"}:
+            if entry.startswith(".") or entry in _SKIP_DIRS:
                 continue
             _check_directory_for_projects(repo_path, entry, projects, seen_paths)
     except OSError:

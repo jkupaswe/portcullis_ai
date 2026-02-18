@@ -80,10 +80,25 @@ def sample_commits(
             if c.is_merge:
                 always_include.add(c.hash)
 
-    # If always-include set already meets or exceeds budget, return it
+    # If always-include set already meets or exceeds budget, sub-sample
+    # within the always-include set using the same bucket strategy to get
+    # representative coverage across the full timeline (not just earliest N).
     always_commits = [c for c in sorted_commits if c.hash in always_include]
     if len(always_commits) >= config.max_snapshots:
-        return _deduplicate_chronological(always_commits)[:config.max_snapshots]
+        always_commits = _deduplicate_chronological(always_commits)
+        # Guarantee first + last, then bucket-sample the middle
+        pinned = {always_commits[0].hash, always_commits[-1].hash}
+        middle = [c for c in always_commits if c.hash not in pinned]
+        bucket_picks = _select_from_buckets(
+            middle, config.max_snapshots - len(pinned), config.recency_bias
+        )
+        result = [c for c in always_commits if c.hash in pinned] + bucket_picks
+        result = _deduplicate_chronological(result)
+        if config.min_interval_days > 0:
+            result = _apply_min_interval(
+                result, config.min_interval_days, pinned
+            )
+        return result[:config.max_snapshots]
 
     # Step 2: Divide history into time-based buckets with recency bias
     remaining_budget = config.max_snapshots - len(always_commits)

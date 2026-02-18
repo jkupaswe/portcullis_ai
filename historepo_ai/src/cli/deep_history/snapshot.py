@@ -401,8 +401,8 @@ def extract_metrics(graph, source_root: Optional[str] = None) -> SnapshotMetrics
     metrics.package_count = package_count
     metrics.cross_package_edges = cross_pkg_count
 
-    # Hotspot symbols (top 20 by in-degree)
-    metrics.hotspot_symbols = _compute_hotspots(graph, top_n=20)
+    # Hotspot symbols (top N by in-degree)
+    metrics.hotspot_symbols = _compute_hotspots(graph, top_n=100)
 
     # Cycle detection
     try:
@@ -487,7 +487,7 @@ def _file_to_package_name(file_path: str) -> str:
     return parts[0] if parts else ""
 
 
-def _compute_hotspots(graph, top_n: int = 20) -> List[Tuple[str, int]]:
+def _compute_hotspots(graph, top_n: int = 100) -> List[Tuple[str, int]]:
     """Compute top-N symbols by in-degree."""
     in_degrees: Dict[str, int] = defaultdict(int)
     for _, tgt_id, _ in graph.iter_dependencies():

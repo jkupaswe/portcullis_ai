@@ -4,12 +4,17 @@ Hotspot Velocity Analysis (P0).
 Tracks which symbols are accelerating or declining in dependency gravity
 across snapshots. Uses only pre-computed hotspot_symbols from SnapshotMetrics.
 No graph loads required.
+
+Delta calculation uses OLS regression over the full degree timeline rather
+than a fragile first-vs-last comparison, making results stable across
+different snapshot counts.
 """
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 from ..snapshot import GraphSnapshot
 from ..symbol_normalizer import normalize_symbol_id
+from .trend_utils import predicted_delta
 
 
 @dataclass
@@ -36,7 +41,7 @@ class HotspotVelocityResult:
 
 def compute_hotspot_velocity(
     snapshots: List[GraphSnapshot],
-    top_n: int = 20,
+    top_n: int = 100,
     acceleration_threshold: float = 2.0,
 ) -> HotspotVelocityResult:
     """
@@ -86,10 +91,13 @@ def compute_hotspot_velocity(
     for sym, degrees in symbol_degrees.items():
         first_degree = degrees[0]
         last_degree = degrees[-1]
-        delta = last_degree - first_degree
+
+        # Use OLS regression across the full timeline instead of
+        # first-vs-last, so the delta is robust to endpoint jitter.
+        delta = round(predicted_delta([float(d) for d in degrees]))
 
         trend = _classify_trend(
-            degrees, first_degree, last_degree, acceleration_threshold
+            degrees, first_degree, last_degree, delta, acceleration_threshold
         )
 
         trajectories.append(HotspotTrajectory(
@@ -124,30 +132,38 @@ def _classify_trend(
     degrees: List[int],
     first_degree: int,
     last_degree: int,
+    delta: int,
     acceleration_threshold: float,
 ) -> str:
     """
     Classify a symbol's trend based on its degree history.
 
-    Uses a ratio-based formula: a symbol is "accelerating" when
-    last_degree >= first_degree * acceleration_threshold (default 2.0x).
-
-    This means Logger#info() going from 87→123 (1.41x) is "stable", not
-    "accelerating" — the absolute delta doesn't matter, only the ratio.
+    Structural-break detection (new/disappeared) uses the actual endpoint
+    values, since a symbol that didn't exist at snapshot[0] IS new
+    regardless of what the regression says. Ratio-based acceleration and
+    decline thresholds use the regression-based delta to be robust to
+    endpoint jitter.
     """
+    # Structural-break: symbol absent from both endpoints
     if first_degree == 0 and last_degree == 0:
         return "disappeared"
 
+    # Structural-break: symbol genuinely appeared after the start
     if first_degree == 0 and last_degree > 0:
         return "new"
 
+    # Structural-break: symbol genuinely gone by the end
     if first_degree > 0 and last_degree == 0:
         return "disappeared"
 
-    if first_degree > 0 and last_degree >= first_degree * acceleration_threshold:
+    # For symbols present at both endpoints, use regression delta for
+    # trend classification. The ratio test uses the regression-predicted
+    # last value (first_degree + delta) to avoid endpoint sensitivity.
+    predicted_last = first_degree + delta
+    if first_degree > 0 and predicted_last >= first_degree * acceleration_threshold:
         return "accelerating"
 
-    if last_degree < first_degree * 0.5:
+    if predicted_last < first_degree * 0.5:
         return "declining"
 
     return "stable"

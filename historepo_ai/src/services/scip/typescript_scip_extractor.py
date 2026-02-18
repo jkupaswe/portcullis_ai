@@ -153,7 +153,23 @@ class TypeScriptSCIPExtractorWithFallback(TypeScriptSCIPExtractor):
     Uses SCIP when available and produces documents. Falls back to
     Tree-sitter structural extraction when SCIP is unavailable or
     produces empty output (e.g. missing node_modules in worktrees).
+
+    Smart tsconfig resolution:
+    - Monorepos often have auxiliary tsconfig files (e.g. dev-docs/, website/)
+      that extend packages not available in worktrees (no node_modules).
+    - ``--infer-tsconfig`` discovers ALL tsconfig files and fails if any
+      cannot be resolved, causing SCIP to fail entirely.
+    - We prefer ``--tsconfig tsconfig.json`` (root) when available, which
+      typically covers all source packages without touching auxiliary dirs.
+    - Falls back to ``--infer-tsconfig`` only when no root tsconfig exists.
     """
+
+    # Directories whose tsconfig.json files commonly break --infer-tsconfig
+    # because they extend external packages (e.g. @tsconfig/docusaurus).
+    _AUXILIARY_TSCONFIG_DIRS = frozenset({
+        'dev-docs', 'docs', 'website', 'docusaurus', 'storybook',
+        '.storybook', 'examples', 'e2e', 'cypress',
+    })
 
     def __init__(self, repo_path: str = ".", include_js: bool = True):
         super().__init__(repo_path, include_js)
@@ -170,6 +186,60 @@ class TypeScriptSCIPExtractorWithFallback(TypeScriptSCIPExtractor):
                 pass
         return self._tree_sitter_fallback
 
+    def _resolve_tsconfig_args(self) -> List[str]:
+        """
+        Determine the best scip-typescript indexer args for this repo.
+
+        scip-typescript CLI:
+            scip-typescript index [options] [projects...]
+        where ``[projects...]`` are positional tsconfig paths.
+
+        Strategy:
+        1. If a root tsconfig.json exists AND there are auxiliary tsconfig
+           dirs that could break ``--infer-tsconfig``, pass the root
+           tsconfig.json as a positional project arg instead.
+        2. Otherwise use ``--infer-tsconfig`` for automatic discovery.
+        3. Preserves extra flags from the original config (e.g.
+           ``--no-global-caches`` for JavaScript extractor).
+
+        Returns:
+            List of indexer args (e.g. ["index", "tsconfig.json"]).
+        """
+        # Collect extra flags from original config that aren't tsconfig-related
+        original = self._get_config().indexer_args
+        extra_flags = [
+            arg for arg in original
+            if arg not in ("index", "--infer-tsconfig") and not arg.startswith("tsconfig")
+        ]
+
+        root_tsconfig = os.path.join(self.repo_path, "tsconfig.json")
+
+        if os.path.exists(root_tsconfig):
+            # Check if the repo has auxiliary directories with tsconfig files
+            # that could break --infer-tsconfig in a worktree (no node_modules).
+            has_auxiliary = False
+            try:
+                for entry in os.listdir(self.repo_path):
+                    if entry.lower() in self._AUXILIARY_TSCONFIG_DIRS:
+                        candidate = os.path.join(self.repo_path, entry, "tsconfig.json")
+                        if os.path.exists(candidate):
+                            has_auxiliary = True
+                            print(
+                                f"[TypeScriptSCIP] Found auxiliary tsconfig in {entry}/ "
+                                f"- using explicit root tsconfig instead of --infer-tsconfig",
+                                file=sys.stderr,
+                            )
+                            break
+            except OSError:
+                pass
+
+            if has_auxiliary:
+                # Positional project arg — NOT a flag
+                return ["index"] + extra_flags + ["tsconfig.json"]
+
+        # No auxiliary risk or no root tsconfig — use auto-discovery
+        return ["index", "--infer-tsconfig"] + extra_flags
+
     async def index_repository(
         self,
         commit_hash: Optional[str] = None,
@@ -182,7 +252,14 @@ class TypeScriptSCIPExtractorWithFallback(TypeScriptSCIPExtractor):
         if self.is_available():
             try:
                 self._using_fallback = False
+
+                # Dynamically resolve the best tsconfig strategy for this repo
+                resolved_args = self._resolve_tsconfig_args()
+                self.config.indexer_args = resolved_args
+
                 print(f"[TypeScriptSCIP] Using SCIP indexer (full semantic analysis)",
+                      file=sys.stderr)
+                print(f"[TypeScriptSCIP] Indexer args: {resolved_args}",
                       file=sys.stderr)
                 result = await super().index_repository(commit_hash, incremental)
                 # Check if SCIP actually produced documents
