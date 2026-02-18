@@ -18,11 +18,23 @@ const PLATFORM_URLS: Record<string, string> = {
   "win32-x64": `https://github.com/indygreg/python-build-standalone/releases/download/${PYTHON_BUILD_STANDALONE_VERSION}/cpython-${PYTHON_VERSION}+${PYTHON_BUILD_STANDALONE_VERSION}-x86_64-pc-windows-msvc-shared-install_only.tar.gz`,
 };
 
-// Common Python binary names to check
+// Common Python binary names to check (includes versioned names for
+// systems where the default `python3` symlink may not exist or may
+// point to an older version).
 const PYTHON_CANDIDATES =
   process.platform === "win32"
     ? ["python", "python3", "py -3"]
-    : ["python3", "python", "/usr/bin/python3", "/usr/local/bin/python3"];
+    : [
+        "python3",
+        "python3.14",
+        "python3.13",
+        "python3.12",
+        "python3.11",
+        "python3.10",
+        "python",
+        "/usr/bin/python3",
+        "/usr/local/bin/python3",
+      ];
 
 // Timeout for checking if SCIP indexers are available
 const SCIP_CHECK_TIMEOUT = 5000;
