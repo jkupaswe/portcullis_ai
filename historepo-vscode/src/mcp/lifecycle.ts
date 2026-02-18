@@ -193,12 +193,13 @@ export class MCPLifecycleManager implements vscode.Disposable {
       this.logger.debug("Could not get Python from Python extension", error);
     }
 
-    // 5. Fall back to system Python
-    this.logger.warn(
-      "No suitable Python environment found, falling back to system Python"
+    // 5. No viable Python found — throw instead of falling back to bare
+    //    system Python (which was already rejected by ensurePython or lacks
+    //    dependencies, guaranteeing an immediate server crash).
+    throw new Error(
+      "No suitable Python environment found. Please install Python 3.10+ " +
+      "or configure portcullis.pythonPath in VS Code settings."
     );
-    const systemPython = process.platform === "win32" ? "python" : "python3";
-    return systemPython;
   }
 
   /**

@@ -401,6 +401,10 @@ export class RuntimePythonInstaller {
           return pythonPath;
         } catch (error) {
           this.logger.error("Failed to install Python runtime", error);
+          // Clean up the broken installation so the next retry starts fresh
+          // (downloadAndInstallPython already cleans up on extraction failure,
+          //  but deps installation failure can also leave a non-functional state)
+          await this.cleanupBundledPython();
           vscode.window.showErrorMessage(
             `Failed to set up Python: ${
               error instanceof Error ? error.message : "Unknown error"
@@ -443,6 +447,31 @@ export class RuntimePythonInstaller {
     }
   }
 
+  /**
+   * Remove the bundled Python directory and related marker files so the next
+   * attempt starts from a completely clean slate.
+   */
+  private async cleanupBundledPython(): Promise<void> {
+    try {
+      if (fs.existsSync(this.pythonDir)) {
+        await fs.promises.rm(this.pythonDir, { recursive: true, force: true });
+      }
+      if (fs.existsSync(this.lockFile)) {
+        await fs.promises.unlink(this.lockFile).catch(() => {});
+      }
+      if (fs.existsSync(this.depsLockFile)) {
+        await fs.promises.unlink(this.depsLockFile).catch(() => {});
+      }
+      const tempFile = path.join(this.bundledDir, "python.tar.gz");
+      if (fs.existsSync(tempFile)) {
+        await fs.promises.unlink(tempFile).catch(() => {});
+      }
+      this.logger.info("Cleaned up corrupted bundled Python installation");
+    } catch (cleanupError) {
+      this.logger.warn("Failed to clean up bundled Python", cleanupError);
+    }
+  }
+
   private async downloadAndInstallPython(
     progress: vscode.Progress<{ message?: string; increment?: number }>
   ): Promise<void> {
@@ -461,40 +490,75 @@ export class RuntimePythonInstaller {
     }
 
     const tempFile = path.join(this.bundledDir, "python.tar.gz");
-
-    // Download
-    await this.downloadFile(url, tempFile, (percent) => {
-      progress.report({
-        message: `Downloading Python... ${percent}%`,
-        increment: 0,
-      });
-    });
-
-    progress.report({ message: "Extracting Python...", increment: 50 });
-
-    // Extract
-    await tar.extract({
-      file: tempFile,
-      cwd: this.bundledDir,
-    });
-
-    // Rename extracted folder if needed
-    const entries = await fs.promises.readdir(this.bundledDir);
-    const pythonFolder = entries.find(
-      (e) => e.startsWith("python") || e.startsWith("cpython")
-    );
-    if (pythonFolder && pythonFolder !== "python") {
-      const srcPath = path.join(this.bundledDir, pythonFolder);
-      await fs.promises.rename(srcPath, this.pythonDir);
+    // Clean up any leftover temp file from a previous failed attempt
+    if (fs.existsSync(tempFile)) {
+      await fs.promises.unlink(tempFile).catch(() => {});
     }
 
-    // Clean up temp file
-    await fs.promises.unlink(tempFile).catch(() => {});
+    try {
+      // Download
+      await this.downloadFile(url, tempFile, (percent) => {
+        progress.report({
+          message: `Downloading Python... ${percent}%`,
+          increment: 0,
+        });
+      });
 
-    // Write lock file
-    await fs.promises.writeFile(this.lockFile, new Date().toISOString());
+      progress.report({ message: "Extracting Python...", increment: 50 });
 
-    this.logger.info("Python runtime installed successfully");
+      // Extract
+      await tar.extract({
+        file: tempFile,
+        cwd: this.bundledDir,
+      });
+
+      // Rename extracted folder if needed
+      const entries = await fs.promises.readdir(this.bundledDir);
+      const pythonFolder = entries.find(
+        (e) => e.startsWith("python") || e.startsWith("cpython")
+      );
+      if (pythonFolder && pythonFolder !== "python") {
+        const srcPath = path.join(this.bundledDir, pythonFolder);
+        await fs.promises.rename(srcPath, this.pythonDir);
+      }
+
+      // Clean up temp file
+      await fs.promises.unlink(tempFile).catch(() => {});
+
+      // Verify the extracted Python actually works before declaring success
+      const pythonPath = this.getBundledPythonPath();
+      try {
+        execSync(
+          `"${pythonPath}" -c "import os.path; import sys; print(sys.version)"`,
+          { timeout: 10000, stdio: "pipe" }
+        );
+      } catch {
+        throw new Error(
+          "Downloaded Python runtime is corrupted (stdlib verification failed)"
+        );
+      }
+
+      // Write lock file only after verification passes
+      await fs.promises.writeFile(this.lockFile, new Date().toISOString());
+
+      this.logger.info("Python runtime installed successfully");
+    } catch (error) {
+      // Clean up corrupted/partial extraction and temp file so the next
+      // retry (auto-restart) starts completely fresh.
+      this.logger.warn(
+        "Python download/extraction failed, cleaning up corrupted files"
+      );
+      if (fs.existsSync(this.pythonDir)) {
+        await fs.promises.rm(this.pythonDir, { recursive: true, force: true });
+      }
+      if (fs.existsSync(tempFile)) {
+        await fs.promises.unlink(tempFile).catch(() => {});
+      }
+      if (fs.existsSync(this.lockFile)) {
+        await fs.promises.unlink(this.lockFile).catch(() => {});
+      }
+      throw error;
+    }
   }
 
   private async installDependencies(
