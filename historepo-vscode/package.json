@@ -445,7 +445,10 @@
     "bundle-full": "node scripts/bundle-python.js",
     "package": "npm run compile && npm run bundle-server && vsce package --no-dependencies",
     "lint": "eslint src --ext ts",
-    "test": "node ./out/test/runTest.js"
+    "pretest": "tsc -p ./",
+    "test": "node ./out/test/runTest.js",
+    "pretest:linux": "tsc -p ./",
+    "test:linux": "xvfb-run -a node ./out/test/runTest.js"
   },
   "telemetry": {
     "enableTelemetry": true
@@ -455,17 +458,22 @@
     "tar": "^6.2.0"
   },
   "devDependencies": {
+    "@types/glob": "^8.1.0",
+    "@types/mocha": "^10.0.6",
     "@types/node": "^20.10.0",
+    "@types/tar": "^6.1.8",
     "@types/vscode": "^1.85.0",
     "@typescript-eslint/eslint-plugin": "^6.13.0",
     "@typescript-eslint/parser": "^6.13.0",
+    "@vscode/test-electron": "^2.3.8",
     "@vscode/vsce": "^2.22.0",
     "eslint": "^8.55.0",
     "fs-extra": "^11.3.3",
+    "glob": "^10.4.5",
+    "mocha": "^10.3.0",
     "ts-loader": "^9.5.1",
     "typescript": "^5.3.0",
     "webpack": "^5.89.0",
-    "webpack-cli": "^5.1.4",
-    "@types/tar": "^6.1.8"
+    "webpack-cli": "^5.1.4"
   }
 }
