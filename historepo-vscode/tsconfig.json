@@ -21,6 +21,8 @@
     ".vscode-test",
     "out",
     "dist",
-    "bundled"
+    "bundled",
+    "vitest.config.ts",
+    "src/test/unit"
   ]
 }
