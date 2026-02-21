@@ -44,7 +44,7 @@ export function registerCommands(
             const workspaceRoot = getWorkspaceRoot();
             if (!workspaceRoot) {
                 vscode.window.showErrorMessage(
-                    'Portcullis requires an open workspace with a git repository.'
+                    'Portcullis: An open workspace is required to initialize Portcullis.'
                 );
                 telemetry.error('no_workspace', 'initialize');
                 return;
@@ -54,7 +54,7 @@ export function registerCommands(
                 await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Initializing Portcullis...',
+                        title: 'Portcullis: Initializing Portcullis...',
                         cancellable: false
                     },
                     async () => {
@@ -72,7 +72,7 @@ export function registerCommands(
                     duration_ms: Date.now() - startTime,
                     success: true
                 });
-                vscode.window.showInformationMessage('Portcullis initialized successfully!');
+                vscode.window.showInformationMessage('Portcullis: Portcullis initialized successfully!');
             } catch (error) {
                 logger.error('Failed to initialize Portcullis', error);
                 telemetry.capture('command_completed', {
@@ -82,7 +82,7 @@ export function registerCommands(
                     error_type: error instanceof Error ? error.name : 'unknown'
                 });
                 vscode.window.showErrorMessage(
-                    `Failed to initialize Portcullis: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Failed to initialize Portcullis: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -95,7 +95,7 @@ export function registerCommands(
 
             if (!mcpClient.isConnected()) {
                 const action = await vscode.window.showWarningMessage(
-                    'Portcullis is not connected. Initialize now?',
+                    'Portcullis: Portcullis Agent is not connected. Initialize now?',
                     'Initialize',
                     'Cancel'
                 );
@@ -116,7 +116,7 @@ export function registerCommands(
                 logger.error('Failed to start analysis', error);
                 telemetry.error('start_analysis_failed', 'start_analysis');
                 vscode.window.showErrorMessage(
-                    `Failed to start analysis: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Failed to start analysis: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -129,7 +129,7 @@ export function registerCommands(
             const jobs = jobManager.getAllJobs();
 
             if (jobs.length === 0) {
-                vscode.window.showInformationMessage('No analysis jobs found.');
+                vscode.window.showInformationMessage('Portcullis: No analysis jobs found.');
                 return;
             }
 
@@ -140,13 +140,13 @@ export function registerCommands(
             if (activeJobs.length === 0) {
                 const lastJob = jobs[jobs.length - 1];
                 vscode.window.showInformationMessage(
-                    `Last analysis: ${lastJob.status.state} - ${lastJob.status.message || 'No details'}`
+                    `Portcullis: Status of last analysis: ${lastJob.status.state} - ${lastJob.status.message || 'No details'}`
                 );
             } else {
                 const job = activeJobs[0];
                 const percent = Math.round(job.status.progress * 100);
                 vscode.window.showInformationMessage(
-                    `Analysis in progress: ${percent}% - ${job.status.message || 'Running...'}`
+                    `Portcullis: Analysis in progress: ${percent}% - ${job.status.message || 'Running...'}`
                 );
             }
         })
@@ -159,13 +159,13 @@ export function registerCommands(
             const activeJobs = jobManager.getActiveJobs();
 
             if (activeJobs.length === 0) {
-                vscode.window.showInformationMessage('No active jobs to cancel.');
+                vscode.window.showInformationMessage('Portcullis: No active jobs to cancel.');
                 return;
             }
 
             if (activeJobs.length === 1) {
                 await jobManager.cancelJob(activeJobs[0].id);
-                vscode.window.showInformationMessage('Job cancelled.');
+                vscode.window.showInformationMessage('Portcullis: Job cancelled.');
             } else {
                 const items = activeJobs.map((j) => ({
                     label: `${j.type} (${Math.round(j.status.progress * 100)}%)`,
@@ -174,12 +174,12 @@ export function registerCommands(
                 }));
 
                 const selected = await vscode.window.showQuickPick(items, {
-                    placeHolder: 'Select a job to cancel'
+                    placeHolder: 'Portcullis: Select a job to cancel'
                 });
 
                 if (selected) {
                     await jobManager.cancelJob(selected.jobId);
-                    vscode.window.showInformationMessage('Job cancelled.');
+                    vscode.window.showInformationMessage('Portcullis: Job cancelled.');
                 }
             }
         })
@@ -194,20 +194,20 @@ export function registerCommands(
 
             if (!jobId) {
                 logger.warn('Cancel from tree: No job ID found in tree item');
-                vscode.window.showWarningMessage('Unable to identify the job to cancel.');
+                vscode.window.showWarningMessage('Portcullis: Unable to identify the job to cancel.');
                 return;
             }
 
             const job = jobManager.getJob(jobId);
             if (!job) {
-                vscode.window.showWarningMessage(`Job ${jobId} not found.`);
+                vscode.window.showWarningMessage(`Portcullis: Job ${jobId} not found.`);
                 return;
             }
 
             // Confirm if job has made significant progress
             if (job.status.progress > 0.5) {
                 const confirm = await vscode.window.showWarningMessage(
-                    `This job is ${Math.round(job.status.progress * 100)}% complete. Cancel anyway?`,
+                    `Portcullis: This job is ${Math.round(job.status.progress * 100)}% complete. Cancel anyway?`,
                     'Cancel Job',
                     'Keep Running'
                 );
@@ -237,18 +237,18 @@ export function registerCommands(
                 await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Restarting Portcullis server...',
+                        title: 'Portcullis: Restarting server...',
                         cancellable: false
                     },
                     async () => {
                         await lifecycleManager.restart();
                     }
                 );
-                vscode.window.showInformationMessage('Portcullis server restarted.');
+                vscode.window.showInformationMessage('Portcullis: Server restarted.');
             } catch (error) {
                 logger.error('Failed to restart server', error);
                 vscode.window.showErrorMessage(
-                    `Failed to restart server: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Failed to restart server: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -261,14 +261,14 @@ export function registerCommands(
             telemetry.commandExecuted('quick_safety_check');
 
             if (!mcpClient.isConnected()) {
-                vscode.window.showWarningMessage('Portcullis is not initialized. Run "Portcullis: Initialize" first.');
+                vscode.window.showWarningMessage('Portcullis: Portcullis Agent is not initialized. Run "Portcullis: Initialize" first.');
                 telemetry.error('not_connected', 'quick_safety_check');
                 return;
             }
 
             const editor = vscode.window.activeTextEditor;
             if (!editor) {
-                vscode.window.showWarningMessage('No active editor. Open a file to check.');
+                vscode.window.showWarningMessage('Portcullis: No active editor. Open a file to check.');
                 return;
             }
 
@@ -280,7 +280,7 @@ export function registerCommands(
                 const result = await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Running safety check...',
+                        title: 'Portcullis: Running safety check...',
                         cancellable: false
                     },
                     async () => {
@@ -306,7 +306,7 @@ export function registerCommands(
                     error_type: error instanceof Error ? error.name : 'unknown'
                 });
                 vscode.window.showErrorMessage(
-                    `Safety check failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Safety check failed: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -319,14 +319,14 @@ export function registerCommands(
             telemetry.commandExecuted('why_does_this_exist');
 
             if (!mcpClient.isConnected()) {
-                vscode.window.showWarningMessage('Portcullis is not initialized. Run "Portcullis: Initialize" first.');
+                vscode.window.showWarningMessage('Portcullis: Portcullis Agent is not initialized. Run "Portcullis: Initialize" first.');
                 telemetry.error('not_connected', 'why_does_this_exist');
                 return;
             }
 
             const editor = vscode.window.activeTextEditor;
             if (!editor) {
-                vscode.window.showWarningMessage('No active editor. Open a file to analyze.');
+                vscode.window.showWarningMessage('Portcullis: No active editor. Open a file to analyze.');
                 return;
             }
 
@@ -348,7 +348,7 @@ export function registerCommands(
                 const result = await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Analyzing code origin...',
+                        title: 'Portcullis: Analyzing code origin...',
                         cancellable: false
                     },
                     async () => {
@@ -373,7 +373,7 @@ export function registerCommands(
                     error_type: error instanceof Error ? error.name : 'unknown'
                 });
                 vscode.window.showErrorMessage(
-                    `Analysis failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Analysis failed: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -385,14 +385,14 @@ export function registerCommands(
             telemetry.commandExecuted('show_symbol_history');
 
             if (!mcpClient.isConnected()) {
-                vscode.window.showWarningMessage('Portcullis is not initialized. Run "Portcullis: Initialize" first.');
+                vscode.window.showWarningMessage('Portcullis: Not initialized. Run "Portcullis: Initialize" first.');
                 telemetry.error('not_connected', 'show_symbol_history');
                 return;
             }
 
             const editor = vscode.window.activeTextEditor;
             if (!editor) {
-                vscode.window.showWarningMessage('No active editor. Open a file to see symbol history.');
+                vscode.window.showWarningMessage('Portcullis: No active editor. Open a file to see symbol history.');
                 return;
             }
 
@@ -411,7 +411,7 @@ export function registerCommands(
 
             if (!symbolName) {
                 symbolName = await vscode.window.showInputBox({
-                    prompt: 'Enter symbol name to look up',
+                    prompt: 'Portcullis: Enter symbol name to look up',
                     placeHolder: 'e.g., MyClass, myFunction'
                 });
             }
@@ -424,7 +424,7 @@ export function registerCommands(
                 const result = await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: `Loading history for ${symbolName}...`,
+                        title: `Portcullis: Loading history for ${symbolName}...`,
                         cancellable: false
                     },
                     async () => {
@@ -440,7 +440,7 @@ export function registerCommands(
             } catch (error) {
                 logger.error('Failed to get symbol history', error);
                 vscode.window.showErrorMessage(
-                    `Failed to get symbol history: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Failed to get symbol history: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -452,12 +452,12 @@ export function registerCommands(
             telemetry.commandExecuted('refresh_jobs');
             try {
                 await jobManager.refreshAllJobStatuses();
-                vscode.window.showInformationMessage('Job statuses refreshed.');
+                vscode.window.showInformationMessage('Portcullis: Job statuses refreshed.');
             } catch (error) {
                 logger.error('Failed to refresh jobs', error);
                 telemetry.error('refresh_jobs_failed', 'refresh_jobs');
                 vscode.window.showErrorMessage(
-                    `Failed to refresh jobs: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Failed to refresh jobs: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -481,18 +481,18 @@ export function registerCommands(
                 await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Stopping Portcullis backend...',
+                        title: 'Portcullis: Stopping backend...',
                         cancellable: false
                     },
                     async () => {
                         await lifecycleManager.stop();
                     }
                 );
-                vscode.window.showInformationMessage('Portcullis backend stopped.');
+                vscode.window.showInformationMessage('Portcullis: Backend stopped.');
             } catch (error) {
                 logger.error('Failed to stop backend', error);
                 vscode.window.showErrorMessage(
-                    `Failed to stop backend: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Failed to stop backend: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -506,7 +506,7 @@ export function registerCommands(
             // This command is only needed for Cursor - VS Code registers via API
             if (!isCursorIDE()) {
                 vscode.window.showInformationMessage(
-                    'Portcullis MCP tools are already available in VS Code. The extension registers automatically via the VS Code API.',
+                    'Portcullis: MCP tools are already available in VS Code. The extension registers automatically via the VS Code API.',
                     'OK'
                 );
                 return;
@@ -536,7 +536,7 @@ export function registerCommands(
                 }
 
                 vscode.window.showInformationMessage(
-                    '✅ Portcullis MCP tools enabled! Restart Cursor or reload the window for changes to take effect.',
+                    'Portcullis: MCP tools enabled! Restart Cursor or reload the window for changes to take effect.',
                     'Reload Window'
                 ).then(choice => {
                     if (choice === 'Reload Window') {
@@ -548,7 +548,7 @@ export function registerCommands(
             } catch (error) {
                 logger.error('Failed to enable MCP tools', error);
                 vscode.window.showErrorMessage(
-                    `Failed to enable MCP tools: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Failed to enable MCP tools: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -562,7 +562,7 @@ export function registerCommands(
             const workspaceRoot = getWorkspaceRoot();
             if (!workspaceRoot) {
                 vscode.window.showErrorMessage(
-                    'Portcullis requires an open workspace to setup.'
+                    'Portcullis: An open workspace is required to setup the repository.'
                 );
                 telemetry.error('no_workspace', 'setup_repository');
                 return;
@@ -571,7 +571,7 @@ export function registerCommands(
             // Check if already set up
             if (agentFileExists(workspaceRoot)) {
                 const choice = await vscode.window.showInformationMessage(
-                    'Portcullis Agent is already configured for this repository.',
+                    'Portcullis: Portcullis Agent is already configured for this repository.',
                     'Reinstall',
                     'Cancel'
                 );
@@ -584,7 +584,7 @@ export function registerCommands(
                 const result = await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Setting up Portcullis for this repository...',
+                        title: 'Portcullis: Initializing Portcullis Agent for this repository...',
                         cancellable: false
                     },
                     async () => {
@@ -600,7 +600,7 @@ export function registerCommands(
 
                     // Prompt user to reload window so Copilot can detect the new agent
                     const action = await vscode.window.showInformationMessage(
-                        '✅ Portcullis Agent enabled! Reload the window for Copilot to detect the new agent.',
+                        'Portcullis: Portcullis Agent enabled! Reload the window for changes to take effect.',
                         'Reload Window',
                         'Later'
                     );
@@ -613,7 +613,7 @@ export function registerCommands(
             } catch (error) {
                 logger.error('Failed to setup repository', error);
                 vscode.window.showErrorMessage(
-                    `Failed to setup repository: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Failed to initialize Portcullis Agent for this repository: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -628,7 +628,7 @@ export function registerCommands(
             const workspaceRoot = getWorkspaceRoot();
             if (!workspaceRoot) {
                 vscode.window.showErrorMessage(
-                    'Portcullis requires an open workspace to setup the agent.'
+                    'Portcullis: An open workspace is required to setup the agent.'
                 );
                 telemetry.error('no_workspace', 'setup_agent');
                 return;
@@ -638,7 +638,7 @@ export function registerCommands(
                 const result = await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Setting up Portcullis Agent...',
+                        title: 'Portcullis: Initializing Portcullis Agent...',
                         cancellable: false
                     },
                     async () => {
@@ -656,8 +656,8 @@ export function registerCommands(
                     // Prompt user to reload window so Copilot can detect the new agent
                     const action = await vscode.window.showInformationMessage(
                         existed
-                            ? '✅ Portcullis Agent file has been restored! Reload the window for Copilot to detect it.'
-                            : '✅ Portcullis Agent enabled! Reload the window for Copilot to detect the new agent.',
+                            ? 'Portcullis: Portcullis Agent file has been restored! Reload the window for changes to take effect.'
+                            : 'Portcullis: Portcullis Agent enabled! Reload the window for changes to take effect.',
                         'Reload Window',
                         'Later'
                     );
@@ -670,7 +670,7 @@ export function registerCommands(
             } catch (error) {
                 logger.error('Failed to setup agent', error);
                 vscode.window.showErrorMessage(
-                    `Failed to setup agent: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Failed to setup Portcullis Agent for this repository: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -684,7 +684,7 @@ export function registerCommands(
 
             // Confirm with user
             const confirm = await vscode.window.showWarningMessage(
-                'This will delete Portcullis cache data stored on this machine. You will need to re-run analysis after clearing. Continue?',
+                'Portcullis: This will delete the Portcullis cache data stored on this machine. You will need to re-run analysis after clearing. Continue?',
                 { modal: true },
                 'Clear Cache',
                 'Cancel'
@@ -700,17 +700,17 @@ export function registerCommands(
                 cacheStats = await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Clearing Portcullis cache...',
+                        title: 'Portcullis: Clearing Portcullis cache...',
                         cancellable: false
                     },
                     async (progress) => {
                         // Stop the backend first to avoid file locks
                         if (mcpClient.isConnected()) {
-                            progress.report({ message: 'Stopping backend...' });
+                            progress.report({ message: 'Portcullis: Stopping backend...' });
                             await lifecycleManager.stop();
                         }
 
-                        progress.report({ message: 'Removing cached data...' });
+                        progress.report({ message: 'Portcullis: Removing cached data...' });
 
                         const stats = await clearPortcullisCache(logger);
 
@@ -729,11 +729,11 @@ export function registerCommands(
                 });
 
                 const freedMessage = cacheStats.bytesFreed > 0
-                    ? ` Freed ${formatBytes(cacheStats.bytesFreed)}.`
+                    ? `Freed ${formatBytes(cacheStats.bytesFreed)}.`
                     : '';
 
                 const restartChoice = await vscode.window.showInformationMessage(
-                    `Portcullis cache cleared successfully.${freedMessage} Would you like to restart the backend?`,
+                    `Portcullis: Cache cleared successfully! ${freedMessage} Would you like to restart the backend?`,
                     'Restart',
                     'Later'
                 );
@@ -742,7 +742,7 @@ export function registerCommands(
                     const workspaceRoot = getWorkspaceRoot();
                     if (workspaceRoot) {
                         await lifecycleManager.start(workspaceRoot);
-                        vscode.window.showInformationMessage('Portcullis restarted. Run "Start Full Analysis" to rebuild the index.');
+                        vscode.window.showInformationMessage('Portcullis: Portcullis Agent restarted. Run "Start Full Analysis" to rebuild the index.');
                     }
                 }
             } catch (error) {
@@ -754,7 +754,7 @@ export function registerCommands(
                     error_type: error instanceof Error ? error.name : 'unknown'
                 });
                 vscode.window.showErrorMessage(
-                    `Failed to clear cache: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Failed to clear cache: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -768,7 +768,7 @@ export function registerCommands(
             const workspaceRoot = getWorkspaceRoot();
             if (!workspaceRoot) {
                 vscode.window.showErrorMessage(
-                    'Portcullis requires an open workspace to setup Cursor integration.'
+                    'Portcullis: An open workspace is required to setup Cursor integration.'
                 );
                 telemetry.error('no_workspace', 'setup_cursor');
                 return;
@@ -780,7 +780,7 @@ export function registerCommands(
 
             if (hasMCP && hasRules) {
                 const choice = await vscode.window.showInformationMessage(
-                    'Cursor integration is already configured. Reinstall?',
+                    'Portcullis: Cursor integration is already configured. Reinstall?',
                     'Reinstall',
                     'Cancel'
                 );
@@ -793,7 +793,7 @@ export function registerCommands(
                 const result = await vscode.window.withProgress(
                     {
                         location: vscode.ProgressLocation.Notification,
-                        title: 'Setting up Cursor IDE integration...',
+                        title: 'Portcullis: Initializing Cursor IDE integration...',
                         cancellable: false
                     },
                     async () => {
@@ -810,7 +810,7 @@ export function registerCommands(
                     logger.info(`Cursor setup complete: ${result.messages.join('; ')}`);
 
                     vscode.window.showInformationMessage(
-                        '✅ Cursor IDE integration configured! The MCP server is now available.',
+                        'Portcullis: Cursor IDE integration configured! The Portcullis MCP server is now available.',
                         'View Files'
                     ).then(choice => {
                         if (choice === 'View Files') {
@@ -825,7 +825,7 @@ export function registerCommands(
             } catch (error) {
                 logger.error('Failed to setup Cursor integration', error);
                 vscode.window.showErrorMessage(
-                    `Failed to setup Cursor integration: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Failed to initialize Cursor integration: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -839,7 +839,7 @@ export function registerCommands(
             const workspaceRoot = getWorkspaceRoot();
             if (!workspaceRoot) {
                 vscode.window.showErrorMessage(
-                    'Portcullis requires an open workspace to create .cursorrules.'
+                    'Portcullis: An open workspace is required to create .cursorrules.'
                 );
                 telemetry.error('no_workspace', 'setup_cursor_rules');
                 return;
@@ -851,7 +851,7 @@ export function registerCommands(
 
             if (hasRules) {
                 const choice = await vscode.window.showWarningMessage(
-                    '.cursorrules already contains Portcullis rules. What would you like to do?',
+                    'Portcullis: .cursorrules already contains rules for Portcullis. Would you like to overwrite them?',
                     'Overwrite',
                     'Cancel'
                 );
@@ -860,7 +860,7 @@ export function registerCommands(
                 }
             } else if (fs.existsSync(path.join(workspaceRoot, '.cursorrules'))) {
                 const choice = await vscode.window.showWarningMessage(
-                    '.cursorrules exists with other rules. How would you like to proceed?',
+                    'Portcullis: An existing .cursorrules file was found. How would you like to proceed?',
                     'Append Portcullis Rules',
                     'Replace Entirely',
                     'Cancel'
@@ -878,22 +878,22 @@ export function registerCommands(
                 const result = await setupCursorRules(workspaceRoot, mode);
 
                 if (result.success) {
-                    logger.info(`Cursor rules setup: ${result.message}`);
+                    logger.info(`Portcullis: Cursor rules setup: ${result.message}`);
 
                     // Open the file
                     const rulesUri = vscode.Uri.file(path.join(workspaceRoot, '.cursorrules'));
                     await vscode.window.showTextDocument(rulesUri);
 
                     vscode.window.showInformationMessage(
-                        `✅ ${result.message}`
+                        `Portcullis: ${result.message}`
                     );
                 } else {
                     throw new Error(result.message);
                 }
             } catch (error) {
-                logger.error('Failed to create .cursorrules', error);
+                logger.error('Portcullis: Failed to create .cursorrules', error);
                 vscode.window.showErrorMessage(
-                    `Failed to create .cursorrules: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Failed to create .cursorrules: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })
@@ -907,7 +907,7 @@ export function registerCommands(
             const workspaceRoot = getWorkspaceRoot();
             if (!workspaceRoot) {
                 vscode.window.showErrorMessage(
-                    'Portcullis requires an open workspace to setup Cursor MCP.'
+                    'Portcullis: An open workspace is required to setup Cursor MCP.'
                 );
                 telemetry.error('no_workspace', 'setup_cursor_mcp');
                 return;
@@ -967,10 +967,9 @@ export function registerCommands(
 
                 logger.info(`Cursor MCP setup: ${results.join('; ')}`);
 
-                const icon = allSuccess ? '✅' : '⚠️';
                 const status = allSuccess ? 'configured' : 'partially configured';
                 vscode.window.showInformationMessage(
-                    `${icon} Cursor MCP ${status}! ${results.join('. ')}`,
+                    `Portcullis: Cursor MCP ${status}! ${results.join('. ')}`,
                     'View Config'
                 ).then(async choice => {
                     if (choice === 'View Config') {
@@ -984,7 +983,7 @@ export function registerCommands(
             } catch (error) {
                 logger.error('Failed to setup Cursor MCP config', error);
                 vscode.window.showErrorMessage(
-                    `Failed to setup Cursor MCP config: ${error instanceof Error ? error.message : 'Unknown error'}`
+                    `Portcullis: Failed to initialize Cursor MCP config: ${error instanceof Error ? error.message : 'Unknown error'}`
                 );
             }
         })

@@ -353,7 +353,7 @@ export async function promptAndSetup(
 
             // Prompt user to reload window so Copilot can detect the new agent
             const action = await vscode.window.showInformationMessage(
-                '✅ Portcullis Agent enabled! Reload the window for Copilot to detect the new agent.',
+                'Portcullis: Portcullis Agent enabled! Reload the window for changes to take effect.',
                 'Reload Window',
                 'Later'
             );
@@ -362,7 +362,7 @@ export async function promptAndSetup(
             }
             return true;
         } else {
-            vscode.window.showErrorMessage(`Failed to setup agent: ${result.message}`);
+            vscode.window.showErrorMessage(`Portcullis: Failed to setup agent: ${result.message}`);
             return false;
         }
     } else if (choice === "Don't Ask Again") {
@@ -485,7 +485,9 @@ export async function promptUnifiedSetup(
         if (promptCopilot) {
             const copilotResult = await setupAgentFile(workspaceRoot);
             results.push(copilotResult.message);
-            if (!copilotResult.success) allSuccess = false;
+            if (!copilotResult.success) {
+                allSuccess = false;
+            }
         }
 
         if (promptCursor) {
@@ -496,7 +498,9 @@ export async function promptUnifiedSetup(
                 updateGitignore: true,
             });
             results.push(...cursorResult.messages);
-            if (!cursorResult.success) allSuccess = false;
+            if (!cursorResult.success) {
+                allSuccess = false;
+            }
         }
 
         if (allSuccess) {
@@ -511,7 +515,7 @@ export async function promptUnifiedSetup(
             }
             return true;
         } else {
-            vscode.window.showErrorMessage(`Setup partially failed: ${results.join('; ')}`);
+            vscode.window.showErrorMessage(`Portcullis: Setup partially succeeded: ${results.join('; ')}`);
             return false;
         }
     } else if (choice === "Don't Ask Again") {

@@ -232,7 +232,7 @@ export class RuntimePythonInstaller {
     // Install dependencies with progress notification
     return vscode.window.withProgress(
       {
-        location: vscode.ProgressLocation.Notification,
+        location: vscode.ProgressLocation.Window,
         title: "Portcullis: Installing dependencies",
         cancellable: false,
       },
@@ -400,9 +400,8 @@ export class RuntimePythonInstaller {
     // Download Python and install dependencies with progress
     return vscode.window.withProgress(
       {
-        location: vscode.ProgressLocation.Notification,
-        title: "Portcullis: Setting up Python environment",
-        cancellable: false,
+        location: vscode.ProgressLocation.Window,
+        title: "Portcullis: Initializing Python environment",
       },
       async (progress) => {
         try {
@@ -418,7 +417,7 @@ export class RuntimePythonInstaller {
           //  but deps installation failure can also leave a non-functional state)
           await this.cleanupBundledPython();
           vscode.window.showErrorMessage(
-            `Failed to set up Python: ${
+            `Failed to initialize Python environment: ${
               error instanceof Error ? error.message : "Unknown error"
             }. ` +
               "Please install Python 3.10+ manually or configure portcullis.pythonPath."
