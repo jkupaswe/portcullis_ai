@@ -683,11 +683,15 @@ export async function promptCursorSetup(
     }
 
     const setupItems: string[] = [];
-    if (!hasMCP) setupItems.push('MCP server config');
-    if (!hasRules) setupItems.push('.cursorrules');
+    if (!hasMCP) {
+        setupItems.push('MCP server config');
+    }
+    if (!hasRules) {
+        setupItems.push('.cursorrules');
+    }
 
     const choice = await vscode.window.showInformationMessage(
-        `Setup Portcullis for Cursor? This will create: ${setupItems.join(', ')}`,
+        `Portcullis: Initialize Portcullis for Cursor? This will create: ${setupItems.join(', ')}`,
         'Setup',
         'Not Now',
         "Don't Ask Again"
@@ -702,12 +706,13 @@ export async function promptCursorSetup(
 
         if (result.success) {
             vscode.window.showInformationMessage(
-                'Portcullis Cursor integration configured! The MCP server is now available.'
+                'Portcullis: Cursor integration configured! The MCP server is now available.'
             );
             return true;
         } else {
             vscode.window.showErrorMessage(
-                `Setup failed: ${result.messages.join('; ')}`
+                `Portcullis: Setup failed: ${result.messages.join('; ')}`
+
             );
             return false;
         }

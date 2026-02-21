@@ -70,7 +70,7 @@ class JobTreeItem extends vscode.TreeItem {
         ];
 
         if (job.status.message) {
-            lines.push(`Message: ${job.status.message}`);
+            lines.push(`${job.status.message}`);
         }
 
         if (job.status.error) {

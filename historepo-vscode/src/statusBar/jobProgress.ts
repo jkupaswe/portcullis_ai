@@ -28,7 +28,7 @@ export class JobProgressStatusBar implements vscode.Disposable {
         switch (job.status.state) {
             case 'running':
                 this.statusBarItem.text = `$(sync~spin) Analysis: ${percent}%`;
-                this.statusBarItem.tooltip = this.formatTooltip(job);
+                this.statusBarItem.tooltip = this.formatTooltip(job) as vscode.MarkdownString;
                 this.statusBarItem.backgroundColor = undefined;
                 this.statusBarItem.show();
                 break;
@@ -72,7 +72,7 @@ export class JobProgressStatusBar implements vscode.Disposable {
         }
     }
 
-    private formatTooltip(job: TrackedJob): string {
+    private formatTooltip(job: TrackedJob): vscode.MarkdownString {
         const lines = [
             `Job ID: ${job.id}`,
             `Type: ${job.type}`,
@@ -86,7 +86,9 @@ export class JobProgressStatusBar implements vscode.Disposable {
 
         lines.push('', '$(info) Click to show details');
 
-        return lines.join('\n');
+        const tooltip = new vscode.MarkdownString(lines.join('\n\n'));
+        tooltip.supportThemeIcons = true;
+        return tooltip;
     }
 
     dispose(): void {

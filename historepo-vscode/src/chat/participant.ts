@@ -30,9 +30,7 @@ export function registerChatParticipant(
   const handler: vscode.ChatRequestHandler = async (
     request: vscode.ChatRequest,
     _context: vscode.ChatContext,
-    stream: vscode.ChatResponseStream,
-    token: vscode.CancellationToken
-  ): Promise<vscode.ChatResult> => {
+    stream: vscode.ChatResponseStream  ): Promise<vscode.ChatResult> => {
     const startTime = Date.now();
 
     telemetry.chatParticipantInvoked(request.prompt.length, request.command);
@@ -48,7 +46,7 @@ export function registerChatParticipant(
       const workspaceRoot = getWorkspaceRoot();
       if (!workspaceRoot) {
         stream.markdown(
-          "⚠️ No workspace folder open. Please open a Git repository first."
+          "No workspace folder open. Please open a Git repository first."
         );
         return { metadata: { command: "" } };
       }
@@ -60,7 +58,7 @@ export function registerChatParticipant(
       } catch (error) {
         logger.error("Failed to start MCP server from chat", error);
         stream.markdown(
-          `❌ Failed to connect: ${
+          `Failed to connect: ${
             error instanceof Error ? error.message : "Unknown error"
           }\n\nTry running \`Portcullis: Initialize\` from the command palette.`
         );
@@ -70,12 +68,12 @@ export function registerChatParticipant(
       // Verify connection succeeded
       if (!mcpClient.isConnected()) {
         stream.markdown(
-          "❌ Failed to connect to Portcullis backend. Try running `Portcullis: Initialize` from the command palette."
+          "Failed to connect to Portcullis backend. Try running `Portcullis: Initialize` from the command palette."
         );
         return { metadata: { command: "" } };
       }
 
-      stream.markdown("✅ Connected!\n\n");
+      stream.markdown("Connected!\n\n");
     }
 
     const command = request.command;
@@ -83,7 +81,7 @@ export function registerChatParticipant(
     try {
       switch (command) {
         case "safety": {
-          stream.markdown("🔍 Running safety check...\n\n");
+          stream.markdown("Running safety check...\n\n");
           const editor = vscode.window.activeTextEditor;
           if (!editor) {
             stream.markdown("No active file to check. Open a file first.");
@@ -97,7 +95,7 @@ export function registerChatParticipant(
         }
 
         case "why": {
-          stream.markdown("🔎 Analyzing code history...\n\n");
+          stream.markdown("Analyzing code history...\n\n");
           const editor = vscode.window.activeTextEditor;
           if (!editor) {
             stream.markdown("No active file to analyze. Open a file first.");
@@ -118,28 +116,28 @@ export function registerChatParticipant(
             );
             break;
           }
-          stream.markdown(`📜 Getting history for \`${symbolName}\`...\n\n`);
+          stream.markdown(`Getting history for \`${symbolName}\`...\n\n`);
           const result = await mcpClient.getSymbolEvolution(symbolName);
           stream.markdown(result);
           break;
         }
 
         case "analyze": {
-          stream.markdown('🚀 Starting full repository analysis...\n\n');
+          stream.markdown('Starting full repository analysis...\n\n');
             const jobId = await jobManager.startFullAnalysis(100);
             stream.markdown(`Analysis started! Job ID: \`${jobId}\`\n\nUse \`Portcullis: Check Job Status\` to monitor progress.`);
             break;
         }
 
         case "status": {
-          stream.markdown("📊 Checking server status...\n\n");
+          stream.markdown("Checking server status...\n\n");
           const status = await mcpClient.getServerStatus();
           stream.markdown(status);
           break;
         }
 
         case "jobs": {
-          stream.markdown("🔄 Refreshing job statuses...\n\n");
+          stream.markdown("Refreshing job statuses...\n\n");
           await jobManager.refreshAllJobStatuses();
           const allJobs = jobManager.getAllJobs();
           const activeJobs = jobManager.getActiveJobs();
@@ -173,15 +171,15 @@ export function registerChatParticipant(
         case "cancel": {
           const activeJobs = jobManager.getActiveJobs();
           if (activeJobs.length === 0) {
-            stream.markdown("ℹ️ No active analysis jobs to cancel.");
+            stream.markdown("No active analysis jobs to cancel.");
           } else {
-            stream.markdown(`🛑 Cancelling ${activeJobs.length} active job(s)...\n\n`);
+            stream.markdown(`Cancelling ${activeJobs.length} active job(s)...\n\n`);
             for (const job of activeJobs) {
               try {
                 await jobManager.cancelJob(job.id);
-                stream.markdown(`✅ Cancelled job \`${job.id.slice(0, 8)}\` (${job.type})\n`);
+                stream.markdown(`Cancelled job \`${job.id.slice(0, 8)}\` (${job.type})\n`);
               } catch (error) {
-                stream.markdown(`❌ Failed to cancel job \`${job.id.slice(0, 8)}\`: ${error instanceof Error ? error.message : 'Unknown error'}\n`);
+                stream.markdown(`Failed to cancel job \`${job.id.slice(0, 8)}\`: ${error instanceof Error ? error.message : 'Unknown error'}\n`);
               }
             }
           }
@@ -221,7 +219,7 @@ export function registerChatParticipant(
               prompt.toLowerCase().includes("risk")
             ) {
               if (editor) {
-                stream.markdown("🔍 Running safety check...\n\n");
+                stream.markdown("Running safety check...\n\n");
                 const result = await mcpClient.quickSafetyCheck(
                   editor.document.uri.fsPath
                 );
@@ -234,7 +232,7 @@ export function registerChatParticipant(
               prompt.toLowerCase().includes("exist")
             ) {
               if (editor) {
-                stream.markdown("🔎 Analyzing code history...\n\n");
+                stream.markdown("Analyzing code history...\n\n");
                 const result = await mcpClient.whyDoesThisExist(
                   editor.document.uri.fsPath
                 );
@@ -253,7 +251,7 @@ export function registerChatParticipant(
               );
               if (symbolName) {
                 stream.markdown(
-                  `📜 Getting history for \`${symbolName}\`...\n\n`
+                  `Getting history for \`${symbolName}\`...\n\n`
                 );
                 const result = await mcpClient.getSymbolEvolution(
                   symbolName.replace("()", "")
@@ -279,7 +277,7 @@ Try being more specific or use a slash command.`);
       logger.error("Chat participant error:", error);
       telemetry.error("chat_participant_error", command ?? "no_command");
       stream.markdown(
-        `\n\n❌ Error: ${
+        `\n\nError: ${
           error instanceof Error ? error.message : "Unknown error"
         }`
       );

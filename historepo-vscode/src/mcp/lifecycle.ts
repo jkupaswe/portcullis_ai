@@ -1,7 +1,6 @@
 import * as vscode from "vscode";
 import * as path from "path";
 import * as fs from "fs";
-import { execSync } from "child_process";
 import { PortcullisMCPClient } from "./client";
 import { Logger } from "../utils/logger";
 import { getConfig } from "../utils/config";
@@ -56,7 +55,7 @@ export class MCPLifecycleManager implements vscode.Disposable {
       telemetry.serverEvent('restart_loop', { restart_count: this.restartCount });
 
       vscode.window.showErrorMessage(
-        `Portcullis server crashed repeatedly. Click "Restart" to try again.`,
+        `Portcullis: Server has crashed ${this.restartCount} times in the last minute. Click "Restart" to try again.`,
         "Restart"
       ).then(choice => {
         if (choice === "Restart") {
@@ -86,12 +85,12 @@ export class MCPLifecycleManager implements vscode.Disposable {
       await this.start(this.currentWorkspace, 60000);
       this.logger.info("MCP server restarted successfully after crash");
       vscode.window.showInformationMessage(
-        "Portcullis server restarted automatically after unexpected exit."
+        "Portcullis: Server restarted automatically after unexpected exit."
       );
     } catch (error) {
       this.logger.error("Failed to restart MCP server after crash", error);
       vscode.window.showErrorMessage(
-        `Failed to restart Portcullis server: ${error instanceof Error ? error.message : 'Unknown error'}`
+        `Portcullis: Failed to restart server: ${error instanceof Error ? error.message : 'Unknown error'}`
       );
     }
   }

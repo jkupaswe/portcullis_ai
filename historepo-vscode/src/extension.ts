@@ -126,18 +126,18 @@ export async function activate(
 
       if (job.status.state === "completed") {
         vscode.window.showInformationMessage(
-          `✅ Portcullis analysis complete! Analyzed ${
+          `Portcullis: ${
             job.status.message || "repository"
           }.`
         );
         contextManager.setContext(CONTEXT_KEYS.HAS_ANALYSIS, true);
       } else if (job.status.state === "failed") {
         vscode.window.showErrorMessage(
-          `❌ Portcullis analysis failed: ${job.status.error || "Unknown error"}`
+          `Portcullis: ${job.status.error || "Unknown error"}`
         );
       } else if (job.status.state === "cancelled") {
         vscode.window.showInformationMessage(
-          `🛑 Analysis job cancelled.`
+          `Portcullis: Analysis cancelled.`
         );
       }
       const hasActiveJobs = (jobManager?.getActiveJobs().length ?? 0) > 0;
@@ -180,7 +180,7 @@ export async function activate(
               // Delay slightly to not overwhelm user on first load
               setTimeout(() => {
                 vscode.window.showInformationMessage(
-                  '🏰 Portcullis MCP server configured! If tools are not available, go to Cursor Settings → MCP and enable "portcullis-ai-guardrails".',
+                  'Portcullis: Portcullis MCP server configured! If tools are not available, go to Cursor Settings → MCP and enable "portcullis-ai-guardrails".',
                   'Open Settings',
                   'Got it'
                 ).then(choice => {
@@ -229,7 +229,8 @@ export async function activate(
             // Show a non-blocking warning that explains the situation
             const errorMessage = analysisError instanceof Error ? analysisError.message : String(analysisError);
             vscode.window.showWarningMessage(
-              `Portcullis: Auto-analysis could not start. You can manually trigger analysis later. Details: ${errorMessage.substring(0, 100)}`,
+              "Portcullis: Auto-analysis could not start. You can manually trigger analysis later.",
+              { detail: errorMessage.substring(0, 100), modal: false },
               "View Logs"
             ).then(choice => {
               if (choice === "View Logs") {
@@ -253,7 +254,7 @@ export async function activate(
         });
 
         const choice = await vscode.window.showErrorMessage(
-          "Portcullis failed to start the analysis server. The extension will have limited functionality.",
+          "Portcullis: Failed to start the analysis server. The extension will have limited functionality.",
           "View Logs",
           "Retry",
           "Dismiss"
@@ -275,7 +276,7 @@ export async function activate(
               workspaceRoot: workspaceRoot,
             });
             vscode.window.showErrorMessage(
-              "Retry failed. Check the Output panel for details."
+              "Portcullis: Retry failed. Check the Output panel for more details."
             );
           }
         }
@@ -284,13 +285,13 @@ export async function activate(
     }
 
     logger.info("Portcullis extension activated successfully!");
-    vscode.window.showInformationMessage("🏰 Portcullis extension activated!");
+    vscode.window.showInformationMessage("Portcullis: Extension activated successfully!");
   } catch (error) {
     console.error("🏰 PORTCULLIS: Activation failed!", error);
     logger?.error("Extension activation failed, running in degraded mode", error);
     telemetry.error("activation_failed", "extension");
     vscode.window.showWarningMessage(
-      "Portcullis loaded with limited functionality. Check the Output panel for details.",
+      "Portcullis: Extension loaded with limited functionality. Check the Output panel for more details.",
       "View Logs"
     ).then((choice) => {
       if (choice === "View Logs") {
