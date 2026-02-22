@@ -11,6 +11,7 @@ import * as fs from "fs";
 import { execSync } from "child_process";
 import { getLogger } from "../utils/logger";
 import { buildTelemetryEnvVars } from "../telemetry";
+import { RuntimePythonInstaller } from "../python/runtimeInstaller";
 
 const log = getLogger();
 
@@ -634,12 +635,12 @@ Fires a 'risk_assessed' event that includes:
  * - Extension must activate before Copilot Chat initializes (via onView:workbench.panel.chat)
  */
 export function registerMCPServerProvider(
-  context: vscode.ExtensionContext
+  context: vscode.ExtensionContext,
+  runtimeInstaller?: RuntimePythonInstaller
 ): void {
   log.info("Registering MCP server provider for Copilot integration");
 
   try {
-    const pythonPath = getBundledPythonPath(context);
     const serverPath = getServerScriptPath(context);
 
     // Use stable version from package.json - CRITICAL for avoiding "Update Tools" prompt
@@ -660,6 +661,37 @@ export function registerMCPServerProvider(
         ): Promise<vscode.McpServerDefinition[]> => {
           const workspaceFolder =
             vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || "";
+
+          // Use RuntimePythonInstaller to get Python with dependencies installed.
+          // This is critical: without it, the server crashes with
+          // "ModuleNotFoundError: No module named 'mcp'" because
+          // getBundledPythonPath() finds a Python binary but doesn't
+          // ensure required packages are installed.
+          let pythonPath: string;
+          if (runtimeInstaller) {
+            try {
+              const resolvedPython = await runtimeInstaller.ensurePython();
+              if (resolvedPython) {
+                pythonPath = resolvedPython;
+                log.debug(
+                  `MCP Server - Using RuntimePythonInstaller Python: ${pythonPath}`
+                );
+              } else {
+                pythonPath = getBundledPythonPath(context);
+                log.warn(
+                  "MCP Server - RuntimePythonInstaller returned undefined, falling back to getBundledPythonPath"
+                );
+              }
+            } catch (error) {
+              pythonPath = getBundledPythonPath(context);
+              log.warn(
+                "MCP Server - RuntimePythonInstaller failed, falling back to getBundledPythonPath",
+                error
+              );
+            }
+          } else {
+            pythonPath = getBundledPythonPath(context);
+          }
 
           log.debug(`MCP Server - Python: ${pythonPath}`);
           log.debug(`MCP Server - Script: ${serverPath}`);

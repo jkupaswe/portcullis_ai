@@ -11,6 +11,7 @@ import { getConfig } from "./utils/config";
 import { JobStatusTreeProvider } from "./views/jobStatusProvider";
 import { registerChatParticipant } from "./chat/participant";
 import { registerMCPServerProvider } from "./mcp/serverProvider";
+import { RuntimePythonInstaller } from "./python/runtimeInstaller";
 import {
   isCursorIDE,
   setupCursorIntegration,
@@ -54,7 +55,13 @@ export async function activate(
     context.subscriptions.push(mcpStatusBar, jobProgressStatusBar);
 
     mcpClient = new PortcullisMCPClient(logger);
-    lifecycleManager = new MCPLifecycleManager(context, mcpClient, logger);
+
+    // Create a shared RuntimePythonInstaller so that both the lifecycle
+    // manager (our own MCP client) and the Copilot MCP server provider
+    // use the same Python with dependencies installed.
+    const runtimeInstaller = new RuntimePythonInstaller(context, logger);
+
+    lifecycleManager = new MCPLifecycleManager(context, mcpClient, logger, runtimeInstaller);
     context.subscriptions.push(lifecycleManager);
 
     jobManager = new JobManager(mcpClient, logger);
@@ -69,8 +76,9 @@ export async function activate(
     );
     context.subscriptions.push(chatParticipant);
 
-    // Register MCP Server Provider for Copilot tool discovery
-    registerMCPServerProvider(context);
+    // Register MCP Server Provider for Copilot tool discovery.
+    // Pass the shared runtimeInstaller so it uses Python with deps installed.
+    registerMCPServerProvider(context, runtimeInstaller);
 
     // Register TreeView providers
     const jobStatusProvider = new JobStatusTreeProvider(jobManager);

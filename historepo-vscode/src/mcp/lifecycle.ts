@@ -19,9 +19,11 @@ export class MCPLifecycleManager implements vscode.Disposable {
   constructor(
     private context: vscode.ExtensionContext,
     private client: PortcullisMCPClient,
-    private logger: Logger
+    private logger: Logger,
+    runtimeInstaller?: RuntimePythonInstaller
   ) {
-    this.runtimeInstaller = new RuntimePythonInstaller(context, logger);
+    this.runtimeInstaller =
+      runtimeInstaller ?? new RuntimePythonInstaller(context, logger);
 
     // Listen for unexpected server exits and auto-restart
     this.client.onUnexpectedExit((code, signal) => {
