@@ -327,14 +327,36 @@ function downloadFile(url: string, destPath: string): Promise<void> {
 }
 
 /**
+ * Get the path to the portcullis venv Python binary (if it exists).
+ * The venv is created by `portcullis install` for PEP 668 systems.
+ */
+function getVenvPythonPath(): string {
+  const isWindows = process.platform === 'win32';
+  const venvDir = path.join(os.homedir(), '.portcullis', 'venv');
+  return isWindows
+    ? path.join(venvDir, 'Scripts', 'python.exe')
+    : path.join(venvDir, 'bin', 'python3');
+}
+
+/**
  * Find a suitable Python installation that meets version requirements.
  *
  * Resolution order:
+ *   0. Portcullis venv (created by `portcullis install` for PEP 668 systems)
  *   1. System Python 3.10+ (PYTHON_CANDIDATES)
  *   2. Bundled Python runtime (pre-installed in python/runtime/)
  *   3. Download Python runtime on-demand from python-build-standalone
  */
 export async function findSuitablePython(): Promise<PythonInfo | undefined> {
+  // 0. Try portcullis venv first — deps are installed here on PEP 668 systems
+  const venvPython = getVenvPythonPath();
+  if (fs.existsSync(venvPython)) {
+    const info = checkPythonVersion(venvPython);
+    if (info && meetsVersionRequirement(info.version)) {
+      return { ...info, isSystem: false };
+    }
+  }
+
   // 1. Try system Python first
   for (const candidate of PYTHON_CANDIDATES) {
     const pythonInfo = checkPythonVersion(candidate);

@@ -214,23 +214,39 @@ export class PortcullisMCPServer {
     process.stdin.pipe(this.pythonProcess.stdin!);
     this.pythonProcess.stdout!.pipe(process.stdout);
 
-    // Forward stderr (for debugging/logging)
+    // Always forward stderr — MCP protocol uses stdout/stdin,
+    // stderr is the only channel for diagnostics and crash output.
+    // Capture recent lines for the startup log in case of early crash.
+    const recentStderr: string[] = [];
     this.pythonProcess.stderr!.on('data', (data: Buffer) => {
-      if (options.verbose) {
-        process.stderr.write(data);
-      }
+      process.stderr.write(data);
+      const lines = data.toString().split('\n').filter(Boolean);
+      recentStderr.push(...lines);
+      // Keep only the last 50 lines
+      if (recentStderr.length > 50) recentStderr.splice(0, recentStderr.length - 50);
     });
 
-    // Handle process exit
+    // Handle process exit — MUST propagate to Node.js process.
+    // If the Python server crashes, the Node.js proxy must also exit
+    // so Codex CLI knows the server is dead (otherwise it hangs until
+    // startup_timeout_sec and reports "internal server error").
     this.pythonProcess.on('exit', (code, signal) => {
       this.isRunning = false;
       slog.log(`Python process exited: code=${code}, signal=${signal}`);
-      slog.flush();
-      if (options.verbose) {
-        console.error(
-          `[portcullis] Server exited with code ${code}, signal ${signal}`
-        );
+      if (recentStderr.length > 0) {
+        slog.log(`Last stderr:\n${recentStderr.slice(-10).join('\n')}`);
       }
+      slog.flush();
+      if (code !== 0 && code !== null) {
+        console.error(
+          `[portcullis] Server exited with code ${code}`
+        );
+        process.exit(code);
+      }
+      if (signal) {
+        console.error(`[portcullis] Server killed by signal ${signal}`);
+      }
+      process.exit(code ?? 1);
     });
 
     this.pythonProcess.on('error', (error) => {
@@ -238,6 +254,7 @@ export class PortcullisMCPServer {
       slog.log(`Python process error: ${error.message}`);
       slog.flush();
       console.error(`[portcullis] Server error: ${error.message}`);
+      process.exit(1);
     });
 
     // Handle SIGINT/SIGTERM for graceful shutdown
