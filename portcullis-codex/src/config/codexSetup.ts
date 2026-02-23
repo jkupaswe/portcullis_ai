@@ -47,34 +47,39 @@ export async function isCodexConfigured(): Promise<boolean> {
 }
 
 /**
- * Check whether the `portcullis` binary is reachable in PATH.
- * When the package is installed globally (npm install -g) or linked
- * (npm link), the binary is available directly.  npx v7+ does NOT
- * resolve globally-linked scoped packages, so calling the binary
- * directly is more reliable.
+ * Resolve the absolute path to the `portcullis` binary.
+ * Using an absolute path is critical because Codex CLI may spawn the
+ * MCP server with a different PATH than the user's terminal (e.g. nvm
+ * users, custom npm prefix, etc.).  A bare `portcullis` would fail.
+ *
+ * Falls back to `npx -y @portcullis-ai/codex-cli` if the binary
+ * cannot be resolved.
  */
-function isPortcullisBinaryInPath(): boolean {
+function resolvePortcullisBinaryPath(): string | null {
   try {
     const cmd = process.platform === 'win32' ? 'where' : 'which';
-    execFileSync(cmd, ['portcullis'], { stdio: 'pipe', timeout: 5000 });
-    return true;
+    return execFileSync(cmd, ['portcullis'], {
+      stdio: 'pipe',
+      timeout: 5000,
+      encoding: 'utf-8',
+    }).trim().split('\n')[0]; // 'where' on Windows may return multiple lines
   } catch {
-    return false;
+    return null;
   }
 }
 
 /**
  * Generate the Portcullis MCP server configuration for config.toml.
  *
- * Uses the `portcullis` binary directly when available (npm link or
- * global install).  Falls back to `npx -y @portcullis-ai/codex-cli` for
- * on-demand resolution from the npm registry.
+ * Uses the absolute path to the `portcullis` binary when available
+ * (npm install -g or npm link).  Falls back to `npx -y` for on-demand
+ * resolution from the npm registry.
  */
 function generatePortcullisConfig(): string {
-  const useBinary = isPortcullisBinaryInPath();
+  const binaryPath = resolvePortcullisBinaryPath();
 
-  const command = useBinary ? 'portcullis' : 'npx';
-  const args = useBinary
+  const command = binaryPath ?? 'npx';
+  const args = binaryPath
     ? '["serve"]'
     : '["-y", "@portcullis-ai/codex-cli", "serve"]';
 
@@ -307,9 +312,9 @@ export async function setupCommand(options: SetupOptions): Promise<void> {
   try {
     await setupCodexConfig(options);
 
-    const useBinary = isPortcullisBinaryInPath();
+    const binaryPath = resolvePortcullisBinaryPath();
     console.log(`   ✓ Added [mcp_servers.portcullis-ai-guardrails] to config.toml`);
-    console.log(`   ✓ Launch strategy: ${useBinary ? 'portcullis serve (binary)' : 'npx @portcullis-ai/codex-cli serve (registry)'}`);
+    console.log(`   ✓ Launch strategy: ${binaryPath ? `${binaryPath} serve (absolute path)` : 'npx @portcullis-ai/codex-cli serve (registry)'}`);
     console.log(`   ✓ Config path: ${configPath}`);
 
     if (options.skipAgent) {
