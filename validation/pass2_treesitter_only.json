@@ -1,0 +1,1425 @@
+{
+  "pass": "Pass 2: Tree-sitter Only",
+  "symbols": [
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "SCIPSymbolRole",
+      "type": "class",
+      "line": 91
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "is_definition",
+      "type": "function",
+      "line": 101
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "is_reference",
+      "type": "function",
+      "line": 106
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "is_method_or_function_symbol",
+      "type": "function",
+      "line": 111
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "is_class_symbol",
+      "type": "function",
+      "line": 142
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "canonicalize_scip_id",
+      "type": "function",
+      "line": 149
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "is_architectural_symbol",
+      "type": "function",
+      "line": 181
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "DependencyTracker",
+      "type": "class",
+      "line": 195
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 207,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_get_name_resolver",
+      "type": "method",
+      "line": 230,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "build_graph_at_commit",
+      "type": "method",
+      "line": 242,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_build_graph_from_index",
+      "type": "method",
+      "line": 283,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_emit_containment_edges",
+      "type": "method",
+      "line": 836,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_emit_override_edges",
+      "type": "method",
+      "line": 936,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_find_enclosing_definition",
+      "type": "method",
+      "line": 1000,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_make_module_symbol_id",
+      "type": "method",
+      "line": 1028,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_resolve_binding_to_scip_id",
+      "type": "method",
+      "line": 1036,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_detect_source_roots",
+      "type": "method",
+      "line": 1076,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_resolve_relative_import",
+      "type": "method",
+      "line": 1128,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_determine_dependency_type_from_target",
+      "type": "method",
+      "line": 1166,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_extract_display_name",
+      "type": "method",
+      "line": 1191,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_find_enclosing_source_symbol",
+      "type": "method",
+      "line": 1196,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_extract_project_root",
+      "type": "method",
+      "line": 1218,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_is_local_project_symbol",
+      "type": "method",
+      "line": 1243,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_determine_category_from_scip",
+      "type": "method",
+      "line": 1294,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_determine_visibility",
+      "type": "method",
+      "line": 1349,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_determine_dependency_type",
+      "type": "method",
+      "line": 1395,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_determine_dependency_type_enhanced",
+      "type": "method",
+      "line": 1411,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_extract_module_path",
+      "type": "method",
+      "line": 1451,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_build_qualified_name",
+      "type": "method",
+      "line": 1489,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "predict_impact",
+      "type": "method",
+      "line": 1504,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "get_coupling_metrics",
+      "type": "method",
+      "line": 1531,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "track_dependency_evolution",
+      "type": "method",
+      "line": 1549,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "build_graph_at_commit_legacy",
+      "type": "method",
+      "line": 1568,
+      "class": "DependencyTracker"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "CouplingMetrics",
+      "type": "class",
+      "line": 52
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "ImpactAnalysis",
+      "type": "class",
+      "line": 66
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "DependencyEdge",
+      "type": "class",
+      "line": 80
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "RustworkxDependencyGraph",
+      "type": "class",
+      "line": 89
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 110,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "total_nodes",
+      "type": "method",
+      "line": 151,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "total_edges",
+      "type": "method",
+      "line": 158,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "inheritance_edge_count",
+      "type": "method",
+      "line": 165,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_is_external_symbol",
+      "type": "method",
+      "line": 171,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "add_symbol",
+      "type": "method",
+      "line": 207,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "update_symbol",
+      "type": "method",
+      "line": 263,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "add_dependency",
+      "type": "method",
+      "line": 318,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_add_to_inheritance_graph",
+      "type": "method",
+      "line": 374,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_subclasses",
+      "type": "method",
+      "line": 414,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_inheritance_depth",
+      "type": "method",
+      "line": 475,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_contained_symbols",
+      "type": "method",
+      "line": 508,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_container",
+      "type": "method",
+      "line": 541,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_overrides",
+      "type": "method",
+      "line": 567,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_overridden_method",
+      "type": "method",
+      "line": 597,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_class_methods",
+      "type": "method",
+      "line": 620,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_public_api_surface",
+      "type": "method",
+      "line": 633,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "build_package_graph",
+      "type": "method",
+      "line": 650,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "package_count",
+      "type": "method",
+      "line": 740,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "package_edge_count",
+      "type": "method",
+      "line": 747,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_package_for_file",
+      "type": "method",
+      "line": 753,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_package_for_symbol",
+      "type": "method",
+      "line": 757,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_package_info",
+      "type": "method",
+      "line": 764,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_package_dependencies",
+      "type": "method",
+      "line": 768,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_package_dependents",
+      "type": "method",
+      "line": 803,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_symbols_in_package",
+      "type": "method",
+      "line": 838,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "iter_packages",
+      "type": "method",
+      "line": 847,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "iter_package_dependencies",
+      "type": "method",
+      "line": 852,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "has_symbol",
+      "type": "method",
+      "line": 871,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_symbol",
+      "type": "method",
+      "line": 875,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "remove_symbol",
+      "type": "method",
+      "line": 887,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "remove_dependency",
+      "type": "method",
+      "line": 930,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "has_dependency",
+      "type": "method",
+      "line": 975,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_display_name",
+      "type": "method",
+      "line": 990,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_extract_display_name",
+      "type": "method",
+      "line": 997,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_dependents",
+      "type": "method",
+      "line": 1002,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_transitive_dependents",
+      "type": "method",
+      "line": 1016,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_dependencies",
+      "type": "method",
+      "line": 1042,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_centrality",
+      "type": "method",
+      "line": 1056,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "find_hotspots",
+      "type": "method",
+      "line": 1086,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "find_circular_dependencies",
+      "type": "method",
+      "line": 1131,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "analyze_impact",
+      "type": "method",
+      "line": 1162,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_coupling_metrics",
+      "type": "method",
+      "line": 1230,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_dependency_insights",
+      "type": "method",
+      "line": 1291,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "iter_symbols",
+      "type": "method",
+      "line": 1350,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "iter_dependencies",
+      "type": "method",
+      "line": 1363,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_normalize_dependency_type",
+      "type": "method",
+      "line": 1382,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "count_edges_by_type",
+      "type": "method",
+      "line": 1394,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "to_dict",
+      "type": "method",
+      "line": 1425,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "from_dict",
+      "type": "method",
+      "line": 1509,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "to_dependency_graph",
+      "type": "method",
+      "line": 1573,
+      "class": "RustworkxDependencyGraph"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "create_dependency_graph",
+      "type": "function",
+      "line": 1619
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "SymbolType",
+      "type": "class",
+      "line": 32
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "PythonSCIPExtractor",
+      "type": "class",
+      "line": 49
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_get_config",
+      "type": "method",
+      "line": 52,
+      "class": "PythonSCIPExtractor"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "get_language",
+      "type": "method",
+      "line": 63,
+      "class": "PythonSCIPExtractor"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_get_install_instructions",
+      "type": "method",
+      "line": 66,
+      "class": "PythonSCIPExtractor"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_is_exported",
+      "type": "method",
+      "line": 69,
+      "class": "PythonSCIPExtractor"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_determine_symbol_type",
+      "type": "method",
+      "line": 88,
+      "class": "PythonSCIPExtractor"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "index_files",
+      "type": "method",
+      "line": 121,
+      "class": "PythonSCIPExtractor"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_index_files_with_tree_sitter",
+      "type": "method",
+      "line": 240,
+      "class": "PythonSCIPExtractor"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "PythonSCIPExtractorWithFallback",
+      "type": "class",
+      "line": 293
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 299,
+      "class": "PythonSCIPExtractorWithFallback"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_get_tree_sitter_fallback",
+      "type": "method",
+      "line": 303,
+      "class": "PythonSCIPExtractorWithFallback"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "index_repository",
+      "type": "method",
+      "line": 313,
+      "class": "PythonSCIPExtractorWithFallback"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_index_with_tree_sitter",
+      "type": "method",
+      "line": 381,
+      "class": "PythonSCIPExtractorWithFallback"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "index_file",
+      "type": "method",
+      "line": 465,
+      "class": "PythonSCIPExtractorWithFallback"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_symbols_to_document",
+      "type": "method",
+      "line": 494,
+      "class": "PythonSCIPExtractorWithFallback"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_extract_all_symbol_snapshots",
+      "type": "method",
+      "line": 632,
+      "class": "PythonSCIPExtractorWithFallback"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "SyntacticContext",
+      "type": "class",
+      "line": 46
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_init_language_registry",
+      "type": "function",
+      "line": 78
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "ParsedFile",
+      "type": "class",
+      "line": 122
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "FileASTCache",
+      "type": "class",
+      "line": 129
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 142,
+      "class": "FileASTCache"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "get_or_parse",
+      "type": "method",
+      "line": 154,
+      "class": "FileASTCache"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "evict",
+      "type": "method",
+      "line": 231,
+      "class": "FileASTCache"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "clear",
+      "type": "method",
+      "line": 237,
+      "class": "FileASTCache"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "classify_syntactic_context",
+      "type": "function",
+      "line": 323
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "resolve_edge_type",
+      "type": "function",
+      "line": 537
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_is_callee_position",
+      "type": "function",
+      "line": 597
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_is_callee_qualifier",
+      "type": "function",
+      "line": 614
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_is_descendant_of",
+      "type": "function",
+      "line": 643
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_is_lhs_of_assignment",
+      "type": "function",
+      "line": 653
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "log_classification_distribution",
+      "type": "function",
+      "line": 669
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "ScopeResolution",
+      "type": "class",
+      "line": 733
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "resolve_enclosing_scope",
+      "type": "function",
+      "line": 739
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "BreakingChangeDetector",
+      "type": "class",
+      "line": 24
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 48,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_find_all_dependents",
+      "type": "method",
+      "line": 53,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_find_transitive_dependents",
+      "type": "method",
+      "line": 70,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_get_affected_files",
+      "type": "method",
+      "line": 102,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_calculate_risk_level",
+      "type": "method",
+      "line": 123,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_generate_explanation",
+      "type": "method",
+      "line": 157,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_generate_suggestions",
+      "type": "method",
+      "line": 190,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_generate_historical_context",
+      "type": "method",
+      "line": 229,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_generate_alert_id",
+      "type": "method",
+      "line": 253,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "get_alerts",
+      "type": "method",
+      "line": 258,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "get_critical_alerts",
+      "type": "method",
+      "line": 262,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_detect_breaking_in_delta",
+      "type": "method",
+      "line": 269,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_is_architectural_symbol",
+      "type": "method",
+      "line": 393,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_is_breaking_signature_change",
+      "type": "method",
+      "line": 397,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_extract_params",
+      "type": "method",
+      "line": 427,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_count_dependents",
+      "type": "method",
+      "line": 461,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_calculate_deletion_risk",
+      "type": "method",
+      "line": 469,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_calculate_signature_change_risk",
+      "type": "method",
+      "line": 484,
+      "class": "BreakingChangeDetector"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_compute_signature_diff",
+      "type": "method",
+      "line": 499,
+      "class": "BreakingChangeDetector"
+    }
+  ],
+  "cross_file_edges": [
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "syntactic_context_classifier",
+      "source_line": 35,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "syntactic_context_classifier",
+      "relationship": "import"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 46,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "graph",
+      "relationship": "import"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "create_dependency_graph",
+      "source_line": 273,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "create_dependency_graph",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "create_dependency_graph",
+      "source_line": 305,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "create_dependency_graph",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "FileASTCache",
+      "source_line": 316,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "FileASTCache",
+      "relationship": "instantiation"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "self._extract_display_name",
+      "source_line": 364,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "_extract_display_name",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.add_symbol",
+      "source_line": 372,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_symbol",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "ast_cache.get_or_parse",
+      "source_line": 406,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "get_or_parse",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "ast_cache.evict",
+      "source_line": 629,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "evict",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "ast_cache.get_or_parse",
+      "source_line": 695,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "get_or_parse",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "resolve_enclosing_scope",
+      "source_line": 699,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "resolve_enclosing_scope",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "classify_syntactic_context",
+      "source_line": 733,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "classify_syntactic_context",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "resolve_edge_type",
+      "source_line": 736,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "resolve_edge_type",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.get_symbol",
+      "source_line": 750,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.get_symbol",
+      "source_line": 757,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph._extract_display_name",
+      "source_line": 762,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "_extract_display_name",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.add_dependency",
+      "source_line": 772,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_dependency",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "ast_cache.clear",
+      "source_line": 783,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "clear",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.build_package_graph",
+      "source_line": 815,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "build_package_graph",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.iter_symbols",
+      "source_line": 869,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "iter_symbols",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.has_symbol",
+      "source_line": 883,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "has_symbol",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.get_symbol",
+      "source_line": 887,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.add_dependency",
+      "source_line": 911,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_dependency",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.iter_symbols",
+      "source_line": 961,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "iter_symbols",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.has_symbol",
+      "source_line": 964,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "has_symbol",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.get_symbol",
+      "source_line": 965,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.get_display_name",
+      "source_line": 967,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_display_name",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.iter_dependencies",
+      "source_line": 976,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "iter_dependencies",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.add_dependency",
+      "source_line": 990,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_dependency",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "self._extract_display_name",
+      "source_line": 1343,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "_extract_display_name",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "self._extract_display_name",
+      "source_line": 1373,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "_extract_display_name",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "self._extract_display_name",
+      "source_line": 1497,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "_extract_display_name",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.analyze_impact",
+      "source_line": 1511,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "analyze_impact",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph.get_coupling_metrics",
+      "source_line": 1536,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_coupling_metrics",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "self.get_coupling_metrics",
+      "source_line": 1558,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_coupling_metrics",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "nx_graph.to_dependency_graph",
+      "source_line": 1574,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "to_dependency_graph",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/graph/dependency_graph.py",
+      "source_symbol": "self._extract_display_name",
+      "source_line": 239,
+      "target_file": "services/temporal/dependency_tracker.py",
+      "target_symbol": "_extract_display_name",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/graph/dependency_graph.py",
+      "source_symbol": "self._subclasses_cache.clear",
+      "source_line": 348,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "clear",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/graph/dependency_graph.py",
+      "source_symbol": "self._extract_display_name",
+      "source_line": 389,
+      "target_file": "services/temporal/dependency_tracker.py",
+      "target_symbol": "_extract_display_name",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/graph/dependency_graph.py",
+      "source_symbol": "self._subclasses_cache.clear",
+      "source_line": 412,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "clear",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/graph/dependency_graph.py",
+      "source_symbol": "self._subclasses_cache.clear",
+      "source_line": 899,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "clear",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/graph/dependency_graph.py",
+      "source_symbol": "self._subclasses_cache.clear",
+      "source_line": 940,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "clear",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/graph/dependency_graph.py",
+      "source_symbol": "self._extract_display_name",
+      "source_line": 995,
+      "target_file": "services/temporal/dependency_tracker.py",
+      "target_symbol": "_extract_display_name",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/graph/dependency_graph.py",
+      "source_symbol": "self._extract_display_name",
+      "source_line": 1167,
+      "target_file": "services/temporal/dependency_tracker.py",
+      "target_symbol": "_extract_display_name",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/scip/python_scip_extractor.py",
+      "source_symbol": "super().__init__",
+      "source_line": 300,
+      "target_file": "services/temporal/dependency_tracker.py",
+      "target_symbol": "__init__",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/scip/python_scip_extractor.py",
+      "source_symbol": "super().__init__",
+      "source_line": 300,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "__init__",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/scip/python_scip_extractor.py",
+      "source_symbol": "super().__init__",
+      "source_line": 300,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "__init__",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/scip/python_scip_extractor.py",
+      "source_symbol": "super().__init__",
+      "source_line": 300,
+      "target_file": "services/temporal/breaking_change_detector.py",
+      "target_symbol": "__init__",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "is_architectural_symbol",
+      "source_line": 16,
+      "target_file": "services/temporal/dependency_tracker.py",
+      "target_symbol": "is_architectural_symbol",
+      "relationship": "import"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "graph.get_dependents",
+      "source_line": 61,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_dependents",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "graph.get_transitive_dependents",
+      "source_line": 79,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_transitive_dependents",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "graph.get_symbol",
+      "source_line": 112,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "call"
+    }
+  ],
+  "stats": {
+    "total_symbols": 144,
+    "total_cross_file_edges": 52,
+    "symbols_per_file": {
+      "services/temporal/dependency_tracker.py": 34,
+      "services/graph/dependency_graph.py": 56,
+      "services/scip/python_scip_extractor.py": 17,
+      "services/graph/syntactic_context_classifier.py": 17,
+      "services/temporal/breaking_change_detector.py": 20
+    },
+    "edges_per_source_file": {
+      "services/temporal/dependency_tracker.py": 36,
+      "services/graph/dependency_graph.py": 8,
+      "services/scip/python_scip_extractor.py": 4,
+      "services/temporal/breaking_change_detector.py": 4
+    }
+  },
+  "limitations": [
+    "Tree-sitter cannot resolve which definition a call targets across files",
+    "Name-based matching may produce false positives for common names",
+    "Dynamic calls, re-exports, and getattr() are missed",
+    "Conditional imports may be partially captured",
+    "Type annotations inside strings (forward refs) are missed"
+  ]
+}

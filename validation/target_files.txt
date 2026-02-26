@@ -1,0 +1,5 @@
+historepo_ai/src/services/temporal/dependency_tracker.py
+historepo_ai/src/services/graph/dependency_graph.py
+historepo_ai/src/services/scip/python_scip_extractor.py
+historepo_ai/src/services/graph/syntactic_context_classifier.py
+historepo_ai/src/services/temporal/breaking_change_detector.py
