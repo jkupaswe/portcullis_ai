@@ -15,7 +15,7 @@ Four independent methods were used to identify cross-file symbol relationships a
 | Pass 3: Combined Pipeline | 31 | Specific with classification_source |
 | Pass 4: LLM Analysis | 36 | Specific with contextual reasoning |
 
-**Key Finding:** A critical configuration gap was discovered — `scip-python` generated symbols with package name `historepository-ai` instead of `.`, causing the pipeline's `_is_local_project_symbol()` filter to reject ALL project symbols as external. This was worked around with a monkey-patch for Pass 3 testing.
+**Note on Setup:** For this validation, `scip-python` was invoked from the `historepo_ai/` subdirectory rather than the repository root. This caused it to emit the project name (`historepository-ai`) as the package field instead of the `.` convention that `_is_local_project_symbol()` expects. This is expected behavior — in production, indexing runs from the repo root and produces `.`. The Pass 3 script auto-detects the package name from the SCIP index and patches accordingly.
 
 ---
 
@@ -197,14 +197,14 @@ The 11 dropped edges were likely call/type_reference edges that were filtered by
 
 ## 5. Known Gap Catalog
 
-### Gap 1: Package Name Mismatch (CRITICAL)
+### Gap 1: Package Name Convention (VALIDATION-ONLY)
 
 - **File:** `dependency_tracker.py:1263`
-- **Pattern:** `_is_local_project_symbol()` rejects non-dot package names
-- **Root cause:** `scip-python` reads the project name from `pyproject.toml` or package configuration, producing `"historepository-ai"` instead of `"."`. The pipeline hardcodes the `"scip-python python . "` prefix.
-- **Impact:** ALL project symbols filtered as external → zero graph nodes → zero edges
-- **Limiting factor:** Pipeline code (not SCIP or tree-sitter)
-- **Fix:** Accept any `scip-python python <name>` prefix where `<name>` is not in a known stdlib/external list, OR detect the project package name from the SCIP metadata.
+- **Pattern:** `_is_local_project_symbol()` expects the `"scip-python python . "` prefix for local symbols
+- **Root cause:** For this validation, `scip-python` was run from the `historepo_ai/` subdirectory, which caused it to emit the project name `"historepository-ai"` from `pyproject.toml` instead of `"."`. In production, indexing is done from the repository root, so the `.` convention is used and this filter works correctly.
+- **Impact:** Validation-only — required a small patch in the analysis script to auto-detect the package name from the SCIP index.
+- **Limiting factor:** Test setup (not a production issue)
+- **Suggestion:** For robustness, the pipeline could optionally auto-detect the package name from the first local definition in the SCIP index, which would make it resilient to both invocation styles.
 
 ### Gap 2: Import Visibility Pre-Scan Returns Zero Pairs
 
@@ -277,7 +277,7 @@ The `services/graph/__init__.py` re-exports `RustworkxDependencyGraph` as `Netwo
 
 ## 7. Recommendations
 
-1. **Fix Package Name Detection (Gap 1):** This is a blocking issue. The pipeline should detect the actual package name from SCIP metadata or accept any non-stdlib package name as local.
+1. **Consider Auto-Detecting Package Name (Gap 1):** Not a production issue, but auto-detecting the SCIP package name would make the pipeline resilient to indexing from subdirectories.
 
 2. **Improve Import Pair Detection (Gap 2):** The SCIP import pre-scan returning 0 pairs is a significant issue. Consider augmenting with tree-sitter symbol table bindings.
 

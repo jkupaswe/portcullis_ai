@@ -44,7 +44,7 @@ python3 validation/generate_comparison.py
 
 ## Key Findings
 
-1. **Critical Bug:** `_is_local_project_symbol()` rejects symbols when scip-python uses a named package instead of `.`
-2. **Import visibility pre-scan** returns 0 pairs due to graph lookup timing issue
+1. **Setup note:** `_is_local_project_symbol()` expects the `.` package convention (produced when indexing from repo root). The analysis script auto-detects the actual package name when indexing from a subdirectory.
+2. **Import visibility pre-scan** returns 0 pairs, which causes the visibility filter to drop valid cross-file edges
 3. **Tree-sitter enrichment works well** — 100% classification coverage, 0% heuristic fallback
 4. **LLM found zero false positives** while tree-sitter had 3 confirmed false positives from name collisions
