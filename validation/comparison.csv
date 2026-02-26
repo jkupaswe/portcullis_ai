@@ -8,115 +8,149 @@ R006,services/scip/python_scip_extractor.py,__init__,300,services/graph/dependen
 R007,services/scip/python_scip_extractor.py,__init__,300,services/graph/syntactic_context_classifier.py,__init__,call,❌,✅,❌,❌,,,,
 R008,services/scip/python_scip_extractor.py,__init__,300,services/temporal/breaking_change_detector.py,__init__,call,❌,✅,❌,❌,,,,
 R009,services/scip/python_scip_extractor.py,__init__,300,services/temporal/dependency_tracker.py,__init__,call,❌,✅,❌,❌,,,FALSE,"FALSE POSITIVE: super().__init__ calls base_scip_extractor.SCIPExtractor.__init__, not dependency_tracker.__init__. Tree-sitter name matching error."
-R010,services/temporal/breaking_change_detector.py,_find_all_dependents,61,services/graph/dependency_graph.py,get_dependents,call,✅,✅,❌,✅,,,TRUE,Line 61: return graph.get_dependents(symbol_id)
-R011,services/temporal/breaking_change_detector.py,_get_affected_files,112,services/graph/dependency_graph.py,get_symbol,call,✅,✅,❌,✅,,,TRUE,Line 112: sym_data = graph.get_symbol(symbol_id)
-R012,services/temporal/breaking_change_detector.py,_find_transitive_dependents,79,services/graph/dependency_graph.py,get_transitive_dependents,call,✅,✅,❌,✅,,,TRUE,Line 79: return graph.get_transitive_dependents(...)
-R013,services/temporal/breaking_change_detector.py,module_level_import,15,services/graph/dependency_graph.py,NetworkXDependencyGraph,import,✅,❌,❌,✅,,,TRUE,Line 15: from services.graph import NetworkXDependencyGraph
-R014,services/temporal/breaking_change_detector.py,NetworkXDependencyGraph,15,services/graph/dependency_graph.py,NetworkXDependencyGraph,reference,✅,❌,❌,❌,,,,
-R015,services/temporal/breaking_change_detector.py,get_dependents,61,services/graph/dependency_graph.py,get_dependents,reference,✅,❌,❌,❌,,,,
-R016,services/temporal/breaking_change_detector.py,get_symbol,112,services/graph/dependency_graph.py,get_symbol,reference,✅,❌,❌,❌,,,,
-R017,services/temporal/breaking_change_detector.py,get_transitive_dependents,79,services/graph/dependency_graph.py,get_transitive_dependents,reference,✅,❌,❌,❌,,,,
-R018,services/temporal/breaking_change_detector.py,_find_transitive_dependents,56,services/graph/dependency_graph.py,NetworkXDependencyGraph,type_reference,✅,❌,❌,✅,,,TRUE,"Lines 56,73,105: Union[DependencyGraph, NetworkXDependencyGraph] type hints"
-R019,services/temporal/breaking_change_detector.py,module_level_import,16,services/temporal/dependency_tracker.py,ARCHITECTURAL_CATEGORIES,import,✅,❌,❌,✅,,,TRUE,Line 16: from ...dependency_tracker import ARCHITECTURAL_CATEGORIES
-R020,services/temporal/breaking_change_detector.py,breaking_change_detector`/__init__,16,services/temporal/dependency_tracker.py,is_architectural_symbol,import,✅,✅,✅,✅,import,tree_sitter,TRUE,Line 16: from ...dependency_tracker import is_architectural_symbol
-R021,services/temporal/breaking_change_detector.py,ARCHITECTURAL_CATEGORIES,16,services/temporal/dependency_tracker.py,ARCHITECTURAL_CATEGORIES,reference,✅,❌,❌,❌,,,,
-R022,services/temporal/breaking_change_detector.py,is_architectural_symbol,16,services/temporal/dependency_tracker.py,is_architectural_symbol,reference,✅,❌,❌,❌,,,,
-R023,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,package_count,argument,❌,❌,✅,❌,argument,tree_sitter,,
-R024,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,package_edge_count,argument,❌,❌,✅,❌,argument,tree_sitter,,
-R025,services/temporal/dependency_tracker.py,_build_graph_from_index,364,services/graph/dependency_graph.py,_extract_display_name,call,✅,✅,✅,❌,call,tree_sitter,,"SCIP found as generic ""reference""."
-R026,services/temporal/dependency_tracker.py,_build_graph_from_index,772,services/graph/dependency_graph.py,add_dependency,call,✅,✅,✅,✅,call,tree_sitter,TRUE,Line 772: graph.add_dependency(...)
-R027,services/temporal/dependency_tracker.py,_build_graph_from_index,372,services/graph/dependency_graph.py,add_symbol,call,✅,✅,✅,✅,call,tree_sitter,TRUE,Line 372: graph.add_symbol(...)
-R028,services/temporal/dependency_tracker.py,analyze_impact,1511,services/graph/dependency_graph.py,analyze_impact,call,✅,✅,✅,✅,call,tree_sitter,,"SCIP found as generic ""reference""."
-R029,services/temporal/dependency_tracker.py,_build_graph_from_index,815,services/graph/dependency_graph.py,build_package_graph,call,✅,✅,✅,✅,call,tree_sitter,,"SCIP found as generic ""reference""."
-R030,services/temporal/dependency_tracker.py,create_dependency_graph,273,services/graph/dependency_graph.py,create_dependency_graph,call,✅,✅,✅,✅,call,tree_sitter,TRUE,Line 305: graph = create_dependency_graph(commit_hash=commit_hash)
-R031,services/temporal/dependency_tracker.py,get_coupling_metrics,1536,services/graph/dependency_graph.py,get_coupling_metrics,call,✅,✅,✅,✅,call,tree_sitter,,"SCIP found as generic ""reference""."
-R032,services/temporal/dependency_tracker.py,get_display_name,967,services/graph/dependency_graph.py,get_display_name,call,✅,✅,✅,❌,call,tree_sitter,,"SCIP found as generic ""reference""."
-R033,services/temporal/dependency_tracker.py,_build_graph_from_index,750,services/graph/dependency_graph.py,get_symbol,call,✅,✅,✅,✅,call,tree_sitter,TRUE,Line 750: graph.get_symbol(target_symbol_id)
-R034,services/temporal/dependency_tracker.py,_emit_containment_edges,883,services/graph/dependency_graph.py,has_symbol,call,✅,✅,✅,✅,call,tree_sitter,,"SCIP found as generic ""reference""."
-R035,services/temporal/dependency_tracker.py,_emit_override_edges,976,services/graph/dependency_graph.py,iter_dependencies,call,✅,✅,✅,✅,call,tree_sitter,,"SCIP found as generic ""reference""."
-R036,services/temporal/dependency_tracker.py,_emit_containment_edges,869,services/graph/dependency_graph.py,iter_symbols,call,✅,✅,✅,✅,call,tree_sitter,,"SCIP found as generic ""reference""."
-R037,services/temporal/dependency_tracker.py,build_graph_at_commit_legacy,1574,services/graph/dependency_graph.py,to_dependency_graph,call,✅,✅,✅,✅,call,tree_sitter,,"SCIP found as generic ""reference""."
-R038,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/dependency_graph.py,CouplingMetrics,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 50: from services.graph import CouplingMetrics
-R039,services/temporal/dependency_tracker.py,module_level_import,30,services/graph/dependency_graph.py,EdgeType,import,❌,❌,❌,✅,,,,"from models.edge_types import EdgeType - EdgeType is NOT in a target file (it's in models/), so excluded from cross-file edges between targets"
-R040,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/dependency_graph.py,ImpactAnalysis,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 49: from services.graph import ImpactAnalysis
-R041,services/temporal/dependency_tracker.py,module_level_import,46,services/graph/dependency_graph.py,NetworkXDependencyGraph,import,✅,❌,❌,✅,,,TRUE,Line 47: from services.graph import NetworkXDependencyGraph
-R042,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/dependency_graph.py,create_dependency_graph,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 48: from services.graph import create_dependency_graph
-R043,services/temporal/dependency_tracker.py,graph,46,services/graph/dependency_graph.py,graph,import,❌,✅,❌,❌,,,,
-R044,services/temporal/dependency_tracker.py,CouplingMetrics,50,services/graph/dependency_graph.py,CouplingMetrics,reference,✅,❌,❌,❌,,,,
-R045,services/temporal/dependency_tracker.py,ImpactAnalysis,49,services/graph/dependency_graph.py,ImpactAnalysis,reference,✅,❌,❌,❌,,,,
-R046,services/temporal/dependency_tracker.py,NetworkXDependencyGraph,47,services/graph/dependency_graph.py,NetworkXDependencyGraph,reference,✅,❌,❌,❌,,,,
-R047,services/temporal/dependency_tracker.py,_extract_display_name,762,services/graph/dependency_graph.py,_extract_display_name,reference,✅,❌,❌,❌,,,,
-R048,services/temporal/dependency_tracker.py,_symbol_to_idx,543,services/graph/dependency_graph.py,_symbol_to_idx,reference,✅,❌,❌,❌,,,,
-R049,services/temporal/dependency_tracker.py,add_dependency,772,services/graph/dependency_graph.py,add_dependency,reference,✅,❌,❌,❌,,,,
-R050,services/temporal/dependency_tracker.py,add_symbol,372,services/graph/dependency_graph.py,add_symbol,reference,✅,❌,❌,❌,,,,
-R051,services/temporal/dependency_tracker.py,affected_files,1516,services/graph/dependency_graph.py,affected_files,reference,✅,❌,❌,❌,,,,
-R052,services/temporal/dependency_tracker.py,analyze_impact,1511,services/graph/dependency_graph.py,analyze_impact,reference,✅,❌,❌,❌,,,,
-R053,services/temporal/dependency_tracker.py,average_in_degree,1540,services/graph/dependency_graph.py,average_in_degree,reference,✅,❌,❌,❌,,,,
-R054,services/temporal/dependency_tracker.py,average_out_degree,1541,services/graph/dependency_graph.py,average_out_degree,reference,✅,❌,❌,❌,,,,
-R055,services/temporal/dependency_tracker.py,build_package_graph,815,services/graph/dependency_graph.py,build_package_graph,reference,✅,❌,❌,❌,,,,
-R056,services/temporal/dependency_tracker.py,category,378,services/graph/dependency_graph.py,category,reference,✅,❌,❌,❌,,,,
-R057,services/temporal/dependency_tracker.py,classification_source,779,services/graph/dependency_graph.py,classification_source,reference,✅,❌,❌,❌,,,,
-R058,services/temporal/dependency_tracker.py,commit_hash,305,services/graph/dependency_graph.py,commit_hash,reference,✅,❌,❌,❌,,,,
-R059,services/temporal/dependency_tracker.py,create_dependency_graph,48,services/graph/dependency_graph.py,create_dependency_graph,reference,✅,❌,❌,❌,,,,
-R060,services/temporal/dependency_tracker.py,dependency_type,775,services/graph/dependency_graph.py,dependency_type,reference,✅,❌,❌,❌,,,,
-R061,services/temporal/dependency_tracker.py,direct_dependents,1514,services/graph/dependency_graph.py,direct_dependents,reference,✅,❌,❌,❌,,,,
-R062,services/temporal/dependency_tracker.py,file_path,376,services/graph/dependency_graph.py,file_path,reference,✅,❌,❌,❌,,,,
-R063,services/temporal/dependency_tracker.py,get_coupling_metrics,1536,services/graph/dependency_graph.py,get_coupling_metrics,reference,✅,❌,❌,❌,,,,
-R064,services/temporal/dependency_tracker.py,get_display_name,967,services/graph/dependency_graph.py,get_display_name,reference,✅,❌,❌,❌,,,,
-R065,services/temporal/dependency_tracker.py,get_symbol,750,services/graph/dependency_graph.py,get_symbol,reference,✅,❌,❌,❌,,,,
-R066,services/temporal/dependency_tracker.py,has_symbol,883,services/graph/dependency_graph.py,has_symbol,reference,✅,❌,❌,❌,,,,
-R067,services/temporal/dependency_tracker.py,hotspots,1546,services/graph/dependency_graph.py,hotspots,reference,✅,❌,❌,❌,,,,
-R068,services/temporal/dependency_tracker.py,iter_dependencies,976,services/graph/dependency_graph.py,iter_dependencies,reference,✅,❌,❌,❌,,,,
-R069,services/temporal/dependency_tracker.py,iter_symbols,869,services/graph/dependency_graph.py,iter_symbols,reference,✅,❌,❌,❌,,,,
-R070,services/temporal/dependency_tracker.py,kind,375,services/graph/dependency_graph.py,kind,reference,✅,❌,❌,❌,,,,
-R071,services/temporal/dependency_tracker.py,line_number,377,services/graph/dependency_graph.py,line_number,reference,✅,❌,❌,❌,,,,
-R072,services/temporal/dependency_tracker.py,max_in_degree,1542,services/graph/dependency_graph.py,max_in_degree,reference,✅,❌,❌,❌,,,,
-R073,services/temporal/dependency_tracker.py,max_out_degree,1543,services/graph/dependency_graph.py,max_out_degree,reference,✅,❌,❌,❌,,,,
-R074,services/temporal/dependency_tracker.py,module_path,380,services/graph/dependency_graph.py,module_path,reference,✅,❌,❌,❌,,,,
-R075,services/temporal/dependency_tracker.py,most_depended_on,1544,services/graph/dependency_graph.py,most_depended_on,reference,✅,❌,❌,❌,,,,
-R076,services/temporal/dependency_tracker.py,most_dependent,1545,services/graph/dependency_graph.py,most_dependent,reference,✅,❌,❌,❌,,,,
-R077,services/temporal/dependency_tracker.py,name,374,services/graph/dependency_graph.py,name,reference,✅,❌,❌,❌,,,,
-R078,services/temporal/dependency_tracker.py,package_count,818,services/graph/dependency_graph.py,package_count,reference,✅,❌,❌,❌,,,,
-R079,services/temporal/dependency_tracker.py,package_edge_count,819,services/graph/dependency_graph.py,package_edge_count,reference,✅,❌,❌,❌,,,,
-R080,services/temporal/dependency_tracker.py,project_root,382,services/graph/dependency_graph.py,project_root,reference,✅,❌,❌,❌,,,,
-R081,services/temporal/dependency_tracker.py,qualified_name,379,services/graph/dependency_graph.py,qualified_name,reference,✅,❌,❌,❌,,,,
-R082,services/temporal/dependency_tracker.py,risk_level,1517,services/graph/dependency_graph.py,risk_level,reference,✅,❌,❌,❌,,,,
-R083,services/temporal/dependency_tracker.py,risk_score,1518,services/graph/dependency_graph.py,risk_score,reference,✅,❌,❌,❌,,,,
-R084,services/temporal/dependency_tracker.py,source_column,778,services/graph/dependency_graph.py,source_column,reference,✅,❌,❌,❌,,,,
-R085,services/temporal/dependency_tracker.py,source_file,776,services/graph/dependency_graph.py,source_file,reference,✅,❌,❌,❌,,,,
-R086,services/temporal/dependency_tracker.py,source_line,777,services/graph/dependency_graph.py,source_line,reference,✅,❌,❌,❌,,,,
-R087,services/temporal/dependency_tracker.py,source_symbol,773,services/graph/dependency_graph.py,source_symbol,reference,✅,❌,❌,❌,,,,
-R088,services/temporal/dependency_tracker.py,symbol_id,373,services/graph/dependency_graph.py,symbol_id,reference,✅,❌,❌,❌,,,,
-R089,services/temporal/dependency_tracker.py,target_symbol,774,services/graph/dependency_graph.py,target_symbol,reference,✅,❌,❌,❌,,,,
-R090,services/temporal/dependency_tracker.py,to_dependency_graph,1574,services/graph/dependency_graph.py,to_dependency_graph,reference,✅,❌,❌,❌,,,,
-R091,services/temporal/dependency_tracker.py,total_dependencies,1539,services/graph/dependency_graph.py,total_dependencies,reference,✅,❌,❌,❌,,,,
-R092,services/temporal/dependency_tracker.py,total_symbols,1538,services/graph/dependency_graph.py,total_symbols,reference,✅,❌,❌,❌,,,,
-R093,services/temporal/dependency_tracker.py,transitive_dependents,1515,services/graph/dependency_graph.py,transitive_dependents,reference,✅,❌,❌,❌,,,,
-R094,services/temporal/dependency_tracker.py,visibility,381,services/graph/dependency_graph.py,visibility,reference,✅,❌,❌,❌,,,,
-R095,services/temporal/dependency_tracker.py,__init__,213,services/graph/dependency_graph.py,NetworkXDependencyGraph,type_reference,✅,❌,❌,✅,,,TRUE,"Line 213: Dict[str, NetworkXDependencyGraph] type annotation"
-R096,services/temporal/dependency_tracker.py,classify_syntactic_context,733,services/graph/syntactic_context_classifier.py,classify_syntactic_context,call,✅,✅,✅,✅,call,tree_sitter,TRUE,Line 733: ctx = classify_syntactic_context(...)
-R097,services/temporal/dependency_tracker.py,_build_graph_from_index,783,services/graph/syntactic_context_classifier.py,clear,call,✅,✅,✅,✅,call,tree_sitter,,"ast_cache.clear() - cache cleanup SCIP found as generic ""reference""."
-R098,services/temporal/dependency_tracker.py,_build_graph_from_index,629,services/graph/syntactic_context_classifier.py,evict,call,✅,✅,✅,✅,call,tree_sitter,,"ast_cache.evict() - cache eviction SCIP found as generic ""reference""."
-R099,services/temporal/dependency_tracker.py,_build_graph_from_index,406,services/graph/syntactic_context_classifier.py,get_or_parse,call,✅,✅,✅,✅,call,tree_sitter,,"ast_cache.get_or_parse() - method call on FileASTCache instance SCIP found as generic ""reference""."
-R100,services/temporal/dependency_tracker.py,_build_graph_from_index,736,services/graph/syntactic_context_classifier.py,resolve_edge_type,call,✅,✅,✅,✅,call,tree_sitter,TRUE,"Line 736: edge_type = resolve_edge_type(ctx, ...)"
-R101,services/temporal/dependency_tracker.py,resolve_enclosing_scope,699,services/graph/syntactic_context_classifier.py,resolve_enclosing_scope,call,✅,✅,✅,✅,call,tree_sitter,,"SCIP found as generic ""reference""."
-R102,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/syntactic_context_classifier.py,FileASTCache,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 36: from services.graph.syntactic_context_classifier import ... FileASTCache
-R103,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/syntactic_context_classifier.py,SyntacticContext,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 37: explicitly imported
-R104,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/syntactic_context_classifier.py,classify_syntactic_context,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 38: explicitly imported
-R105,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/syntactic_context_classifier.py,resolve_edge_type,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 39: explicitly imported
-R106,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/syntactic_context_classifier.py,resolve_enclosing_scope,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 40: explicitly imported
-R107,services/temporal/dependency_tracker.py,syntactic_context_classifier,35,services/graph/syntactic_context_classifier.py,syntactic_context_classifier,import,❌,✅,❌,❌,,,,
-R108,services/temporal/dependency_tracker.py,_build_graph_from_index,316,services/graph/syntactic_context_classifier.py,FileASTCache,instantiation,✅,✅,✅,✅,instantiation,tree_sitter,TRUE,"Line 316: ast_cache = FileASTCache(max_size=4, telemetry=telemetry)"
-R109,services/temporal/dependency_tracker.py,FileASTCache,36,services/graph/syntactic_context_classifier.py,FileASTCache,reference,✅,❌,❌,❌,,,,
-R110,services/temporal/dependency_tracker.py,SyntacticContext,37,services/graph/syntactic_context_classifier.py,SyntacticContext,reference,✅,❌,❌,❌,,,,
-R111,services/temporal/dependency_tracker.py,classify_syntactic_context,38,services/graph/syntactic_context_classifier.py,classify_syntactic_context,reference,✅,❌,❌,❌,,,,
-R112,services/temporal/dependency_tracker.py,clear,783,services/graph/syntactic_context_classifier.py,clear,reference,✅,❌,❌,❌,,,,
-R113,services/temporal/dependency_tracker.py,enclosing_scope_line,700,services/graph/syntactic_context_classifier.py,enclosing_scope_line,reference,✅,❌,❌,❌,,,,
-R114,services/temporal/dependency_tracker.py,evict,629,services/graph/syntactic_context_classifier.py,evict,reference,✅,❌,❌,❌,,,,
-R115,services/temporal/dependency_tracker.py,get_or_parse,406,services/graph/syntactic_context_classifier.py,get_or_parse,reference,✅,❌,❌,❌,,,,
-R116,services/temporal/dependency_tracker.py,language_key,408,services/graph/syntactic_context_classifier.py,language_key,reference,✅,❌,❌,❌,,,,
-R117,services/temporal/dependency_tracker.py,max_size,316,services/graph/syntactic_context_classifier.py,max_size,reference,✅,❌,❌,❌,,,,
-R118,services/temporal/dependency_tracker.py,resolve_edge_type,39,services/graph/syntactic_context_classifier.py,resolve_edge_type,reference,✅,❌,❌,❌,,,,
-R119,services/temporal/dependency_tracker.py,resolve_enclosing_scope,40,services/graph/syntactic_context_classifier.py,resolve_enclosing_scope,reference,✅,❌,❌,❌,,,,
-R120,services/temporal/dependency_tracker.py,telemetry,316,services/graph/syntactic_context_classifier.py,telemetry,reference,✅,❌,❌,❌,,,,
-R121,services/temporal/dependency_tracker.py,tree,414,services/graph/syntactic_context_classifier.py,tree,reference,✅,❌,❌,❌,,,,
+R010,services/temporal/breaking_change_detector.py,_find_transitive_dependents,52,services/graph/dependency_graph.py,NetworkXDependencyGraph,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R011,services/temporal/breaking_change_detector.py,_find_all_dependents,61,services/graph/dependency_graph.py,get_dependents,call,✅,✅,✅,✅,call,tree_sitter,TRUE,Line 61: return graph.get_dependents(symbol_id)
+R012,services/temporal/breaking_change_detector.py,_get_affected_files,112,services/graph/dependency_graph.py,get_symbol,call,✅,✅,✅,✅,call,tree_sitter,TRUE,Line 112: sym_data = graph.get_symbol(symbol_id)
+R013,services/temporal/breaking_change_detector.py,_find_transitive_dependents,79,services/graph/dependency_graph.py,get_transitive_dependents,call,✅,✅,✅,✅,call,tree_sitter,TRUE,Line 79: return graph.get_transitive_dependents(...)
+R014,services/temporal/breaking_change_detector.py,breaking_change_detector`/__init__,0,services/graph/dependency_graph.py,NetworkXDependencyGraph,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 15: from services.graph import NetworkXDependencyGraph
+R015,services/temporal/breaking_change_detector.py,_find_transitive_dependents,52,services/graph/dependency_graph.py,NetworkXDependencyGraph,parameter_type,✅,❌,✅,❌,parameter_type,tree_sitter,,"SCIP found as generic ""reference""."
+R016,services/temporal/breaking_change_detector.py,NetworkXDependencyGraph,15,services/graph/dependency_graph.py,NetworkXDependencyGraph,reference,✅,❌,❌,❌,,,,
+R017,services/temporal/breaking_change_detector.py,get_dependents,61,services/graph/dependency_graph.py,get_dependents,reference,✅,❌,❌,❌,,,,
+R018,services/temporal/breaking_change_detector.py,get_symbol,112,services/graph/dependency_graph.py,get_symbol,reference,✅,❌,❌,❌,,,,
+R019,services/temporal/breaking_change_detector.py,get_transitive_dependents,79,services/graph/dependency_graph.py,get_transitive_dependents,reference,✅,❌,❌,❌,,,,
+R020,services/temporal/breaking_change_detector.py,_find_transitive_dependents,56,services/graph/dependency_graph.py,NetworkXDependencyGraph,type_reference,✅,❌,❌,✅,,,TRUE,"Lines 56,73,105: Union[DependencyGraph, NetworkXDependencyGraph] type hints"
+R021,services/temporal/breaking_change_detector.py,breaking_change_detector`/__init__,0,services/temporal/dependency_tracker.py,ARCHITECTURAL_CATEGORIES,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 16: from ...dependency_tracker import ARCHITECTURAL_CATEGORIES
+R022,services/temporal/breaking_change_detector.py,breaking_change_detector`/__init__,16,services/temporal/dependency_tracker.py,is_architectural_symbol,import,✅,✅,✅,✅,import,tree_sitter,TRUE,Line 16: from ...dependency_tracker import is_architectural_symbol
+R023,services/temporal/breaking_change_detector.py,ARCHITECTURAL_CATEGORIES,16,services/temporal/dependency_tracker.py,ARCHITECTURAL_CATEGORIES,reference,✅,❌,❌,❌,,,,
+R024,services/temporal/breaking_change_detector.py,is_architectural_symbol,16,services/temporal/dependency_tracker.py,is_architectural_symbol,reference,✅,❌,❌,❌,,,,
+R025,services/temporal/dependency_tracker.py,_emit_override_edges,935,services/graph/dependency_graph.py,NetworkXDependencyGraph,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R026,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,category,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R027,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,commit_hash,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R028,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,file_path,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R029,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,kind,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R030,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,line_number,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R031,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,module_path,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R032,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,name,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R033,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,project_root,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R034,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,qualified_name,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R035,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,symbol_id,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R036,services/temporal/dependency_tracker.py,symbol,1505,services/graph/dependency_graph.py,transitive_dependents,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R037,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,visibility,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R038,services/temporal/dependency_tracker.py,graph,1532,services/graph/dependency_graph.py,NetworkXDependencyGraph,assignment,❌,❌,✅,❌,assignment,tree_sitter,,
+R039,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,add_dependency,assignment,❌,❌,✅,❌,assignment,tree_sitter,,
+R040,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,classification_source,assignment,❌,❌,✅,❌,assignment,tree_sitter,,
+R041,services/temporal/dependency_tracker.py,DependencyTracker,194,services/graph/dependency_graph.py,dependency_type,assignment,❌,❌,✅,❌,assignment,tree_sitter,,
+R042,services/temporal/dependency_tracker.py,self,935,services/graph/dependency_graph.py,target_symbol,assignment,❌,❌,✅,❌,assignment,tree_sitter,,
+R043,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,_symbol_to_idx,attribute_access,❌,❌,✅,❌,attribute_access,tree_sitter,,
+R044,services/temporal/dependency_tracker.py,graph,1532,services/graph/dependency_graph.py,average_in_degree,attribute_access,❌,❌,✅,❌,attribute_access,tree_sitter,,
+R045,services/temporal/dependency_tracker.py,DependencyTracker,194,services/graph/dependency_graph.py,get_symbol,attribute_access,❌,❌,✅,❌,attribute_access,tree_sitter,,
+R046,services/temporal/dependency_tracker.py,graph,1532,services/graph/dependency_graph.py,total_dependencies,attribute_access,❌,❌,✅,❌,attribute_access,tree_sitter,,
+R047,services/temporal/dependency_tracker.py,graph,1532,services/graph/dependency_graph.py,total_symbols,attribute_access,❌,❌,✅,❌,attribute_access,tree_sitter,,
+R048,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/dependency_graph.py,NetworkXDependencyGraph,call,✅,❌,✅,❌,call,tree_sitter,,"SCIP found as generic ""reference""."
+R049,services/temporal/dependency_tracker.py,_build_graph_from_index,364,services/graph/dependency_graph.py,_extract_display_name,call,✅,✅,✅,❌,call,tree_sitter,,"SCIP found as generic ""reference""."
+R050,services/temporal/dependency_tracker.py,_build_graph_from_index,772,services/graph/dependency_graph.py,add_dependency,call,✅,✅,❌,✅,,,TRUE,Line 772: graph.add_dependency(...)
+R051,services/temporal/dependency_tracker.py,_build_graph_from_index,372,services/graph/dependency_graph.py,add_symbol,call,✅,✅,✅,✅,call,tree_sitter,TRUE,Line 372: graph.add_symbol(...)
+R052,services/temporal/dependency_tracker.py,analyze_impact,1511,services/graph/dependency_graph.py,analyze_impact,call,✅,✅,❌,✅,,,,"SCIP found as generic ""reference""."
+R053,services/temporal/dependency_tracker.py,_build_graph_from_index,815,services/graph/dependency_graph.py,build_package_graph,call,✅,✅,❌,✅,,,,"SCIP found as generic ""reference""."
+R054,services/temporal/dependency_tracker.py,create_dependency_graph,273,services/graph/dependency_graph.py,create_dependency_graph,call,✅,✅,✅,✅,call,tree_sitter,TRUE,Line 305: graph = create_dependency_graph(commit_hash=commit_hash)
+R055,services/temporal/dependency_tracker.py,get_coupling_metrics,1536,services/graph/dependency_graph.py,get_coupling_metrics,call,✅,✅,❌,✅,,,,"SCIP found as generic ""reference""."
+R056,services/temporal/dependency_tracker.py,get_display_name,967,services/graph/dependency_graph.py,get_display_name,call,✅,✅,❌,❌,,,,"SCIP found as generic ""reference""."
+R057,services/temporal/dependency_tracker.py,_build_graph_from_index,750,services/graph/dependency_graph.py,get_symbol,call,✅,✅,❌,✅,,,TRUE,Line 750: graph.get_symbol(target_symbol_id)
+R058,services/temporal/dependency_tracker.py,_emit_containment_edges,883,services/graph/dependency_graph.py,has_symbol,call,✅,✅,❌,✅,,,,"SCIP found as generic ""reference""."
+R059,services/temporal/dependency_tracker.py,_emit_override_edges,976,services/graph/dependency_graph.py,iter_dependencies,call,✅,✅,❌,✅,,,,"SCIP found as generic ""reference""."
+R060,services/temporal/dependency_tracker.py,_emit_containment_edges,869,services/graph/dependency_graph.py,iter_symbols,call,✅,✅,❌,✅,,,,"SCIP found as generic ""reference""."
+R061,services/temporal/dependency_tracker.py,to_dependency_graph,1574,services/graph/dependency_graph.py,to_dependency_graph,call,✅,✅,❌,✅,,,,"SCIP found as generic ""reference""."
+R062,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/dependency_graph.py,CouplingMetrics,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 50: from services.graph import CouplingMetrics
+R063,services/temporal/dependency_tracker.py,module_level_import,30,services/graph/dependency_graph.py,EdgeType,import,❌,❌,❌,✅,,,,"from models.edge_types import EdgeType - EdgeType is NOT in a target file (it's in models/), so excluded from cross-file edges between targets"
+R064,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/dependency_graph.py,ImpactAnalysis,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 49: from services.graph import ImpactAnalysis
+R065,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/dependency_graph.py,NetworkXDependencyGraph,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 47: from services.graph import NetworkXDependencyGraph
+R066,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/dependency_graph.py,create_dependency_graph,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 48: from services.graph import create_dependency_graph
+R067,services/temporal/dependency_tracker.py,graph,46,services/graph/dependency_graph.py,graph,import,❌,✅,❌,❌,,,,
+R068,services/temporal/dependency_tracker.py,CouplingMetrics,50,services/graph/dependency_graph.py,CouplingMetrics,reference,✅,❌,❌,❌,,,,
+R069,services/temporal/dependency_tracker.py,ImpactAnalysis,49,services/graph/dependency_graph.py,ImpactAnalysis,reference,✅,❌,❌,❌,,,,
+R070,services/temporal/dependency_tracker.py,NetworkXDependencyGraph,47,services/graph/dependency_graph.py,NetworkXDependencyGraph,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R071,services/temporal/dependency_tracker.py,_extract_display_name,762,services/graph/dependency_graph.py,_extract_display_name,reference,✅,❌,❌,❌,,,,
+R072,services/temporal/dependency_tracker.py,_symbol_to_idx,543,services/graph/dependency_graph.py,_symbol_to_idx,reference,✅,❌,❌,❌,,,,
+R073,services/temporal/dependency_tracker.py,add_dependency,772,services/graph/dependency_graph.py,add_dependency,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R074,services/temporal/dependency_tracker.py,add_symbol,372,services/graph/dependency_graph.py,add_symbol,reference,✅,❌,❌,❌,,,,
+R075,services/temporal/dependency_tracker.py,affected_files,1516,services/graph/dependency_graph.py,affected_files,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R076,services/temporal/dependency_tracker.py,analyze_impact,1511,services/graph/dependency_graph.py,analyze_impact,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R077,services/temporal/dependency_tracker.py,average_in_degree,1540,services/graph/dependency_graph.py,average_in_degree,reference,✅,❌,❌,❌,,,,
+R078,services/temporal/dependency_tracker.py,average_out_degree,1541,services/graph/dependency_graph.py,average_out_degree,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R079,services/temporal/dependency_tracker.py,_build_graph_from_index,815,services/graph/dependency_graph.py,build_package_graph,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R080,services/temporal/dependency_tracker.py,category,378,services/graph/dependency_graph.py,category,reference,✅,❌,❌,❌,,,,
+R081,services/temporal/dependency_tracker.py,classification_source,779,services/graph/dependency_graph.py,classification_source,reference,✅,❌,❌,❌,,,,
+R082,services/temporal/dependency_tracker.py,commit_hash,305,services/graph/dependency_graph.py,commit_hash,reference,✅,❌,❌,❌,,,,
+R083,services/temporal/dependency_tracker.py,create_dependency_graph,48,services/graph/dependency_graph.py,create_dependency_graph,reference,✅,❌,❌,❌,,,,
+R084,services/temporal/dependency_tracker.py,_build_graph_from_index,775,services/graph/dependency_graph.py,dependency_type,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R085,services/temporal/dependency_tracker.py,direct_dependents,1514,services/graph/dependency_graph.py,direct_dependents,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R086,services/temporal/dependency_tracker.py,file_path,376,services/graph/dependency_graph.py,file_path,reference,✅,❌,❌,❌,,,,
+R087,services/temporal/dependency_tracker.py,get_coupling_metrics,1536,services/graph/dependency_graph.py,get_coupling_metrics,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R088,services/temporal/dependency_tracker.py,get_display_name,967,services/graph/dependency_graph.py,get_display_name,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R089,services/temporal/dependency_tracker.py,_build_graph_from_index,750,services/graph/dependency_graph.py,get_symbol,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R090,services/temporal/dependency_tracker.py,DependencyTracker,883,services/graph/dependency_graph.py,has_symbol,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R091,services/temporal/dependency_tracker.py,hotspots,1546,services/graph/dependency_graph.py,hotspots,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R092,services/temporal/dependency_tracker.py,iter_dependencies,976,services/graph/dependency_graph.py,iter_dependencies,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R093,services/temporal/dependency_tracker.py,DependencyTracker,869,services/graph/dependency_graph.py,iter_symbols,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R094,services/temporal/dependency_tracker.py,kind,375,services/graph/dependency_graph.py,kind,reference,✅,❌,❌,❌,,,,
+R095,services/temporal/dependency_tracker.py,line_number,377,services/graph/dependency_graph.py,line_number,reference,✅,❌,❌,❌,,,,
+R096,services/temporal/dependency_tracker.py,max_in_degree,1542,services/graph/dependency_graph.py,max_in_degree,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R097,services/temporal/dependency_tracker.py,max_out_degree,1543,services/graph/dependency_graph.py,max_out_degree,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R098,services/temporal/dependency_tracker.py,module_path,380,services/graph/dependency_graph.py,module_path,reference,✅,❌,❌,❌,,,,
+R099,services/temporal/dependency_tracker.py,most_depended_on,1544,services/graph/dependency_graph.py,most_depended_on,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R100,services/temporal/dependency_tracker.py,most_dependent,1545,services/graph/dependency_graph.py,most_dependent,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R101,services/temporal/dependency_tracker.py,name,374,services/graph/dependency_graph.py,name,reference,✅,❌,❌,❌,,,,
+R102,services/temporal/dependency_tracker.py,_build_graph_from_index,818,services/graph/dependency_graph.py,package_count,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R103,services/temporal/dependency_tracker.py,_build_graph_from_index,819,services/graph/dependency_graph.py,package_edge_count,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R104,services/temporal/dependency_tracker.py,project_root,382,services/graph/dependency_graph.py,project_root,reference,✅,❌,❌,❌,,,,
+R105,services/temporal/dependency_tracker.py,qualified_name,379,services/graph/dependency_graph.py,qualified_name,reference,✅,❌,❌,❌,,,,
+R106,services/temporal/dependency_tracker.py,risk_level,1517,services/graph/dependency_graph.py,risk_level,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R107,services/temporal/dependency_tracker.py,risk_score,1518,services/graph/dependency_graph.py,risk_score,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R108,services/temporal/dependency_tracker.py,_build_graph_from_index,778,services/graph/dependency_graph.py,source_column,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R109,services/temporal/dependency_tracker.py,_build_graph_from_index,776,services/graph/dependency_graph.py,source_file,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R110,services/temporal/dependency_tracker.py,_build_graph_from_index,777,services/graph/dependency_graph.py,source_line,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R111,services/temporal/dependency_tracker.py,_build_graph_from_index,773,services/graph/dependency_graph.py,source_symbol,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R112,services/temporal/dependency_tracker.py,symbol_id,373,services/graph/dependency_graph.py,symbol_id,reference,✅,❌,❌,❌,,,,
+R113,services/temporal/dependency_tracker.py,_build_graph_from_index,774,services/graph/dependency_graph.py,target_symbol,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R114,services/temporal/dependency_tracker.py,to_dependency_graph,1574,services/graph/dependency_graph.py,to_dependency_graph,reference,✅,❌,❌,❌,,,,
+R115,services/temporal/dependency_tracker.py,total_dependencies,1539,services/graph/dependency_graph.py,total_dependencies,reference,✅,❌,❌,❌,,,,
+R116,services/temporal/dependency_tracker.py,total_symbols,1538,services/graph/dependency_graph.py,total_symbols,reference,✅,❌,❌,❌,,,,
+R117,services/temporal/dependency_tracker.py,transitive_dependents,1515,services/graph/dependency_graph.py,transitive_dependents,reference,✅,❌,❌,❌,,,,
+R118,services/temporal/dependency_tracker.py,visibility,381,services/graph/dependency_graph.py,visibility,reference,✅,❌,❌,❌,,,,
+R119,services/temporal/dependency_tracker.py,_build_graph_from_index,241,services/graph/dependency_graph.py,NetworkXDependencyGraph,return_type,✅,❌,✅,❌,return_type,tree_sitter,,"SCIP found as generic ""reference""."
+R120,services/temporal/dependency_tracker.py,emit_structural_edges,206,services/graph/dependency_graph.py,NetworkXDependencyGraph,type_reference,✅,❌,✅,✅,type_reference,tree_sitter,TRUE,"Line 213: Dict[str, NetworkXDependencyGraph] type annotation"
+R121,services/temporal/dependency_tracker.py,commit_hash,1569,services/graph/dependency_graph.py,to_dependency_graph,type_reference,✅,❌,✅,❌,type_reference,tree_sitter,,"SCIP found as generic ""reference""."
+R122,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/syntactic_context_classifier.py,max_size,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R123,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/syntactic_context_classifier.py,telemetry,argument,❌,❌,✅,❌,argument,tree_sitter,,
+R124,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/syntactic_context_classifier.py,classify_syntactic_context,assignment,❌,❌,✅,❌,assignment,tree_sitter,,
+R125,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/syntactic_context_classifier.py,evict,assignment,❌,❌,✅,❌,assignment,tree_sitter,,
+R126,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/syntactic_context_classifier.py,get_or_parse,assignment,❌,❌,✅,❌,assignment,tree_sitter,,
+R127,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/syntactic_context_classifier.py,resolve_enclosing_scope,assignment,❌,❌,✅,❌,assignment,tree_sitter,,
+R128,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/syntactic_context_classifier.py,language_key,attribute_access,❌,❌,✅,❌,attribute_access,tree_sitter,,
+R129,services/temporal/dependency_tracker.py,classify_syntactic_context,733,services/graph/syntactic_context_classifier.py,classify_syntactic_context,call,✅,✅,❌,✅,,,TRUE,Line 733: ctx = classify_syntactic_context(...)
+R130,services/temporal/dependency_tracker.py,_build_graph_from_index,783,services/graph/syntactic_context_classifier.py,clear,call,✅,✅,❌,✅,,,,"ast_cache.clear() - cache cleanup SCIP found as generic ""reference""."
+R131,services/temporal/dependency_tracker.py,_build_graph_from_index,629,services/graph/syntactic_context_classifier.py,evict,call,✅,✅,❌,✅,,,,"ast_cache.evict() - cache eviction SCIP found as generic ""reference""."
+R132,services/temporal/dependency_tracker.py,_build_graph_from_index,406,services/graph/syntactic_context_classifier.py,get_or_parse,call,✅,✅,✅,✅,call,tree_sitter,,"ast_cache.get_or_parse() - method call on FileASTCache instance SCIP found as generic ""reference""."
+R133,services/temporal/dependency_tracker.py,_build_graph_from_index,736,services/graph/syntactic_context_classifier.py,resolve_edge_type,call,✅,✅,❌,✅,,,TRUE,"Line 736: edge_type = resolve_edge_type(ctx, ...)"
+R134,services/temporal/dependency_tracker.py,resolve_enclosing_scope,699,services/graph/syntactic_context_classifier.py,resolve_enclosing_scope,call,✅,✅,❌,✅,,,,"SCIP found as generic ""reference""."
+R135,services/temporal/dependency_tracker.py,_build_graph_from_index,282,services/graph/syntactic_context_classifier.py,tree,call,✅,❌,✅,❌,call,tree_sitter,,"SCIP found as generic ""reference""."
+R136,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/syntactic_context_classifier.py,FileASTCache,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 36: from services.graph.syntactic_context_classifier import ... FileASTCache
+R137,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/syntactic_context_classifier.py,SyntacticContext,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 37: explicitly imported
+R138,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/syntactic_context_classifier.py,classify_syntactic_context,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 38: explicitly imported
+R139,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/syntactic_context_classifier.py,resolve_edge_type,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 39: explicitly imported
+R140,services/temporal/dependency_tracker.py,dependency_tracker`/__init__,0,services/graph/syntactic_context_classifier.py,resolve_enclosing_scope,import,✅,❌,✅,✅,import,tree_sitter,TRUE,Line 40: explicitly imported
+R141,services/temporal/dependency_tracker.py,syntactic_context_classifier,35,services/graph/syntactic_context_classifier.py,syntactic_context_classifier,import,❌,✅,❌,❌,,,,
+R142,services/temporal/dependency_tracker.py,_build_graph_from_index,316,services/graph/syntactic_context_classifier.py,FileASTCache,instantiation,✅,✅,✅,✅,instantiation,tree_sitter,TRUE,"Line 316: ast_cache = FileASTCache(max_size=4, telemetry=telemetry)"
+R143,services/temporal/dependency_tracker.py,FileASTCache,36,services/graph/syntactic_context_classifier.py,FileASTCache,reference,✅,❌,❌,❌,,,,
+R144,services/temporal/dependency_tracker.py,SyntacticContext,37,services/graph/syntactic_context_classifier.py,SyntacticContext,reference,✅,❌,❌,❌,,,,
+R145,services/temporal/dependency_tracker.py,classify_syntactic_context,38,services/graph/syntactic_context_classifier.py,classify_syntactic_context,reference,✅,❌,❌,❌,,,,
+R146,services/temporal/dependency_tracker.py,_build_graph_from_index,783,services/graph/syntactic_context_classifier.py,clear,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R147,services/temporal/dependency_tracker.py,_build_graph_from_index,700,services/graph/syntactic_context_classifier.py,enclosing_scope_line,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R148,services/temporal/dependency_tracker.py,evict,629,services/graph/syntactic_context_classifier.py,evict,reference,✅,❌,❌,❌,,,,
+R149,services/temporal/dependency_tracker.py,get_or_parse,406,services/graph/syntactic_context_classifier.py,get_or_parse,reference,✅,❌,❌,❌,,,,
+R150,services/temporal/dependency_tracker.py,language_key,408,services/graph/syntactic_context_classifier.py,language_key,reference,✅,❌,❌,❌,,,,
+R151,services/temporal/dependency_tracker.py,max_size,316,services/graph/syntactic_context_classifier.py,max_size,reference,✅,❌,❌,❌,,,,
+R152,services/temporal/dependency_tracker.py,_build_graph_from_index,39,services/graph/syntactic_context_classifier.py,resolve_edge_type,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R153,services/temporal/dependency_tracker.py,resolve_enclosing_scope,40,services/graph/syntactic_context_classifier.py,resolve_enclosing_scope,reference,✅,❌,❌,❌,,,,
+R154,services/temporal/dependency_tracker.py,_build_graph_from_index,316,services/graph/syntactic_context_classifier.py,telemetry,reference,✅,❌,✅,❌,reference,tree_sitter,,
+R155,services/temporal/dependency_tracker.py,tree,414,services/graph/syntactic_context_classifier.py,tree,reference,✅,❌,❌,❌,,,,

@@ -4140,10 +4140,120 @@
       "source_file": "services/temporal/breaking_change_detector.py",
       "source_symbol": "`src.services.temporal.breaking_change_detector`/__init__:",
       "source_line": 0,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "import",
+      "edge_type": "import",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "`src.services.temporal.breaking_change_detector`/__init__:",
+      "source_line": 0,
+      "target_file": "services/temporal/dependency_tracker.py",
+      "target_symbol": "ARCHITECTURAL_CATEGORIES",
+      "relationship": "import",
+      "edge_type": "import",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "`src.services.temporal.breaking_change_detector`/__init__:",
+      "source_line": 0,
       "target_file": "services/temporal/dependency_tracker.py",
       "target_symbol": "is_architectural_symbol",
       "relationship": "import",
       "edge_type": "import",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_find_all_dependents",
+      "source_line": 52,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "parameter_type",
+      "edge_type": "parameter_type",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_find_all_dependents",
+      "source_line": 52,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_find_all_dependents",
+      "source_line": 52,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_dependents",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_find_transitive_dependents",
+      "source_line": 69,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "parameter_type",
+      "edge_type": "parameter_type",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_find_transitive_dependents",
+      "source_line": 69,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_find_transitive_dependents",
+      "source_line": 69,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_transitive_dependents",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_get_affected_files",
+      "source_line": 101,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "parameter_type",
+      "edge_type": "parameter_type",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_get_affected_files",
+      "source_line": 101,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_get_affected_files",
+      "source_line": 101,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "call",
+      "edge_type": "call",
       "classification_source": "tree_sitter"
     },
     {
@@ -4201,6 +4311,16 @@
       "source_symbol": "`src.services.temporal.dependency_tracker`/__init__:",
       "source_line": 0,
       "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "import",
+      "edge_type": "import",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "`src.services.temporal.dependency_tracker`/__init__:",
+      "source_line": 0,
+      "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "create_dependency_graph",
       "relationship": "import",
       "edge_type": "import",
@@ -4228,6 +4348,26 @@
     },
     {
       "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "emit_structural_edges",
+      "source_line": 206,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "type_reference",
+      "edge_type": "type_reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "build_graph_at_commit",
+      "source_line": 241,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "return_type",
+      "edge_type": "return_type",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
       "source_symbol": "build_graph_at_commit",
       "source_line": 241,
       "target_file": "services/graph/dependency_graph.py",
@@ -4241,9 +4381,29 @@
       "source_symbol": "_build_graph_from_index",
       "source_line": 282,
       "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "return_type",
+      "edge_type": "return_type",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "create_dependency_graph",
       "relationship": "call",
       "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "commit_hash",
+      "relationship": "argument",
+      "edge_type": "argument",
       "classification_source": "tree_sitter"
     },
     {
@@ -4260,10 +4420,130 @@
       "source_file": "services/temporal/dependency_tracker.py",
       "source_symbol": "_build_graph_from_index",
       "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "max_size",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "telemetry",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
       "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "add_symbol",
       "relationship": "call",
       "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "symbol_id",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "name",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "kind",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "file_path",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "line_number",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "category",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "qualified_name",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "module_path",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "visibility",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "project_root",
+      "relationship": "argument",
+      "edge_type": "argument",
       "classification_source": "tree_sitter"
     },
     {
@@ -4281,9 +4561,9 @@
       "source_symbol": "_build_graph_from_index",
       "source_line": 282,
       "target_file": "services/graph/syntactic_context_classifier.py",
-      "target_symbol": "evict",
-      "relationship": "call",
-      "edge_type": "call",
+      "target_symbol": "language_key",
+      "relationship": "attribute_access",
+      "edge_type": "attribute_access",
       "classification_source": "tree_sitter"
     },
     {
@@ -4291,27 +4571,7 @@
       "source_symbol": "_build_graph_from_index",
       "source_line": 282,
       "target_file": "services/graph/syntactic_context_classifier.py",
-      "target_symbol": "resolve_enclosing_scope",
-      "relationship": "call",
-      "edge_type": "call",
-      "classification_source": "tree_sitter"
-    },
-    {
-      "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "_build_graph_from_index",
-      "source_line": 282,
-      "target_file": "services/graph/syntactic_context_classifier.py",
-      "target_symbol": "classify_syntactic_context",
-      "relationship": "call",
-      "edge_type": "call",
-      "classification_source": "tree_sitter"
-    },
-    {
-      "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "_build_graph_from_index",
-      "source_line": 282,
-      "target_file": "services/graph/syntactic_context_classifier.py",
-      "target_symbol": "resolve_edge_type",
+      "target_symbol": "tree",
       "relationship": "call",
       "edge_type": "call",
       "classification_source": "tree_sitter"
@@ -4321,9 +4581,89 @@
       "source_symbol": "_build_graph_from_index",
       "source_line": 282,
       "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "_symbol_to_idx",
+      "relationship": "attribute_access",
+      "edge_type": "attribute_access",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "evict",
+      "relationship": "assignment",
+      "edge_type": "assignment",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "get_or_parse",
+      "relationship": "assignment",
+      "edge_type": "assignment",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "resolve_enclosing_scope",
+      "relationship": "assignment",
+      "edge_type": "assignment",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "enclosing_scope_line",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "classify_syntactic_context",
+      "relationship": "assignment",
+      "edge_type": "assignment",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "telemetry",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "resolve_edge_type",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "get_symbol",
-      "relationship": "call",
-      "edge_type": "call",
+      "relationship": "reference",
+      "edge_type": "reference",
       "classification_source": "tree_sitter"
     },
     {
@@ -4342,8 +4682,78 @@
       "source_line": 282,
       "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "add_dependency",
-      "relationship": "call",
-      "edge_type": "call",
+      "relationship": "assignment",
+      "edge_type": "assignment",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "source_symbol",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "target_symbol",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "dependency_type",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "source_file",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "source_line",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "source_column",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "classification_source",
+      "relationship": "assignment",
+      "edge_type": "assignment",
       "classification_source": "tree_sitter"
     },
     {
@@ -4352,8 +4762,8 @@
       "source_line": 282,
       "target_file": "services/graph/syntactic_context_classifier.py",
       "target_symbol": "clear",
-      "relationship": "call",
-      "edge_type": "call",
+      "relationship": "reference",
+      "edge_type": "reference",
       "classification_source": "tree_sitter"
     },
     {
@@ -4362,8 +4772,8 @@
       "source_line": 282,
       "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "build_package_graph",
-      "relationship": "call",
-      "edge_type": "call",
+      "relationship": "reference",
+      "edge_type": "reference",
       "classification_source": "tree_sitter"
     },
     {
@@ -4372,8 +4782,8 @@
       "source_line": 282,
       "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "package_count",
-      "relationship": "argument",
-      "edge_type": "argument",
+      "relationship": "reference",
+      "edge_type": "reference",
       "classification_source": "tree_sitter"
     },
     {
@@ -4382,146 +4792,386 @@
       "source_line": 282,
       "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "package_edge_count",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "DependencyTracker",
+      "source_line": 194,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "iter_symbols",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "DependencyTracker",
+      "source_line": 194,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "has_symbol",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "DependencyTracker",
+      "source_line": 194,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "attribute_access",
+      "edge_type": "attribute_access",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "DependencyTracker",
+      "source_line": 194,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_dependency",
+      "relationship": "assignment",
+      "edge_type": "assignment",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "DependencyTracker",
+      "source_line": 194,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "source_symbol",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "DependencyTracker",
+      "source_line": 194,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "target_symbol",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "DependencyTracker",
+      "source_line": 194,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "dependency_type",
+      "relationship": "assignment",
+      "edge_type": "assignment",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_override_edges",
+      "source_line": 935,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
       "relationship": "argument",
       "edge_type": "argument",
       "classification_source": "tree_sitter"
     },
     {
       "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "_emit_containment_edges",
-      "source_line": 835,
-      "target_file": "services/graph/dependency_graph.py",
-      "target_symbol": "iter_symbols",
-      "relationship": "call",
-      "edge_type": "call",
-      "classification_source": "tree_sitter"
-    },
-    {
-      "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "_emit_containment_edges",
-      "source_line": 835,
-      "target_file": "services/graph/dependency_graph.py",
-      "target_symbol": "has_symbol",
-      "relationship": "call",
-      "edge_type": "call",
-      "classification_source": "tree_sitter"
-    },
-    {
-      "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "_emit_containment_edges",
-      "source_line": 835,
-      "target_file": "services/graph/dependency_graph.py",
-      "target_symbol": "get_symbol",
-      "relationship": "call",
-      "edge_type": "call",
-      "classification_source": "tree_sitter"
-    },
-    {
-      "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "_emit_containment_edges",
-      "source_line": 835,
-      "target_file": "services/graph/dependency_graph.py",
-      "target_symbol": "add_dependency",
-      "relationship": "call",
-      "edge_type": "call",
-      "classification_source": "tree_sitter"
-    },
-    {
-      "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "graph",
+      "source_symbol": "self",
       "source_line": 935,
       "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "iter_symbols",
-      "relationship": "call",
-      "edge_type": "call",
+      "relationship": "reference",
+      "edge_type": "reference",
       "classification_source": "tree_sitter"
     },
     {
       "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "graph",
+      "source_symbol": "self",
       "source_line": 935,
       "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "has_symbol",
-      "relationship": "call",
-      "edge_type": "call",
+      "relationship": "reference",
+      "edge_type": "reference",
       "classification_source": "tree_sitter"
     },
     {
       "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "graph",
+      "source_symbol": "self",
       "source_line": 935,
       "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "get_symbol",
-      "relationship": "call",
-      "edge_type": "call",
+      "relationship": "reference",
+      "edge_type": "reference",
       "classification_source": "tree_sitter"
     },
     {
       "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "graph",
+      "source_symbol": "self",
       "source_line": 935,
       "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "get_display_name",
-      "relationship": "call",
-      "edge_type": "call",
+      "relationship": "reference",
+      "edge_type": "reference",
       "classification_source": "tree_sitter"
     },
     {
       "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "graph",
+      "source_symbol": "self",
       "source_line": 935,
       "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "iter_dependencies",
-      "relationship": "call",
-      "edge_type": "call",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "self",
+      "source_line": 935,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_dependency",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "self",
+      "source_line": 935,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "source_symbol",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "self",
+      "source_line": 935,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "target_symbol",
+      "relationship": "assignment",
+      "edge_type": "assignment",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "self",
+      "source_line": 935,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "dependency_type",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "DependencyTracker",
+      "source_line": 194,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "symbol",
+      "source_line": 1505,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "analyze_impact",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "symbol",
+      "source_line": 1505,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "direct_dependents",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "symbol",
+      "source_line": 1505,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "transitive_dependents",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "symbol",
+      "source_line": 1505,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "affected_files",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "symbol",
+      "source_line": 1505,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "risk_level",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "symbol",
+      "source_line": 1505,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "risk_score",
+      "relationship": "reference",
+      "edge_type": "reference",
       "classification_source": "tree_sitter"
     },
     {
       "source_file": "services/temporal/dependency_tracker.py",
       "source_symbol": "graph",
-      "source_line": 935,
+      "source_line": 1532,
       "target_file": "services/graph/dependency_graph.py",
-      "target_symbol": "add_dependency",
-      "relationship": "call",
-      "edge_type": "call",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "assignment",
+      "edge_type": "assignment",
       "classification_source": "tree_sitter"
     },
     {
       "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "predict_impact",
-      "source_line": 1503,
-      "target_file": "services/graph/dependency_graph.py",
-      "target_symbol": "analyze_impact",
-      "relationship": "call",
-      "edge_type": "call",
-      "classification_source": "tree_sitter"
-    },
-    {
-      "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "get_coupling_metrics",
-      "source_line": 1530,
+      "source_symbol": "graph",
+      "source_line": 1532,
       "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "get_coupling_metrics",
-      "relationship": "call",
-      "edge_type": "call",
+      "relationship": "reference",
+      "edge_type": "reference",
       "classification_source": "tree_sitter"
     },
     {
       "source_file": "services/temporal/dependency_tracker.py",
-      "source_symbol": "build_graph_at_commit_legacy",
-      "source_line": 1567,
+      "source_symbol": "graph",
+      "source_line": 1532,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "total_symbols",
+      "relationship": "attribute_access",
+      "edge_type": "attribute_access",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 1532,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "total_dependencies",
+      "relationship": "attribute_access",
+      "edge_type": "attribute_access",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 1532,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "average_in_degree",
+      "relationship": "attribute_access",
+      "edge_type": "attribute_access",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 1532,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "average_out_degree",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 1532,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "max_in_degree",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 1532,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "max_out_degree",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 1532,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "most_depended_on",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 1532,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "most_dependent",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 1532,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "hotspots",
+      "relationship": "reference",
+      "edge_type": "reference",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "commit_hash",
+      "source_line": 1569,
       "target_file": "services/graph/dependency_graph.py",
       "target_symbol": "to_dependency_graph",
-      "relationship": "call",
-      "edge_type": "call",
+      "relationship": "type_reference",
+      "edge_type": "type_reference",
       "classification_source": "tree_sitter"
     }
   ],
   "stats": {
     "total_symbols_in_graph": 7490,
-    "total_edges_in_graph": 5479,
+    "total_edges_in_graph": 21586,
     "target_symbols": 590,
-    "target_cross_file_edges": 38,
+    "target_cross_file_edges": 103,
     "symbols_per_file": {
       "services/graph/dependency_graph.py": 226,
       "services/graph/syntactic_context_classifier.py": 82,
@@ -4530,17 +5180,23 @@
       "services/temporal/dependency_tracker.py": 136
     },
     "edges_per_source_file": {
-      "services/temporal/breaking_change_detector.py": 1,
-      "services/temporal/dependency_tracker.py": 37
+      "services/temporal/breaking_change_detector.py": 12,
+      "services/temporal/dependency_tracker.py": 91
     },
     "classification_source_distribution": {
-      "tree_sitter": 38
+      "tree_sitter": 103
     },
     "edge_type_distribution": {
-      "import": 9,
-      "call": 26,
+      "import": 12,
+      "parameter_type": 3,
+      "argument": 18,
+      "call": 10,
+      "type_reference": 2,
+      "return_type": 2,
       "instantiation": 1,
-      "argument": 2
+      "attribute_access": 6,
+      "assignment": 10,
+      "reference": 39
     }
   }
 }
