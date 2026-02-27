@@ -1,0 +1,580 @@
+{
+  "pass": "Pass 4: LLM Analysis (Claude)",
+  "methodology": "Manual reading of all 5 target files, tracing every import, call, inheritance, type annotation, and instantiation that crosses file boundaries among the 5 target files.",
+  "symbols": [],
+  "cross_file_edges": [
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "module_level_import",
+      "source_line": 30,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "EdgeType",
+      "relationship": "import",
+      "notes": "from models.edge_types import EdgeType - EdgeType is NOT in a target file (it's in models/), so excluded from cross-file edges between targets"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "module_level_import",
+      "source_line": 36,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "FileASTCache",
+      "relationship": "import",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "module_level_import",
+      "source_line": 37,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "SyntacticContext",
+      "relationship": "import",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "module_level_import",
+      "source_line": 38,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "classify_syntactic_context",
+      "relationship": "import",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "module_level_import",
+      "source_line": 39,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "resolve_edge_type",
+      "relationship": "import",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "module_level_import",
+      "source_line": 40,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "resolve_enclosing_scope",
+      "relationship": "import",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "module_level_import",
+      "source_line": 46,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "import",
+      "confidence": "high",
+      "notes": "Via services.graph __init__.py re-export. Actual definition is RustworkxDependencyGraph aliased as NetworkXDependencyGraph in dependency_graph.py."
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "module_level_import",
+      "source_line": 48,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "create_dependency_graph",
+      "relationship": "import",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "module_level_import",
+      "source_line": 49,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "ImpactAnalysis",
+      "relationship": "import",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "module_level_import",
+      "source_line": 50,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "CouplingMetrics",
+      "relationship": "import",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 305,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "create_dependency_graph",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 316,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "FileASTCache",
+      "relationship": "instantiation",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 372,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_symbol",
+      "relationship": "call",
+      "confidence": "high",
+      "notes": "graph.add_symbol() - method call on RustworkxDependencyGraph instance"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 406,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "get_or_parse",
+      "relationship": "call",
+      "confidence": "high",
+      "notes": "ast_cache.get_or_parse() - method call on FileASTCache instance"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 629,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "evict",
+      "relationship": "call",
+      "confidence": "high",
+      "notes": "ast_cache.evict() - cache eviction"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 695,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "get_or_parse",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 699,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "resolve_enclosing_scope",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 733,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "classify_syntactic_context",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 736,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "resolve_edge_type",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 750,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 772,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_dependency",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 783,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "clear",
+      "relationship": "call",
+      "confidence": "high",
+      "notes": "ast_cache.clear() - cache cleanup"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 815,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "build_package_graph",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "build_graph_at_commit",
+      "source_line": 273,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "create_dependency_graph",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_containment_edges",
+      "source_line": 869,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "iter_symbols",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_containment_edges",
+      "source_line": 883,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "has_symbol",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_containment_edges",
+      "source_line": 887,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_containment_edges",
+      "source_line": 911,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_dependency",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_override_edges",
+      "source_line": 961,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "iter_symbols",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_override_edges",
+      "source_line": 964,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "has_symbol",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_override_edges",
+      "source_line": 965,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_override_edges",
+      "source_line": 976,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "iter_dependencies",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_override_edges",
+      "source_line": 990,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_dependency",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "analyze_impact",
+      "source_line": 1511,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "analyze_impact",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "get_coupling_metrics",
+      "source_line": 1536,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_coupling_metrics",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "get_graph_summary",
+      "source_line": 1558,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_coupling_metrics",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "to_dependency_graph",
+      "source_line": 1574,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "to_dependency_graph",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "__init__",
+      "source_line": 213,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "type_reference",
+      "confidence": "high",
+      "notes": "Type annotation: Dict[str, NetworkXDependencyGraph]"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "module_level_import",
+      "source_line": 15,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "import",
+      "confidence": "high",
+      "notes": "from services.graph import NetworkXDependencyGraph"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "module_level_import",
+      "source_line": 16,
+      "target_file": "services/temporal/dependency_tracker.py",
+      "target_symbol": "ARCHITECTURAL_CATEGORIES",
+      "relationship": "import",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "module_level_import",
+      "source_line": 16,
+      "target_file": "services/temporal/dependency_tracker.py",
+      "target_symbol": "is_architectural_symbol",
+      "relationship": "import",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_find_all_dependents",
+      "source_line": 56,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "type_reference",
+      "confidence": "high",
+      "notes": "isinstance(graph, NetworkXDependencyGraph) and Union type hint"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_find_all_dependents",
+      "source_line": 60,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "type_reference",
+      "confidence": "high",
+      "notes": "isinstance check"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_find_all_dependents",
+      "source_line": 61,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_dependents",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_find_transitive_dependents",
+      "source_line": 73,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "type_reference",
+      "confidence": "high",
+      "notes": "Union type hint in parameter"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_find_transitive_dependents",
+      "source_line": 78,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "type_reference",
+      "confidence": "high",
+      "notes": "isinstance check"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_find_transitive_dependents",
+      "source_line": 79,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_transitive_dependents",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_get_affected_files",
+      "source_line": 105,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "type_reference",
+      "confidence": "high",
+      "notes": "Union type hint in parameter"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_get_affected_files",
+      "source_line": 110,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "NetworkXDependencyGraph",
+      "relationship": "type_reference",
+      "confidence": "high",
+      "notes": "isinstance check"
+    },
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "_get_affected_files",
+      "source_line": 112,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "call",
+      "confidence": "high"
+    },
+    {
+      "source_file": "services/scip/python_scip_extractor.py",
+      "source_symbol": "PythonSCIPExtractor",
+      "source_line": 49,
+      "target_file": "services/scip/python_scip_extractor.py",
+      "target_symbol": "SCIPExtractor",
+      "relationship": "inheritance",
+      "confidence": "high",
+      "notes": "INTRA-FILE inheritance to base_scip_extractor (not a target file). Excluded."
+    },
+    {
+      "source_file": "services/scip/python_scip_extractor.py",
+      "source_symbol": "PythonSCIPExtractorWithFallback",
+      "source_line": 293,
+      "target_file": "services/scip/python_scip_extractor.py",
+      "target_symbol": "PythonSCIPExtractor",
+      "relationship": "inheritance",
+      "confidence": "high",
+      "notes": "INTRA-FILE inheritance. PythonSCIPExtractorWithFallback extends PythonSCIPExtractor."
+    },
+    {
+      "source_file": "services/graph/syntactic_context_classifier.py",
+      "source_symbol": "resolve_edge_type",
+      "source_line": 560,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "determine_symbol_type",
+      "relationship": "call",
+      "confidence": "high",
+      "notes": "Calls into scip_symbol_parser.determine_symbol_type - imported, but scip_symbol_parser is NOT a target file"
+    }
+  ],
+  "hard_cases": [
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "line": "56-62",
+      "pattern": "conditional_import",
+      "description": "try/except ImportError for SourceResolver and DocumentSourceResolver",
+      "impact": "If import fails, variables are set to None. Static analysis may not detect this fallback."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "line": "64-71",
+      "pattern": "conditional_import",
+      "description": "try/except ImportError for SymbolTableExtractor and ImportBinding",
+      "impact": "Conditional import with HAS_SYMBOL_TABLE flag gating downstream usage."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "line": "73-81",
+      "pattern": "conditional_import",
+      "description": "try/except ImportError for SymbolNameResolver, ResolvedSymbolInfo, SymbolCategory",
+      "impact": "Conditional import with HAS_SYMBOL_NAME_RESOLVER flag."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "line": "29-34",
+      "pattern": "conditional_import",
+      "description": "try/except for rustworkx with HAS_RUSTWORKX flag",
+      "impact": "Factory pattern: graph library selected at import time. Code paths diverge based on availability."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "line": "37-42",
+      "pattern": "conditional_import",
+      "description": "try/except for networkx with HAS_NETWORKX flag",
+      "impact": "Fallback graph library. Many methods have if HAS_RUSTWORKX/else branches."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "line": "20-21",
+      "pattern": "TYPE_CHECKING_import",
+      "description": "if TYPE_CHECKING: from .temporal_scip_service import IndexedCommit",
+      "impact": "Only available at type-check time, not runtime. Used in string annotations."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "line": "27-39",
+      "pattern": "conditional_import",
+      "description": "try/except for SymbolType from services.extractors.base_extractor with local fallback Enum definition",
+      "impact": "If import fails, a LOCAL SymbolType enum is created. This means the actual type used may differ from base_extractor's version."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "line": "45-46",
+      "pattern": "TYPE_CHECKING_import",
+      "description": "if TYPE_CHECKING: from models.temporal_schemas import IndexedCommit",
+      "impact": "Type-only import, not available at runtime."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "line": "46-51",
+      "pattern": "package_re_export",
+      "description": "from services.graph import NetworkXDependencyGraph, create_dependency_graph, ImpactAnalysis, CouplingMetrics",
+      "impact": "Imports go through services/graph/__init__.py which re-exports from dependency_graph.py. Resolution requires following the re-export chain."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "line": "28-33",
+      "pattern": "multi_language_grammar_import",
+      "description": "Imports tree_sitter_python, tree_sitter_typescript, tree_sitter_java, tree_sitter_go, tree_sitter_rust, tree_sitter_c",
+      "impact": "External dependencies. All imported at module load time."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "line": "60",
+      "pattern": "isinstance_dispatch",
+      "description": "isinstance(graph, NetworkXDependencyGraph) used for method dispatch",
+      "impact": "Runtime type check determines code path. Static analysis must trace the type of 'graph' parameter to know which branch executes."
+    }
+  ],
+  "notes": "Cross-file edges are ONLY counted between the 5 target files. Imports from models/, services/git_service.py, etc. are excluded. The dependency_tracker.py -> dependency_graph.py relationship is by far the strongest, with dependency_tracker being the primary consumer of the graph API. breaking_change_detector.py also heavily uses dependency_graph.py. syntactic_context_classifier.py and python_scip_extractor.py have minimal cross-file relationships with OTHER target files (their main dependencies are on non-target modules like edge_types.py, scip_symbol_parser.py, and base_scip_extractor.py)."
+}

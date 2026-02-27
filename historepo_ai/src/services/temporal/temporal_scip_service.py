@@ -1528,6 +1528,9 @@ class TemporalSCIPService:
                 symbol_id = sym.get("symbol", "")
                 if not symbol_id or symbol_id.startswith("local "):
                     continue
+                # Skip bare-name symbols — no namespace qualification
+                if '`' not in symbol_id:
+                    continue
                 
                 # Determine kind from SCIP ID pattern FIRST
                 kind = self._determine_kind_from_scip_id(symbol_id)
@@ -1555,24 +1558,34 @@ class TemporalSCIPService:
             # Extract symbol snapshots from occurrences
             for occ in doc.get("occurrences", []):
                 symbol_id = occ.get("symbol", "")
-                
+
                 if not symbol_id:
                     diag["skip_empty_symbol_id"] += 1
                     continue
-                
+
                 # Skip local variables entirely
                 if symbol_id.startswith("local "):
                     diag["skip_local_symbol_id"] += 1
                     continue
-                
+
+                # Skip bare-name symbols (no backtick qualifier).
+                # These are local variables that SCIP indexers (especially
+                # scip-typescript) emit without `local` prefix. They have
+                # no namespace qualification, so bare names like `match`,
+                # `config`, `message` from different files collide and
+                # create false cross-file edges.
+                if '`' not in symbol_id:
+                    diag["skip_bare_name"] += 1
+                    continue
+
                 diag["occ_seen"] += 1
-                
+
                 # Skip if it's a builtin/stdlib symbol
                 display_name = self._extract_display_name(symbol_id)
                 if display_name in SKIP_SYMBOLS:
                     diag["skip_builtin"] += 1
                     continue
-                
+
                 # Definition-role filter
                 roles = occ.get("symbol_roles", 0)
                 if not (roles & ROLE_DEFINITION):
@@ -1645,6 +1658,7 @@ class TemporalSCIPService:
         print(f"[TemporalSCIP] Symbol extraction for {commit_hash[:8]}:", file=sys.stderr)
         print(f"[TemporalSCIP]   Documents: {diag['docs_seen']}", file=sys.stderr)
         print(f"[TemporalSCIP]   Occurrences seen: {diag['occ_seen']}", file=sys.stderr)
+        print(f"[TemporalSCIP]   Bare names skipped: {diag['skip_bare_name']}", file=sys.stderr)
         print(f"[TemporalSCIP]   Definitions: {diag['definitions_seen']}", file=sys.stderr)
         print(f"[TemporalSCIP]   Accepted symbols: {diag['accepted_symbols']}", file=sys.stderr)
         print(f"[TemporalSCIP]   Final symbols extracted: {len(symbols)}", file=sys.stderr)
@@ -1916,10 +1930,14 @@ class TemporalSCIPService:
                 # Skip local variables - they're not architectural
                 if symbol_id.startswith("local "):
                     continue
-                
+
+                # Skip bare-name symbols — no namespace qualification
+                if '`' not in symbol_id:
+                    continue
+
                 roles = occ.get("symbol_roles", 0)
                 is_definition = (roles & ROLE_DEFINITION) != 0
-                
+
                 if is_definition:
                     range_data = occ.get("range", [0, 0, 0])
                     start_line = range_data[0] if range_data else 0
@@ -1968,23 +1986,32 @@ class TemporalSCIPService:
             for occ in doc.get("occurrences", []):
                 stats['total_occs'] += 1
                 symbol_id = occ.get("symbol", "")
-                
+
                 if not symbol_id:
                     stats['no_symbol'] += 1
                     continue
-                
+
                 # Skip local variables
                 if symbol_id.startswith("local "):
                     stats['local_skipped'] += 1
                     continue
-                
+
+                # Skip bare-name symbols (no backtick qualifier).
+                # These are local variables that SCIP indexers emit without
+                # `local` prefix. Bare names like `match`, `config` cause
+                # false cross-file edges when they collide with identically-
+                # named symbols in other files (especially cross-language).
+                if '`' not in symbol_id:
+                    stats['bare_name_skipped'] += 1
+                    continue
+
                 roles = occ.get("symbol_roles", 0)
                 is_definition = (roles & ROLE_DEFINITION) != 0
-                
+
                 if is_definition:
                     stats['definitions'] += 1
                     continue  # Skip definitions, we want references
-                
+
                 # Check for reference roles
                 is_reference = (
                     roles == 0 or
@@ -2033,13 +2060,24 @@ class TemporalSCIPService:
                     source_symbol = self._make_module_symbol_id(file_path)
                     stats['fallback_to_module'] += 1
                 
+                # Cross-language safety net: skip edges where source file
+                # and target symbol belong to different language families.
+                # E.g., a TypeScript file should not reference Python symbols.
+                _src_is_ts = file_path.endswith(('.ts', '.tsx', '.js', '.jsx'))
+                _src_is_py = file_path.endswith('.py')
+                _tgt_is_ts = symbol_id.startswith('scip-typescript ')
+                _tgt_is_py = symbol_id.startswith('scip-python ')
+                if (_src_is_ts and _tgt_is_py) or (_src_is_py and _tgt_is_ts):
+                    stats['cross_lang_skipped'] += 1
+                    continue
+
                 # Create unique edge key using SCIP IDs
                 edge_key = (source_symbol, symbol_id, dep_type)
                 if edge_key in seen_edges:
                     stats['duplicate_edges'] += 1
                     continue
                 seen_edges.add(edge_key)
-                
+
                 # Resolve target name for display
                 target_resolved = cached_resolved_names.get(symbol_id, {})
                 if not target_resolved and name_resolver and HAS_SYMBOL_NAME_RESOLVER:
@@ -2074,6 +2112,8 @@ class TemporalSCIPService:
         print(f"[TemporalSCIP]   - Definitions: {stats['definitions']}", file=sys.stderr)
         print(f"[TemporalSCIP]   - References: {stats['references']}", file=sys.stderr)
         print(f"[TemporalSCIP]   - Local vars skipped: {stats['local_skipped']}", file=sys.stderr)
+        print(f"[TemporalSCIP]   - Bare names skipped: {stats['bare_name_skipped']}", file=sys.stderr)
+        print(f"[TemporalSCIP]   - Cross-lang skipped: {stats['cross_lang_skipped']}", file=sys.stderr)
         print(f"[TemporalSCIP]   - Fallback to module: {stats['fallback_to_module']}", file=sys.stderr)
         print(f"[TemporalSCIP]   - Unique edges: {len(dependencies)}", file=sys.stderr)
 

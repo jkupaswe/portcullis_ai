@@ -1,0 +1,4546 @@
+{
+  "pass": "Pass 3: Combined Pipeline (SCIP + Tree-sitter)",
+  "findings": [
+    "NOTE: scip-python was invoked from a subdirectory, producing package name 'historepository-ai' instead of '.'. Patched _is_local_project_symbol() to accept 'historepository-ai' for this validation run. In production, indexing from the repo root produces '.' and no patch is needed."
+  ],
+  "symbols": [
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "`src.services.graph.dependency_graph`/__init__:",
+      "type": "variable",
+      "line": 0,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/__init__:"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "logger",
+      "type": "variable",
+      "line": 25,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/logger."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "HAS_RUSTWORKX",
+      "type": "variable",
+      "line": 30,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/HAS_RUSTWORKX."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "HAS_NETWORKX",
+      "type": "variable",
+      "line": 38,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/HAS_NETWORKX."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "HAS_GRAPH_LIBRARY",
+      "type": "variable",
+      "line": 44,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/HAS_GRAPH_LIBRARY."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "HAS_NETWORKX_GRAPH",
+      "type": "variable",
+      "line": 47,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/HAS_NETWORKX_GRAPH."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "CouplingMetrics",
+      "type": "class",
+      "line": 51,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/CouplingMetrics#"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "total_symbols",
+      "type": "property",
+      "line": 53,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/CouplingMetrics#total_symbols."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "total_dependencies",
+      "type": "property",
+      "line": 54,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/CouplingMetrics#total_dependencies."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "average_in_degree",
+      "type": "property",
+      "line": 55,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/CouplingMetrics#average_in_degree."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "average_out_degree",
+      "type": "property",
+      "line": 56,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/CouplingMetrics#average_out_degree."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "max_in_degree",
+      "type": "property",
+      "line": 57,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/CouplingMetrics#max_in_degree."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "max_out_degree",
+      "type": "property",
+      "line": 58,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/CouplingMetrics#max_out_degree."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "most_depended_on",
+      "type": "property",
+      "line": 59,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/CouplingMetrics#most_depended_on."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "most_dependent",
+      "type": "property",
+      "line": 60,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/CouplingMetrics#most_dependent."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "hotspots",
+      "type": "property",
+      "line": 61,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/CouplingMetrics#hotspots."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "ImpactAnalysis",
+      "type": "class",
+      "line": 65,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/ImpactAnalysis#"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "property",
+      "line": 67,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/ImpactAnalysis#symbol_id."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "display_name",
+      "type": "property",
+      "line": 68,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/ImpactAnalysis#display_name."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "direct_dependents",
+      "type": "property",
+      "line": 69,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/ImpactAnalysis#direct_dependents."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "transitive_dependents",
+      "type": "property",
+      "line": 70,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/ImpactAnalysis#transitive_dependents."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "affected_files",
+      "type": "property",
+      "line": 71,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/ImpactAnalysis#affected_files."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "risk_level",
+      "type": "property",
+      "line": 72,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/ImpactAnalysis#risk_level."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "risk_score",
+      "type": "property",
+      "line": 73,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/ImpactAnalysis#risk_score."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "dependents_by_type",
+      "type": "property",
+      "line": 74,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/ImpactAnalysis#dependents_by_type."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "recommendations",
+      "type": "property",
+      "line": 75,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/ImpactAnalysis#recommendations."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "DependencyEdge",
+      "type": "class",
+      "line": 79,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/DependencyEdge#"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "source",
+      "type": "property",
+      "line": 81,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/DependencyEdge#source."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "target",
+      "type": "property",
+      "line": 82,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/DependencyEdge#target."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "dependency_type",
+      "type": "property",
+      "line": 83,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/DependencyEdge#dependency_type."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "source_file",
+      "type": "property",
+      "line": 84,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/DependencyEdge#source_file."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "source_line",
+      "type": "property",
+      "line": 85,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/DependencyEdge#source_line."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "RustworkxDependencyGraph",
+      "type": "class",
+      "line": 88,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "ARCHITECTURAL_FOCUS",
+      "type": "property",
+      "line": 93,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#ARCHITECTURAL_FOCUS."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "DUAL_GRAPH_ARCHITECTURE",
+      "type": "property",
+      "line": 100,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#DUAL_GRAPH_ARCHITECTURE."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 109,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#__init__()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 109,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#__init__().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "commit_hash",
+      "type": "parameter",
+      "line": 109,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#__init__().(commit_hash)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "commit_hash",
+      "type": "property",
+      "line": 110,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#commit_hash."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_graph",
+      "type": "property",
+      "line": 114,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_graph."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_inheritance_graph",
+      "type": "property",
+      "line": 115,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_inheritance_graph."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_symbol_to_idx",
+      "type": "property",
+      "line": 123,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_symbol_to_idx."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_idx_to_symbol",
+      "type": "property",
+      "line": 124,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_idx_to_symbol."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_inheritance_symbol_to_idx",
+      "type": "property",
+      "line": 127,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_inheritance_symbol_to_idx."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_inheritance_idx_to_symbol",
+      "type": "property",
+      "line": 128,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_inheritance_idx_to_symbol."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_package_graph",
+      "type": "property",
+      "line": 132,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_package_graph."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_pkg_id_to_idx",
+      "type": "property",
+      "line": 137,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_pkg_id_to_idx."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_pkg_idx_to_id",
+      "type": "property",
+      "line": 138,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_pkg_idx_to_id."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_file_to_package",
+      "type": "property",
+      "line": 141,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_file_to_package."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_package_info",
+      "type": "property",
+      "line": 142,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_package_info."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_hotspots_cache",
+      "type": "property",
+      "line": 145,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_hotspots_cache."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_circular_deps_cache",
+      "type": "property",
+      "line": 146,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_circular_deps_cache."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_subclasses_cache",
+      "type": "property",
+      "line": 147,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_subclasses_cache."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "total_nodes",
+      "type": "method",
+      "line": 150,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#total_nodes()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 150,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#total_nodes().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "total_edges",
+      "type": "method",
+      "line": 157,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#total_edges()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 157,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#total_edges().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "inheritance_edge_count",
+      "type": "method",
+      "line": 164,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#inheritance_edge_count()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 164,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#inheritance_edge_count().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_is_external_symbol",
+      "type": "method",
+      "line": 170,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_is_external_symbol()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 170,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_is_external_symbol().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 170,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_is_external_symbol().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "add_symbol",
+      "type": "method",
+      "line": 206,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 207,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 208,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "name",
+      "type": "parameter",
+      "line": 209,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol().(name)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "kind",
+      "type": "parameter",
+      "line": 210,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol().(kind)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 211,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol().(file_path)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "line_number",
+      "type": "parameter",
+      "line": 212,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol().(line_number)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "category",
+      "type": "parameter",
+      "line": 213,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol().(category)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "qualified_name",
+      "type": "parameter",
+      "line": 214,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol().(qualified_name)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "module_path",
+      "type": "parameter",
+      "line": 215,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol().(module_path)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "visibility",
+      "type": "parameter",
+      "line": 216,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol().(visibility)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "documentation",
+      "type": "parameter",
+      "line": 217,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol().(documentation)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "project_root",
+      "type": "parameter",
+      "line": 218,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_symbol().(project_root)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "update_symbol",
+      "type": "method",
+      "line": 262,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#update_symbol()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 263,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#update_symbol().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 264,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#update_symbol().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "name",
+      "type": "parameter",
+      "line": 265,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#update_symbol().(name)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "kind",
+      "type": "parameter",
+      "line": 266,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#update_symbol().(kind)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 267,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#update_symbol().(file_path)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "line_number",
+      "type": "parameter",
+      "line": 268,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#update_symbol().(line_number)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "category",
+      "type": "parameter",
+      "line": 269,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#update_symbol().(category)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "qualified_name",
+      "type": "parameter",
+      "line": 270,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#update_symbol().(qualified_name)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "module_path",
+      "type": "parameter",
+      "line": 271,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#update_symbol().(module_path)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "visibility",
+      "type": "parameter",
+      "line": 272,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#update_symbol().(visibility)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "documentation",
+      "type": "parameter",
+      "line": 273,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#update_symbol().(documentation)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "signature",
+      "type": "parameter",
+      "line": 274,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#update_symbol().(signature)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "add_dependency",
+      "type": "method",
+      "line": 317,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_dependency()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 318,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_dependency().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "source_symbol",
+      "type": "parameter",
+      "line": 319,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_dependency().(source_symbol)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "target_symbol",
+      "type": "parameter",
+      "line": 320,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_dependency().(target_symbol)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "dependency_type",
+      "type": "parameter",
+      "line": 321,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_dependency().(dependency_type)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "source_file",
+      "type": "parameter",
+      "line": 322,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_dependency().(source_file)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "source_line",
+      "type": "parameter",
+      "line": 323,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_dependency().(source_line)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "source_column",
+      "type": "parameter",
+      "line": 324,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_dependency().(source_column)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "classification_source",
+      "type": "parameter",
+      "line": 325,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_dependency().(classification_source)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "metadata",
+      "type": "parameter",
+      "line": 326,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#add_dependency().(metadata)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_add_to_inheritance_graph",
+      "type": "method",
+      "line": 373,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_add_to_inheritance_graph()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 373,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_add_to_inheritance_graph().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "child",
+      "type": "parameter",
+      "line": 373,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_add_to_inheritance_graph().(child)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "parent",
+      "type": "parameter",
+      "line": 373,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_add_to_inheritance_graph().(parent)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_subclasses",
+      "type": "method",
+      "line": 413,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_subclasses()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 413,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_subclasses().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 413,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_subclasses().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "include_external",
+      "type": "parameter",
+      "line": 413,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_subclasses().(include_external)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_inheritance_depth",
+      "type": "method",
+      "line": 474,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_inheritance_depth()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 474,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_inheritance_depth().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 474,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_inheritance_depth().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_contained_symbols",
+      "type": "method",
+      "line": 507,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_contained_symbols()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 507,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_contained_symbols().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 507,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_contained_symbols().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_container",
+      "type": "method",
+      "line": 540,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_container()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 540,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_container().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 540,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_container().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_overrides",
+      "type": "method",
+      "line": 566,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_overrides()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 566,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_overrides().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "method_symbol_id",
+      "type": "parameter",
+      "line": 566,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_overrides().(method_symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_overridden_method",
+      "type": "method",
+      "line": 596,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_overridden_method()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 596,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_overridden_method().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "method_symbol_id",
+      "type": "parameter",
+      "line": 596,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_overridden_method().(method_symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_class_methods",
+      "type": "method",
+      "line": 619,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_class_methods()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 619,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_class_methods().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "class_symbol_id",
+      "type": "parameter",
+      "line": 619,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_class_methods().(class_symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_public_api_surface",
+      "type": "method",
+      "line": 632,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_public_api_surface()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 632,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_public_api_surface().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 632,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_public_api_surface().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "build_package_graph",
+      "type": "method",
+      "line": 649,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#build_package_graph()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 649,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#build_package_graph().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "package_data",
+      "type": "parameter",
+      "line": 649,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#build_package_graph().(package_data)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "package_count",
+      "type": "method",
+      "line": 739,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#package_count()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 739,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#package_count().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "package_edge_count",
+      "type": "method",
+      "line": 746,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#package_edge_count()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 746,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#package_edge_count().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_package_for_file",
+      "type": "method",
+      "line": 752,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_for_file()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 752,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_for_file().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 752,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_for_file().(file_path)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_package_for_symbol",
+      "type": "method",
+      "line": 756,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_for_symbol()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 756,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_for_symbol().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 756,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_for_symbol().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_package_info",
+      "type": "method",
+      "line": 763,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_info()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 763,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_info().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "package_id",
+      "type": "parameter",
+      "line": 763,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_info().(package_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_package_dependencies",
+      "type": "method",
+      "line": 767,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_dependencies()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 767,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_dependencies().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "package_id",
+      "type": "parameter",
+      "line": 767,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_dependencies().(package_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_package_dependents",
+      "type": "method",
+      "line": 802,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_dependents()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 802,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_dependents().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "package_id",
+      "type": "parameter",
+      "line": 802,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_package_dependents().(package_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_symbols_in_package",
+      "type": "method",
+      "line": 837,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_symbols_in_package()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 837,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_symbols_in_package().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "package_id",
+      "type": "parameter",
+      "line": 837,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_symbols_in_package().(package_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "iter_packages",
+      "type": "method",
+      "line": 846,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#iter_packages()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 846,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#iter_packages().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "iter_package_dependencies",
+      "type": "method",
+      "line": 851,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#iter_package_dependencies()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 851,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#iter_package_dependencies().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "has_symbol",
+      "type": "method",
+      "line": 870,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#has_symbol()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 870,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#has_symbol().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 870,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#has_symbol().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_symbol",
+      "type": "method",
+      "line": 874,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_symbol()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 874,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_symbol().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 874,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_symbol().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "remove_symbol",
+      "type": "method",
+      "line": 886,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#remove_symbol()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 886,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#remove_symbol().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 886,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#remove_symbol().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "remove_dependency",
+      "type": "method",
+      "line": 929,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#remove_dependency()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 929,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#remove_dependency().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "source_symbol",
+      "type": "parameter",
+      "line": 929,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#remove_dependency().(source_symbol)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "target_symbol",
+      "type": "parameter",
+      "line": 929,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#remove_dependency().(target_symbol)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "has_dependency",
+      "type": "method",
+      "line": 974,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#has_dependency()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 974,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#has_dependency().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "source_symbol",
+      "type": "parameter",
+      "line": 974,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#has_dependency().(source_symbol)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "target_symbol",
+      "type": "parameter",
+      "line": 974,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#has_dependency().(target_symbol)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_display_name",
+      "type": "method",
+      "line": 989,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_display_name()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 989,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_display_name().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 989,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_display_name().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_extract_display_name",
+      "type": "method",
+      "line": 996,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_extract_display_name()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 996,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_extract_display_name().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 996,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_extract_display_name().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_dependents",
+      "type": "method",
+      "line": 1001,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_dependents()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1001,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_dependents().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 1001,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_dependents().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_transitive_dependents",
+      "type": "method",
+      "line": 1015,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_transitive_dependents()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1015,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_transitive_dependents().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 1015,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_transitive_dependents().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "max_depth",
+      "type": "parameter",
+      "line": 1015,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_transitive_dependents().(max_depth)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_dependencies",
+      "type": "method",
+      "line": 1041,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_dependencies()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1041,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_dependencies().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 1041,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_dependencies().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_centrality",
+      "type": "method",
+      "line": 1055,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_centrality()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1055,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_centrality().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "centrality_type",
+      "type": "parameter",
+      "line": 1055,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_centrality().(centrality_type)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "find_hotspots",
+      "type": "method",
+      "line": 1085,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#find_hotspots()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1085,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#find_hotspots().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "threshold_std",
+      "type": "parameter",
+      "line": 1085,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#find_hotspots().(threshold_std)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "find_circular_dependencies",
+      "type": "method",
+      "line": 1130,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#find_circular_dependencies()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1130,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#find_circular_dependencies().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "limit",
+      "type": "parameter",
+      "line": 1130,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#find_circular_dependencies().(limit)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "analyze_impact",
+      "type": "method",
+      "line": 1161,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#analyze_impact()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1161,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#analyze_impact().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 1161,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#analyze_impact().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_coupling_metrics",
+      "type": "method",
+      "line": 1229,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_coupling_metrics()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1229,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_coupling_metrics().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "get_dependency_insights",
+      "type": "method",
+      "line": 1290,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_dependency_insights()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1290,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#get_dependency_insights().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "iter_symbols",
+      "type": "method",
+      "line": 1349,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#iter_symbols()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1349,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#iter_symbols().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "iter_dependencies",
+      "type": "method",
+      "line": 1362,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#iter_dependencies()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1362,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#iter_dependencies().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "_normalize_dependency_type",
+      "type": "method",
+      "line": 1381,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_normalize_dependency_type()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1381,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_normalize_dependency_type().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "raw",
+      "type": "parameter",
+      "line": 1381,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#_normalize_dependency_type().(raw)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "count_edges_by_type",
+      "type": "method",
+      "line": 1393,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#count_edges_by_type()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1393,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#count_edges_by_type().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 1393,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#count_edges_by_type().(symbol_id)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "to_dict",
+      "type": "method",
+      "line": 1424,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#to_dict()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1424,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#to_dict().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "from_dict",
+      "type": "method",
+      "line": 1508,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#from_dict()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "cls",
+      "type": "parameter",
+      "line": 1508,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#from_dict().(cls)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "data",
+      "type": "parameter",
+      "line": 1508,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#from_dict().(data)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "to_dependency_graph",
+      "type": "method",
+      "line": 1572,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#to_dependency_graph()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1572,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/RustworkxDependencyGraph#to_dependency_graph().(self)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "NetworkXDependencyGraph",
+      "type": "variable",
+      "line": 1613,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/NetworkXDependencyGraph."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "create_dependency_graph",
+      "type": "function",
+      "line": 1618,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/create_dependency_graph()."
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "commit_hash",
+      "type": "parameter",
+      "line": 1619,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/create_dependency_graph().(commit_hash)"
+    },
+    {
+      "file": "services/graph/dependency_graph.py",
+      "name": "from_dict",
+      "type": "parameter",
+      "line": 1620,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.dependency_graph`/create_dependency_graph().(from_dict)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "`src.services.graph.syntactic_context_classifier`/__init__:",
+      "type": "variable",
+      "line": 0,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/__init__:"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "logger",
+      "type": "variable",
+      "line": 42,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/logger."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "SyntacticContext",
+      "type": "class",
+      "line": 45,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/SyntacticContext#"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "CALL_EXPRESSION",
+      "type": "property",
+      "line": 58,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/SyntacticContext#CALL_EXPRESSION."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "TYPE_ANNOTATION",
+      "type": "property",
+      "line": 59,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/SyntacticContext#TYPE_ANNOTATION."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "BASE_CLASS_LIST",
+      "type": "property",
+      "line": 60,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/SyntacticContext#BASE_CLASS_LIST."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "IMPLEMENTS_CLAUSE",
+      "type": "property",
+      "line": 61,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/SyntacticContext#IMPLEMENTS_CLAUSE."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "ASSIGNMENT_TARGET",
+      "type": "property",
+      "line": 62,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/SyntacticContext#ASSIGNMENT_TARGET."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "ARGUMENT",
+      "type": "property",
+      "line": 63,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/SyntacticContext#ARGUMENT."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "PARAMETER_TYPE",
+      "type": "property",
+      "line": 64,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/SyntacticContext#PARAMETER_TYPE."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "RETURN_TYPE",
+      "type": "property",
+      "line": 65,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/SyntacticContext#RETURN_TYPE."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "DECORATOR",
+      "type": "property",
+      "line": 66,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/SyntacticContext#DECORATOR."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "IMPORT_STATEMENT",
+      "type": "property",
+      "line": 67,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/SyntacticContext#IMPORT_STATEMENT."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "ATTRIBUTE_ACCESS",
+      "type": "property",
+      "line": 68,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/SyntacticContext#ATTRIBUTE_ACCESS."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "GENERIC_REFERENCE",
+      "type": "property",
+      "line": 69,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/SyntacticContext#GENERIC_REFERENCE."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "LANGUAGE_REGISTRY.LANGUAGE_REGISTRY",
+      "type": "variable",
+      "line": 74,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/LANGUAGE_REGISTRY.LANGUAGE_REGISTRY."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_init_language_registry",
+      "type": "function",
+      "line": 77,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_init_language_registry()."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "ParsedFile",
+      "type": "class",
+      "line": 121,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/ParsedFile#"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "tree",
+      "type": "property",
+      "line": 123,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/ParsedFile#tree."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "source_bytes",
+      "type": "property",
+      "line": 124,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/ParsedFile#source_bytes."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "language_key",
+      "type": "property",
+      "line": 125,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/ParsedFile#language_key."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "FileASTCache",
+      "type": "class",
+      "line": 128,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 141,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#__init__()."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 141,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#__init__().(self)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "max_size",
+      "type": "parameter",
+      "line": 141,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#__init__().(max_size)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "telemetry",
+      "type": "parameter",
+      "line": 141,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#__init__().(telemetry)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_cache",
+      "type": "property",
+      "line": 147,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#_cache."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_access_order",
+      "type": "property",
+      "line": 148,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#_access_order."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_max_size",
+      "type": "property",
+      "line": 149,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#_max_size."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_parser",
+      "type": "property",
+      "line": 150,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#_parser."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_telemetry",
+      "type": "property",
+      "line": 151,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#_telemetry."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "get_or_parse",
+      "type": "method",
+      "line": 153,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#get_or_parse()."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 153,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#get_or_parse().(self)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 153,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#get_or_parse().(file_path)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "repo_root",
+      "type": "parameter",
+      "line": 153,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#get_or_parse().(repo_root)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "evict",
+      "type": "method",
+      "line": 230,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#evict()."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 230,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#evict().(self)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 230,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#evict().(file_path)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "clear",
+      "type": "method",
+      "line": 236,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#clear()."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 236,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/FileASTCache#clear().(self)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "CALL_PARENTS.CALL_PARENTS",
+      "type": "variable",
+      "line": 248,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/CALL_PARENTS.CALL_PARENTS."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "TYPE_ANNOTATION_PARENTS.TYPE_ANNOTATION_PARENTS",
+      "type": "variable",
+      "line": 261,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/TYPE_ANNOTATION_PARENTS.TYPE_ANNOTATION_PARENTS."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "INHERITANCE_ANCESTOR_PATTERNS.INHERITANCE_ANCESTOR_PATTERNS",
+      "type": "variable",
+      "line": 277,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/INHERITANCE_ANCESTOR_PATTERNS.INHERITANCE_ANCESTOR_PATTERNS."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "IMPLEMENTS_ANCESTOR_PATTERNS.IMPLEMENTS_ANCESTOR_PATTERNS",
+      "type": "variable",
+      "line": 290,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/IMPLEMENTS_ANCESTOR_PATTERNS.IMPLEMENTS_ANCESTOR_PATTERNS."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "DECORATOR_PARENTS.DECORATOR_PARENTS",
+      "type": "variable",
+      "line": 297,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/DECORATOR_PARENTS.DECORATOR_PARENTS."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "RETURN_TYPE_PARENTS.RETURN_TYPE_PARENTS",
+      "type": "variable",
+      "line": 306,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/RETURN_TYPE_PARENTS.RETURN_TYPE_PARENTS."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "MISS_INDICATORS",
+      "type": "variable",
+      "line": 316,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/MISS_INDICATORS."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "classify_syntactic_context",
+      "type": "function",
+      "line": 322,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/classify_syntactic_context()."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "parsed_file",
+      "type": "parameter",
+      "line": 323,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/classify_syntactic_context().(parsed_file)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "line",
+      "type": "parameter",
+      "line": 324,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/classify_syntactic_context().(line)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "column",
+      "type": "parameter",
+      "line": 325,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/classify_syntactic_context().(column)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "telemetry",
+      "type": "parameter",
+      "line": 326,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/classify_syntactic_context().(telemetry)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "resolve_edge_type",
+      "type": "function",
+      "line": 536,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/resolve_edge_type()."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "syntactic_context",
+      "type": "parameter",
+      "line": 537,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/resolve_edge_type().(syntactic_context)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "target_symbol",
+      "type": "parameter",
+      "line": 538,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/resolve_edge_type().(target_symbol)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "symbol_roles",
+      "type": "parameter",
+      "line": 539,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/resolve_edge_type().(symbol_roles)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_is_callee_position",
+      "type": "function",
+      "line": 596,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_callee_position()."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "node",
+      "type": "parameter",
+      "line": 596,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_callee_position().(node)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "call_node",
+      "type": "parameter",
+      "line": 596,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_callee_position().(call_node)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "lang_key",
+      "type": "parameter",
+      "line": 596,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_callee_position().(lang_key)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_is_callee_qualifier",
+      "type": "function",
+      "line": 613,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_callee_qualifier()."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "node",
+      "type": "parameter",
+      "line": 613,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_callee_qualifier().(node)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "ancestors",
+      "type": "parameter",
+      "line": 613,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_callee_qualifier().(ancestors)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "call_ancestor_idx",
+      "type": "parameter",
+      "line": 613,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_callee_qualifier().(call_ancestor_idx)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_is_descendant_of",
+      "type": "function",
+      "line": 642,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_descendant_of()."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "node",
+      "type": "parameter",
+      "line": 642,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_descendant_of().(node)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "potential_ancestor",
+      "type": "parameter",
+      "line": 642,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_descendant_of().(potential_ancestor)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_is_lhs_of_assignment",
+      "type": "function",
+      "line": 652,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_lhs_of_assignment()."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "node",
+      "type": "parameter",
+      "line": 652,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_lhs_of_assignment().(node)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "assignment_node",
+      "type": "parameter",
+      "line": 652,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_lhs_of_assignment().(assignment_node)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "lang_key",
+      "type": "parameter",
+      "line": 652,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_is_lhs_of_assignment().(lang_key)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "log_classification_distribution",
+      "type": "function",
+      "line": 668,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/log_classification_distribution()."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "edge_types",
+      "type": "parameter",
+      "line": 668,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/log_classification_distribution().(edge_types)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 668,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/log_classification_distribution().(file_path)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "_SCOPE_TYPES._SCOPE_TYPES",
+      "type": "variable",
+      "line": 712,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/_SCOPE_TYPES._SCOPE_TYPES."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "ScopeResolution",
+      "type": "class",
+      "line": 732,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/ScopeResolution#"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "enclosing_scope_line",
+      "type": "property",
+      "line": 734,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/ScopeResolution#enclosing_scope_line."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "enclosing_scope_name",
+      "type": "property",
+      "line": 735,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/ScopeResolution#enclosing_scope_name."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "resolve_enclosing_scope",
+      "type": "function",
+      "line": 738,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/resolve_enclosing_scope()."
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "parsed_file",
+      "type": "parameter",
+      "line": 739,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/resolve_enclosing_scope().(parsed_file)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "line",
+      "type": "parameter",
+      "line": 740,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/resolve_enclosing_scope().(line)"
+    },
+    {
+      "file": "services/graph/syntactic_context_classifier.py",
+      "name": "column",
+      "type": "parameter",
+      "line": 741,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.graph.syntactic_context_classifier`/resolve_enclosing_scope().(column)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "`src.services.scip.python_scip_extractor`/__init__:",
+      "type": "variable",
+      "line": 0,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/__init__:"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "FUNCTION",
+      "type": "property",
+      "line": 32,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/SymbolType#FUNCTION."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "METHOD",
+      "type": "property",
+      "line": 33,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/SymbolType#METHOD."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "CLASS",
+      "type": "property",
+      "line": 34,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/SymbolType#CLASS."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "VARIABLE",
+      "type": "property",
+      "line": 35,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/SymbolType#VARIABLE."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "CONSTANT",
+      "type": "property",
+      "line": 36,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/SymbolType#CONSTANT."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "IMPORT",
+      "type": "property",
+      "line": 37,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/SymbolType#IMPORT."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "MODULE",
+      "type": "property",
+      "line": 38,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/SymbolType#MODULE."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "INTERFACE",
+      "type": "property",
+      "line": 39,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/SymbolType#INTERFACE."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "PROPERTY",
+      "type": "property",
+      "line": 40,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/SymbolType#PROPERTY."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "PARAMETER",
+      "type": "property",
+      "line": 41,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/SymbolType#PARAMETER."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "PythonSCIPExtractor",
+      "type": "class",
+      "line": 48,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_get_config",
+      "type": "method",
+      "line": 51,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_get_config()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 51,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_get_config().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "get_language",
+      "type": "method",
+      "line": 62,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#get_language()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 62,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#get_language().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_get_install_instructions",
+      "type": "method",
+      "line": 65,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_get_install_instructions()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 65,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_get_install_instructions().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_is_exported",
+      "type": "method",
+      "line": 68,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_is_exported()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 69,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_is_exported().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "occurrence",
+      "type": "parameter",
+      "line": 70,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_is_exported().(occurrence)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "symbol_info",
+      "type": "parameter",
+      "line": 71,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_is_exported().(symbol_info)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_determine_symbol_type",
+      "type": "method",
+      "line": 87,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_determine_symbol_type()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 88,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_determine_symbol_type().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "occurrence",
+      "type": "parameter",
+      "line": 89,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_determine_symbol_type().(occurrence)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "symbol_info",
+      "type": "parameter",
+      "line": 90,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_determine_symbol_type().(symbol_info)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "index_files",
+      "type": "method",
+      "line": 120,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#index_files()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 121,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#index_files().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "files",
+      "type": "parameter",
+      "line": 122,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#index_files().(files)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "commit_hash",
+      "type": "parameter",
+      "line": 123,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#index_files().(commit_hash)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_index_files_with_tree_sitter",
+      "type": "method",
+      "line": 239,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_index_files_with_tree_sitter()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 240,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_index_files_with_tree_sitter().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "files",
+      "type": "parameter",
+      "line": 241,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_index_files_with_tree_sitter().(files)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "commit_hash",
+      "type": "parameter",
+      "line": 242,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractor#_index_files_with_tree_sitter().(commit_hash)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "PythonSCIPExtractorWithFallback",
+      "type": "class",
+      "line": 292,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 298,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#__init__()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 298,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#__init__().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "repo_path",
+      "type": "parameter",
+      "line": 298,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#__init__().(repo_path)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_tree_sitter_fallback",
+      "type": "property",
+      "line": 300,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_tree_sitter_fallback."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_get_tree_sitter_fallback",
+      "type": "method",
+      "line": 302,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_get_tree_sitter_fallback()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 302,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_get_tree_sitter_fallback().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "index_repository",
+      "type": "method",
+      "line": 312,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#index_repository()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 313,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#index_repository().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "commit_hash",
+      "type": "parameter",
+      "line": 314,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#index_repository().(commit_hash)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "incremental",
+      "type": "parameter",
+      "line": 315,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#index_repository().(incremental)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_index_with_tree_sitter",
+      "type": "method",
+      "line": 380,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_index_with_tree_sitter()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 380,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_index_with_tree_sitter().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "commit_hash",
+      "type": "parameter",
+      "line": 380,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_index_with_tree_sitter().(commit_hash)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "index_file",
+      "type": "method",
+      "line": 464,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#index_file()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 465,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#index_file().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 466,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#index_file().(file_path)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "content",
+      "type": "parameter",
+      "line": 467,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#index_file().(content)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "commit_hash",
+      "type": "parameter",
+      "line": 468,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#index_file().(commit_hash)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_symbols_to_document",
+      "type": "method",
+      "line": 493,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_symbols_to_document()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 494,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_symbols_to_document().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 495,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_symbols_to_document().(file_path)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "content",
+      "type": "parameter",
+      "line": 496,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_symbols_to_document().(content)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "symbols",
+      "type": "parameter",
+      "line": 497,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_symbols_to_document().(symbols)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "_extract_all_symbol_snapshots",
+      "type": "method",
+      "line": 631,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_extract_all_symbol_snapshots()."
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 632,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_extract_all_symbol_snapshots().(self)"
+    },
+    {
+      "file": "services/scip/python_scip_extractor.py",
+      "name": "indexed_commits",
+      "type": "parameter",
+      "line": 633,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.scip.python_scip_extractor`/PythonSCIPExtractorWithFallback#_extract_all_symbol_snapshots().(indexed_commits)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "`src.services.temporal.breaking_change_detector`/__init__:",
+      "type": "variable",
+      "line": 0,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/__init__:"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "BreakingChangeDetector",
+      "type": "class",
+      "line": 23,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "CHANGE_RISK_WEIGHTS",
+      "type": "property",
+      "line": 36,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#CHANGE_RISK_WEIGHTS."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 47,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#__init__()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 47,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#__init__().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "git_service",
+      "type": "parameter",
+      "line": 47,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#__init__().(git_service)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "scip_service",
+      "type": "parameter",
+      "line": 47,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#__init__().(scip_service)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "git_service",
+      "type": "property",
+      "line": 48,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#git_service."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "scip_service",
+      "type": "property",
+      "line": 49,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#scip_service."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_alerts",
+      "type": "property",
+      "line": 50,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_alerts."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_find_all_dependents",
+      "type": "method",
+      "line": 52,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_find_all_dependents()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 53,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_find_all_dependents().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 54,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_find_all_dependents().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "graph",
+      "type": "parameter",
+      "line": 55,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_find_all_dependents().(graph)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_find_transitive_dependents",
+      "type": "method",
+      "line": 69,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_find_transitive_dependents()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 70,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_find_transitive_dependents().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 71,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_find_transitive_dependents().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "graph",
+      "type": "parameter",
+      "line": 72,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_find_transitive_dependents().(graph)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "max_depth",
+      "type": "parameter",
+      "line": 73,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_find_transitive_dependents().(max_depth)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_get_affected_files",
+      "type": "method",
+      "line": 101,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_get_affected_files()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 102,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_get_affected_files().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "symbol_ids",
+      "type": "parameter",
+      "line": 103,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_get_affected_files().(symbol_ids)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "graph",
+      "type": "parameter",
+      "line": 104,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_get_affected_files().(graph)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_calculate_risk_level",
+      "type": "method",
+      "line": 122,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_risk_level()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 123,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_risk_level().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "change_type",
+      "type": "parameter",
+      "line": 124,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_risk_level().(change_type)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "dependent_count",
+      "type": "parameter",
+      "line": 125,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_risk_level().(dependent_count)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 126,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_risk_level().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "graph",
+      "type": "parameter",
+      "line": 127,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_risk_level().(graph)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_generate_explanation",
+      "type": "method",
+      "line": 156,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_explanation()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 157,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_explanation().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 158,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_explanation().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "change_type",
+      "type": "parameter",
+      "line": 159,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_explanation().(change_type)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "dependents",
+      "type": "parameter",
+      "line": 160,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_explanation().(dependents)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "risk_level",
+      "type": "parameter",
+      "line": 161,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_explanation().(risk_level)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_generate_suggestions",
+      "type": "method",
+      "line": 189,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_suggestions()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 190,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_suggestions().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "change_type",
+      "type": "parameter",
+      "line": 191,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_suggestions().(change_type)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "dependents",
+      "type": "parameter",
+      "line": 192,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_suggestions().(dependents)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "risk_level",
+      "type": "parameter",
+      "line": 193,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_suggestions().(risk_level)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_generate_historical_context",
+      "type": "method",
+      "line": 228,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_historical_context()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 229,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_historical_context().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "timeline",
+      "type": "parameter",
+      "line": 230,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_historical_context().(timeline)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "change",
+      "type": "parameter",
+      "line": 231,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_historical_context().(change)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_generate_alert_id",
+      "type": "method",
+      "line": 252,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_alert_id()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 252,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_alert_id().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 252,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_alert_id().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "context",
+      "type": "parameter",
+      "line": 252,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_generate_alert_id().(context)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "get_alerts",
+      "type": "method",
+      "line": 257,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#get_alerts()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 257,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#get_alerts().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "get_critical_alerts",
+      "type": "method",
+      "line": 261,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#get_critical_alerts()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 261,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#get_critical_alerts().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_detect_breaking_in_delta",
+      "type": "method",
+      "line": 268,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_detect_breaking_in_delta()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 269,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_detect_breaking_in_delta().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "removed",
+      "type": "parameter",
+      "line": 270,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_detect_breaking_in_delta().(removed)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "modified",
+      "type": "parameter",
+      "line": 271,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_detect_breaking_in_delta().(modified)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "prev_commit",
+      "type": "parameter",
+      "line": 272,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_detect_breaking_in_delta().(prev_commit)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "curr_commit",
+      "type": "parameter",
+      "line": 273,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_detect_breaking_in_delta().(curr_commit)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_is_architectural_symbol",
+      "type": "method",
+      "line": 392,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_is_architectural_symbol()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 392,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_is_architectural_symbol().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "sym",
+      "type": "parameter",
+      "line": 392,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_is_architectural_symbol().(sym)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_is_breaking_signature_change",
+      "type": "method",
+      "line": 396,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_is_breaking_signature_change()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 396,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_is_breaking_signature_change().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "old_sig",
+      "type": "parameter",
+      "line": 396,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_is_breaking_signature_change().(old_sig)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "new_sig",
+      "type": "parameter",
+      "line": 396,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_is_breaking_signature_change().(new_sig)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_extract_params",
+      "type": "method",
+      "line": 426,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_extract_params()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 426,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_extract_params().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "signature",
+      "type": "parameter",
+      "line": 426,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_extract_params().(signature)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_count_dependents",
+      "type": "method",
+      "line": 460,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_count_dependents()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 460,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_count_dependents().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 460,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_count_dependents().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "commit",
+      "type": "parameter",
+      "line": 460,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_count_dependents().(commit)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_calculate_deletion_risk",
+      "type": "method",
+      "line": 468,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_deletion_risk()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 468,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_deletion_risk().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "dependent_count",
+      "type": "parameter",
+      "line": 468,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_deletion_risk().(dependent_count)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 468,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_deletion_risk().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_calculate_signature_change_risk",
+      "type": "method",
+      "line": 483,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_signature_change_risk()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 483,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_signature_change_risk().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "dependent_count",
+      "type": "parameter",
+      "line": 483,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_signature_change_risk().(dependent_count)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 483,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_signature_change_risk().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "change_type",
+      "type": "parameter",
+      "line": 483,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_calculate_signature_change_risk().(change_type)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "_compute_signature_diff",
+      "type": "method",
+      "line": 498,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_compute_signature_diff()."
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 498,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_compute_signature_diff().(self)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "old_sig",
+      "type": "parameter",
+      "line": 498,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_compute_signature_diff().(old_sig)"
+    },
+    {
+      "file": "services/temporal/breaking_change_detector.py",
+      "name": "new_sig",
+      "type": "parameter",
+      "line": 498,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.breaking_change_detector`/BreakingChangeDetector#_compute_signature_diff().(new_sig)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "`src.services.temporal.dependency_tracker`/__init__:",
+      "type": "variable",
+      "line": 0,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/__init__:"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "logger",
+      "type": "variable",
+      "line": 52,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/logger."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "HAS_SOURCE_RESOLVER",
+      "type": "variable",
+      "line": 57,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/HAS_SOURCE_RESOLVER."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "HAS_SYMBOL_TABLE",
+      "type": "variable",
+      "line": 66,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/HAS_SYMBOL_TABLE."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "HAS_SYMBOL_NAME_RESOLVER",
+      "type": "variable",
+      "line": 75,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/HAS_SYMBOL_NAME_RESOLVER."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "SCIPSymbolRole",
+      "type": "class",
+      "line": 90,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/SCIPSymbolRole#"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "DEFINITION",
+      "type": "property",
+      "line": 92,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/SCIPSymbolRole#DEFINITION."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "IMPORT",
+      "type": "property",
+      "line": 93,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/SCIPSymbolRole#IMPORT."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "WRITE_ACCESS",
+      "type": "property",
+      "line": 94,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/SCIPSymbolRole#WRITE_ACCESS."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "READ_ACCESS",
+      "type": "property",
+      "line": 95,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/SCIPSymbolRole#READ_ACCESS."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "GENERATED",
+      "type": "property",
+      "line": 96,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/SCIPSymbolRole#GENERATED."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "TEST",
+      "type": "property",
+      "line": 97,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/SCIPSymbolRole#TEST."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "is_definition",
+      "type": "function",
+      "line": 100,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/is_definition()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol_roles",
+      "type": "parameter",
+      "line": 100,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/is_definition().(symbol_roles)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "is_reference",
+      "type": "function",
+      "line": 105,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/is_reference()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol_roles",
+      "type": "parameter",
+      "line": 105,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/is_reference().(symbol_roles)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "is_method_or_function_symbol",
+      "type": "function",
+      "line": 110,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/is_method_or_function_symbol()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 110,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/is_method_or_function_symbol().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "is_class_symbol",
+      "type": "function",
+      "line": 141,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/is_class_symbol()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 141,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/is_class_symbol().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "canonicalize_scip_id",
+      "type": "function",
+      "line": 148,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/canonicalize_scip_id()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 148,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/canonicalize_scip_id().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "ARCHITECTURAL_CATEGORIES",
+      "type": "variable",
+      "line": 178,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/ARCHITECTURAL_CATEGORIES."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "is_architectural_symbol",
+      "type": "function",
+      "line": 180,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/is_architectural_symbol()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "category",
+      "type": "parameter",
+      "line": 180,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/is_architectural_symbol().(category)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 180,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/is_architectural_symbol().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "DependencyTracker",
+      "type": "class",
+      "line": 194,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 206,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#__init__()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 206,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#__init__().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "git_service",
+      "type": "parameter",
+      "line": 206,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#__init__().(git_service)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "scip_service",
+      "type": "parameter",
+      "line": 206,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#__init__().(scip_service)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "emit_structural_edges",
+      "type": "parameter",
+      "line": 206,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#__init__().(emit_structural_edges)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "git_service",
+      "type": "property",
+      "line": 207,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#git_service."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "scip_service",
+      "type": "property",
+      "line": 208,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#scip_service."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_emit_structural",
+      "type": "property",
+      "line": 209,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_emit_structural."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_graphs",
+      "type": "property",
+      "line": 212,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_graphs."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_name_resolver",
+      "type": "property",
+      "line": 215,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_name_resolver."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_source_resolver",
+      "type": "property",
+      "line": 218,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_source_resolver."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_doc_resolver",
+      "type": "property",
+      "line": 219,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_doc_resolver."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_get_name_resolver",
+      "type": "method",
+      "line": 229,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_get_name_resolver()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 229,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_get_name_resolver().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "index",
+      "type": "parameter",
+      "line": 229,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_get_name_resolver().(index)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "build_graph_at_commit",
+      "type": "method",
+      "line": 241,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#build_graph_at_commit()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 242,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#build_graph_at_commit().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "commit_hash",
+      "type": "parameter",
+      "line": 243,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#build_graph_at_commit().(commit_hash)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_build_graph_from_index",
+      "type": "method",
+      "line": 282,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_build_graph_from_index()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 283,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_build_graph_from_index().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "index",
+      "type": "parameter",
+      "line": 284,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_build_graph_from_index().(index)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "commit_hash",
+      "type": "parameter",
+      "line": 285,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_build_graph_from_index().(commit_hash)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "source_root",
+      "type": "parameter",
+      "line": 286,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_build_graph_from_index().(source_root)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_emit_containment_edges",
+      "type": "method",
+      "line": 835,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_emit_containment_edges()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 836,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_emit_containment_edges().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "graph",
+      "type": "parameter",
+      "line": 836,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_emit_containment_edges().(graph)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "index",
+      "type": "parameter",
+      "line": 836,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_emit_containment_edges().(index)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_emit_override_edges",
+      "type": "method",
+      "line": 935,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_emit_override_edges()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 935,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_emit_override_edges().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "graph",
+      "type": "parameter",
+      "line": 935,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_emit_override_edges().(graph)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_find_enclosing_definition",
+      "type": "method",
+      "line": 999,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_find_enclosing_definition()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1000,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_find_enclosing_definition().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 1001,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_find_enclosing_definition().(file_path)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "line",
+      "type": "parameter",
+      "line": 1002,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_find_enclosing_definition().(line)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "definitions",
+      "type": "parameter",
+      "line": 1003,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_find_enclosing_definition().(definitions)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_make_module_symbol_id",
+      "type": "method",
+      "line": 1027,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_make_module_symbol_id()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1027,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_make_module_symbol_id().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 1027,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_make_module_symbol_id().(file_path)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_resolve_binding_to_scip_id",
+      "type": "method",
+      "line": 1035,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_resolve_binding_to_scip_id()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1036,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_resolve_binding_to_scip_id().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "binding",
+      "type": "parameter",
+      "line": 1037,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_resolve_binding_to_scip_id().(binding)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "bare_name",
+      "type": "parameter",
+      "line": 1038,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_resolve_binding_to_scip_id().(bare_name)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "module_symbol_index",
+      "type": "parameter",
+      "line": 1039,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_resolve_binding_to_scip_id().(module_symbol_index)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "importing_file_path",
+      "type": "parameter",
+      "line": 1040,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_resolve_binding_to_scip_id().(importing_file_path)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "source_roots",
+      "type": "parameter",
+      "line": 1041,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_resolve_binding_to_scip_id().(source_roots)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_detect_source_roots",
+      "type": "method",
+      "line": 1075,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_detect_source_roots()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "index",
+      "type": "parameter",
+      "line": 1075,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_detect_source_roots().(index)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_resolve_relative_import",
+      "type": "method",
+      "line": 1127,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_resolve_relative_import()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "module",
+      "type": "parameter",
+      "line": 1128,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_resolve_relative_import().(module)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "importing_file_path",
+      "type": "parameter",
+      "line": 1128,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_resolve_relative_import().(importing_file_path)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "source_roots",
+      "type": "parameter",
+      "line": 1129,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_resolve_relative_import().(source_roots)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_determine_dependency_type_from_target",
+      "type": "method",
+      "line": 1165,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type_from_target()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1166,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type_from_target().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "target_symbol",
+      "type": "parameter",
+      "line": 1167,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type_from_target().(target_symbol)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol_roles",
+      "type": "parameter",
+      "line": 1168,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type_from_target().(symbol_roles)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_extract_display_name",
+      "type": "method",
+      "line": 1190,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_extract_display_name()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1190,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_extract_display_name().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 1190,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_extract_display_name().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_find_enclosing_source_symbol",
+      "type": "method",
+      "line": 1195,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_find_enclosing_source_symbol()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1196,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_find_enclosing_source_symbol().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "occ",
+      "type": "parameter",
+      "line": 1197,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_find_enclosing_source_symbol().(occ)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "definitions",
+      "type": "parameter",
+      "line": 1198,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_find_enclosing_source_symbol().(definitions)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 1199,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_find_enclosing_source_symbol().(file_path)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "doc_symbols",
+      "type": "parameter",
+      "line": 1200,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_find_enclosing_source_symbol().(doc_symbols)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_extract_project_root",
+      "type": "method",
+      "line": 1217,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_extract_project_root()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1217,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_extract_project_root().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 1217,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_extract_project_root().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 1217,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_extract_project_root().(file_path)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_is_local_project_symbol",
+      "type": "method",
+      "line": 1242,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_is_local_project_symbol()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1242,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_is_local_project_symbol().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 1242,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_is_local_project_symbol().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_determine_category_from_scip",
+      "type": "method",
+      "line": 1293,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_category_from_scip()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1294,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_category_from_scip().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 1295,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_category_from_scip().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "resolved",
+      "type": "parameter",
+      "line": 1296,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_category_from_scip().(resolved)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_determine_visibility",
+      "type": "method",
+      "line": 1348,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_visibility()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1348,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_visibility().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "sym",
+      "type": "parameter",
+      "line": 1348,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_visibility().(sym)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_determine_dependency_type",
+      "type": "method",
+      "line": 1394,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1394,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "occ",
+      "type": "parameter",
+      "line": 1394,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type().(occ)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "target_symbol",
+      "type": "parameter",
+      "line": 1394,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type().(target_symbol)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_determine_dependency_type_enhanced",
+      "type": "method",
+      "line": 1410,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type_enhanced()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1411,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type_enhanced().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "source_symbol",
+      "type": "parameter",
+      "line": 1412,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type_enhanced().(source_symbol)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "target_symbol",
+      "type": "parameter",
+      "line": 1413,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type_enhanced().(target_symbol)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "occ",
+      "type": "parameter",
+      "line": 1414,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type_enhanced().(occ)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "doc_symbols",
+      "type": "parameter",
+      "line": 1415,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_determine_dependency_type_enhanced().(doc_symbols)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_extract_module_path",
+      "type": "method",
+      "line": 1450,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_extract_module_path()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1450,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_extract_module_path().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 1450,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_extract_module_path().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 1450,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_extract_module_path().(file_path)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "_build_qualified_name",
+      "type": "method",
+      "line": 1488,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_build_qualified_name()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1488,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_build_qualified_name().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol_id",
+      "type": "parameter",
+      "line": 1488,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_build_qualified_name().(symbol_id)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "file_path",
+      "type": "parameter",
+      "line": 1488,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#_build_qualified_name().(file_path)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "predict_impact",
+      "type": "method",
+      "line": 1503,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#predict_impact()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1504,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#predict_impact().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "symbol",
+      "type": "parameter",
+      "line": 1505,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#predict_impact().(symbol)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "graph",
+      "type": "parameter",
+      "line": 1506,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#predict_impact().(graph)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "get_coupling_metrics",
+      "type": "method",
+      "line": 1530,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#get_coupling_metrics()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1531,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#get_coupling_metrics().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "graph",
+      "type": "parameter",
+      "line": 1532,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#get_coupling_metrics().(graph)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "track_dependency_evolution",
+      "type": "method",
+      "line": 1548,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#track_dependency_evolution()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1549,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#track_dependency_evolution().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "commits",
+      "type": "parameter",
+      "line": 1550,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#track_dependency_evolution().(commits)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "build_graph_at_commit_legacy",
+      "type": "method",
+      "line": 1567,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#build_graph_at_commit_legacy()."
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "self",
+      "type": "parameter",
+      "line": 1568,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#build_graph_at_commit_legacy().(self)"
+    },
+    {
+      "file": "services/temporal/dependency_tracker.py",
+      "name": "commit_hash",
+      "type": "parameter",
+      "line": 1569,
+      "scip_id": "scip-python python historepository-ai 0.1.0 `src.services.temporal.dependency_tracker`/DependencyTracker#build_graph_at_commit_legacy().(commit_hash)"
+    }
+  ],
+  "cross_file_edges": [
+    {
+      "source_file": "services/temporal/breaking_change_detector.py",
+      "source_symbol": "`src.services.temporal.breaking_change_detector`/__init__:",
+      "source_line": 0,
+      "target_file": "services/temporal/dependency_tracker.py",
+      "target_symbol": "is_architectural_symbol",
+      "relationship": "import",
+      "edge_type": "import",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "`src.services.temporal.dependency_tracker`/__init__:",
+      "source_line": 0,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "FileASTCache",
+      "relationship": "import",
+      "edge_type": "import",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "`src.services.temporal.dependency_tracker`/__init__:",
+      "source_line": 0,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "SyntacticContext",
+      "relationship": "import",
+      "edge_type": "import",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "`src.services.temporal.dependency_tracker`/__init__:",
+      "source_line": 0,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "classify_syntactic_context",
+      "relationship": "import",
+      "edge_type": "import",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "`src.services.temporal.dependency_tracker`/__init__:",
+      "source_line": 0,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "resolve_edge_type",
+      "relationship": "import",
+      "edge_type": "import",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "`src.services.temporal.dependency_tracker`/__init__:",
+      "source_line": 0,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "resolve_enclosing_scope",
+      "relationship": "import",
+      "edge_type": "import",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "`src.services.temporal.dependency_tracker`/__init__:",
+      "source_line": 0,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "create_dependency_graph",
+      "relationship": "import",
+      "edge_type": "import",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "`src.services.temporal.dependency_tracker`/__init__:",
+      "source_line": 0,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "ImpactAnalysis",
+      "relationship": "import",
+      "edge_type": "import",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "`src.services.temporal.dependency_tracker`/__init__:",
+      "source_line": 0,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "CouplingMetrics",
+      "relationship": "import",
+      "edge_type": "import",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "build_graph_at_commit",
+      "source_line": 241,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "create_dependency_graph",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "create_dependency_graph",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "FileASTCache",
+      "relationship": "instantiation",
+      "edge_type": "instantiation",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_symbol",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "get_or_parse",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "evict",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "resolve_enclosing_scope",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "classify_syntactic_context",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "resolve_edge_type",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "_extract_display_name",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_dependency",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/syntactic_context_classifier.py",
+      "target_symbol": "clear",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "build_package_graph",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "package_count",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_build_graph_from_index",
+      "source_line": 282,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "package_edge_count",
+      "relationship": "argument",
+      "edge_type": "argument",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_containment_edges",
+      "source_line": 835,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "iter_symbols",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_containment_edges",
+      "source_line": 835,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "has_symbol",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_containment_edges",
+      "source_line": 835,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "_emit_containment_edges",
+      "source_line": 835,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_dependency",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 935,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "iter_symbols",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 935,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "has_symbol",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 935,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_symbol",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 935,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_display_name",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 935,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "iter_dependencies",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "graph",
+      "source_line": 935,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "add_dependency",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "predict_impact",
+      "source_line": 1503,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "analyze_impact",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "get_coupling_metrics",
+      "source_line": 1530,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "get_coupling_metrics",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    },
+    {
+      "source_file": "services/temporal/dependency_tracker.py",
+      "source_symbol": "build_graph_at_commit_legacy",
+      "source_line": 1567,
+      "target_file": "services/graph/dependency_graph.py",
+      "target_symbol": "to_dependency_graph",
+      "relationship": "call",
+      "edge_type": "call",
+      "classification_source": "tree_sitter"
+    }
+  ],
+  "stats": {
+    "total_symbols_in_graph": 7490,
+    "total_edges_in_graph": 5479,
+    "target_symbols": 590,
+    "target_cross_file_edges": 38,
+    "symbols_per_file": {
+      "services/graph/dependency_graph.py": 226,
+      "services/graph/syntactic_context_classifier.py": 82,
+      "services/scip/python_scip_extractor.py": 61,
+      "services/temporal/breaking_change_detector.py": 85,
+      "services/temporal/dependency_tracker.py": 136
+    },
+    "edges_per_source_file": {
+      "services/temporal/breaking_change_detector.py": 1,
+      "services/temporal/dependency_tracker.py": 37
+    },
+    "classification_source_distribution": {
+      "tree_sitter": 38
+    },
+    "edge_type_distribution": {
+      "import": 9,
+      "call": 26,
+      "instantiation": 1,
+      "argument": 2
+    }
+  }
+}

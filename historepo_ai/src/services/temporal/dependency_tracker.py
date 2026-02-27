@@ -605,11 +605,39 @@ class DependencyTracker:
         import_file_pairs = build_import_file_pairs(
             index, graph, is_definition, canonicalize_scip_id,
         )
+        scip_import_pair_count = len(import_file_pairs)
+
+        # Augment with tree-sitter import bindings from Pass 1.5.
+        # scip-python does not emit ROLE_IMPORT bits, so the SCIP-only
+        # pre-scan typically returns 0 pairs.  The binding table knows
+        # which names each file imports and from which modules — resolve
+        # each binding to a graph symbol to discover the target file.
+        binding_pair_count = 0
+        if file_bindings and module_symbol_index:
+            for fp, bindings in file_bindings.items():
+                for local_name, binding in bindings.items():
+                    resolved_id = self._resolve_binding_to_scip_id(
+                        binding, local_name, module_symbol_index,
+                        importing_file_path=fp,
+                        source_roots=source_roots if HAS_SYMBOL_TABLE else None,
+                    )
+                    if not resolved_id:
+                        continue
+                    target_data = graph.get_symbol(resolved_id)
+                    if not target_data:
+                        continue
+                    target_file = target_data.get("file_path", "")
+                    if target_file and fp != target_file:
+                        if (fp, target_file) not in import_file_pairs:
+                            binding_pair_count += 1
+                        import_file_pairs.add((fp, target_file))
 
         logger.info(
             f"[IMPORT_FILTER] Pre-scan complete: "
             f"{len(import_file_pairs)} import file pairs from "
-            f"{len(all_file_paths)} files, "
+            f"{len(all_file_paths)} files "
+            f"(scip_role={scip_import_pair_count}, "
+            f"binding_table={binding_pair_count}), "
             f"{sum(1 for v in file_to_package_map.values() if v is not None)} "
             f"files with package entries"
         )
@@ -674,12 +702,6 @@ class DependencyTracker:
                         # OUTCOME C: no binding table, backtick filter
                         bare_no_table_count += 1
                         continue
-
-                # Filter: only track calls to methods/functions/classes (not variable reads)
-                from services.scip.scip_symbol_parser import determine_symbol_type, SymbolType
-                target_sym_type = determine_symbol_type(target_symbol)
-                if target_sym_type not in (SymbolType.FUNCTION, SymbolType.METHOD, SymbolType.CLASS):
-                    continue
 
                 # Get line and column number of the reference
                 range_data = occ.get("range", [0, 0, 0])

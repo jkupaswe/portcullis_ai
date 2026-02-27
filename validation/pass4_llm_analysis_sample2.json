@@ -1,0 +1,44 @@
+{
+  "pass": "Pass 4: LLM Analysis (Claude) - Sample 2",
+  "target_files": [
+    "services/scip/base_scip_extractor.py",
+    "services/extractors/symbol_table_extractor.py",
+    "services/graph/package_discovery.py",
+    "services/graph/import_visibility.py",
+    "services/temporal/temporal_scip_service.py"
+  ],
+  "cross_file_edges": [
+    {
+      "source_file": "services/temporal/temporal_scip_service.py",
+      "source_symbol": "_track_dependency_evolution",
+      "source_line": 2326,
+      "target_file": "services/graph/package_discovery.py",
+      "target_symbol": "discover_packages_and_build_graph_data",
+      "relationship": "import",
+      "notes": "Lazy import inside method body: from services.graph.package_discovery import discover_packages_and_build_graph_data"
+    },
+    {
+      "source_file": "services/temporal/temporal_scip_service.py",
+      "source_symbol": "_track_dependency_evolution",
+      "source_line": 2329,
+      "target_file": "services/graph/package_discovery.py",
+      "target_symbol": "discover_packages_and_build_graph_data",
+      "relationship": "call",
+      "notes": "Calls discover_packages_and_build_graph_data(graph=..., source_root=...)"
+    }
+  ],
+  "negative_findings": [
+    "temporal_scip_service.py does NOT import from base_scip_extractor.py directly — it imports from python_scip_extractor and typescript_scip_extractor (not in target set)",
+    "temporal_scip_service.py does NOT import from import_visibility.py or symbol_table_extractor.py",
+    "package_discovery.py has a build_file_to_package_map function with DIFFERENT signature than import_visibility.py's — they are independent implementations, not a cross-file call",
+    "import_visibility.py imports only from stdlib",
+    "symbol_table_extractor.py imports only from stdlib + tree_sitter",
+    "base_scip_extractor.py imports from services.extractors.base_extractor (not in target set)",
+    "Only 1 out of 20 possible directed file pairs has cross-file relationships"
+  ],
+  "stats": {
+    "total_cross_file_edges": 2,
+    "file_pairs_with_edges": 1,
+    "file_pairs_without_edges": 19
+  }
+}

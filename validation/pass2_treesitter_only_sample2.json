@@ -1,0 +1,1494 @@
+{
+  "pass": "Pass 2: Tree-sitter Only",
+  "symbols": [
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "SCIPIndexerConfig",
+      "type": "class",
+      "line": 36
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "SCIPExtractorError",
+      "type": "class",
+      "line": 47
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "SCIPExtractor",
+      "type": "class",
+      "line": 52
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 57,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "set_store",
+      "type": "method",
+      "line": 66,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_get_config",
+      "type": "method",
+      "line": 82,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "get_language",
+      "type": "method",
+      "line": 87,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_get_install_instructions",
+      "type": "method",
+      "line": 92,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "is_available",
+      "type": "method",
+      "line": 96,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "index_repository",
+      "type": "method",
+      "line": 113,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_get_head_commit",
+      "type": "method",
+      "line": 154,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_persist_index_to_disk",
+      "type": "method",
+      "line": 171,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_index_to_dict",
+      "type": "method",
+      "line": 266,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_run_indexer",
+      "type": "method",
+      "line": 313,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_ensure_pyproject_toml",
+      "type": "method",
+      "line": 428,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "cleanup",
+      "type": "method",
+      "line": 473,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_get_pyright_config",
+      "type": "method",
+      "line": 487,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_get_pyrightconfig_json",
+      "type": "method",
+      "line": 522,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_detect_source_roots",
+      "type": "method",
+      "line": 562,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_detect_python_version",
+      "type": "method",
+      "line": 588,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_detect_venv",
+      "type": "method",
+      "line": 606,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_find_parent_index",
+      "type": "method",
+      "line": 616,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_dict_to_index",
+      "type": "method",
+      "line": 691,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "index_file",
+      "type": "method",
+      "line": 762,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_parse_scip_output",
+      "type": "method",
+      "line": 796,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_convert_protobuf_index",
+      "type": "method",
+      "line": 870,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_convert_document",
+      "type": "method",
+      "line": 942,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_convert_symbol_info",
+      "type": "method",
+      "line": 964,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_parse_json_output",
+      "type": "method",
+      "line": 973,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_merge_documents",
+      "type": "method",
+      "line": 1060,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_get_existing_files_at_commit",
+      "type": "method",
+      "line": 1122,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_get_changed_files",
+      "type": "method",
+      "line": 1153,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_is_supported_file",
+      "type": "method",
+      "line": 1180,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_read_file_at_commit",
+      "type": "method",
+      "line": 1185,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_index_single_file",
+      "type": "method",
+      "line": 1206,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "to_base_extractor_format",
+      "type": "method",
+      "line": 1217,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_determine_symbol_type",
+      "type": "method",
+      "line": 1255,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/scip/base_scip_extractor.py",
+      "name": "_is_exported",
+      "type": "method",
+      "line": 1279,
+      "class": "SCIPExtractor"
+    },
+    {
+      "file": "services/extractors/symbol_table_extractor.py",
+      "name": "ImportBinding",
+      "type": "class",
+      "line": 27
+    },
+    {
+      "file": "services/extractors/symbol_table_extractor.py",
+      "name": "_find_import_ancestor",
+      "type": "function",
+      "line": 59
+    },
+    {
+      "file": "services/extractors/symbol_table_extractor.py",
+      "name": "SymbolTableExtractor",
+      "type": "class",
+      "line": 69
+    },
+    {
+      "file": "services/extractors/symbol_table_extractor.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 83,
+      "class": "SymbolTableExtractor"
+    },
+    {
+      "file": "services/extractors/symbol_table_extractor.py",
+      "name": "extract_bindings",
+      "type": "method",
+      "line": 94,
+      "class": "SymbolTableExtractor"
+    },
+    {
+      "file": "services/extractors/symbol_table_extractor.py",
+      "name": "extract_bindings_for_file",
+      "type": "method",
+      "line": 119,
+      "class": "SymbolTableExtractor"
+    },
+    {
+      "file": "services/extractors/symbol_table_extractor.py",
+      "name": "_get_parser",
+      "type": "method",
+      "line": 143,
+      "class": "SymbolTableExtractor"
+    },
+    {
+      "file": "services/extractors/symbol_table_extractor.py",
+      "name": "_get_language_object",
+      "type": "method",
+      "line": 167,
+      "class": "SymbolTableExtractor"
+    },
+    {
+      "file": "services/extractors/symbol_table_extractor.py",
+      "name": "_get_query",
+      "type": "method",
+      "line": 193,
+      "class": "SymbolTableExtractor"
+    },
+    {
+      "file": "services/extractors/symbol_table_extractor.py",
+      "name": "_process_captures",
+      "type": "method",
+      "line": 222,
+      "class": "SymbolTableExtractor"
+    },
+    {
+      "file": "services/extractors/symbol_table_extractor.py",
+      "name": "_find_original_for_alias",
+      "type": "method",
+      "line": 313,
+      "class": "SymbolTableExtractor"
+    },
+    {
+      "file": "services/extractors/symbol_table_extractor.py",
+      "name": "_is_module_alias",
+      "type": "method",
+      "line": 341,
+      "class": "SymbolTableExtractor"
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "PackageInfo",
+      "type": "class",
+      "line": 31
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "PackageGraphData",
+      "type": "class",
+      "line": 41
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "classify_domain",
+      "type": "function",
+      "line": 64
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "discover_python_packages",
+      "type": "function",
+      "line": 85
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_parse_ts_scip_package_name",
+      "type": "function",
+      "line": 160
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "derive_typescript_packages_from_symbols",
+      "type": "function",
+      "line": 193
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "discover_typescript_packages",
+      "type": "function",
+      "line": 336
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "build_file_to_package_map",
+      "type": "function",
+      "line": 442
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "module_path_to_package_id",
+      "type": "function",
+      "line": 512
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "derive_cross_package_edges",
+      "type": "function",
+      "line": 546
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_node_text",
+      "type": "function",
+      "line": 657
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "extract_string_literals",
+      "type": "function",
+      "line": 662
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_walk",
+      "type": "function",
+      "line": 699
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "extract_path_construct_targets",
+      "type": "function",
+      "line": 714
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_get_call_fn_name",
+      "type": "function",
+      "line": 758
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_extract_string_args",
+      "type": "function",
+      "line": 769
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_walk",
+      "type": "function",
+      "line": 781
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_parse_package_json",
+      "type": "function",
+      "line": 800
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_parse_tsconfig_json",
+      "type": "function",
+      "line": 809
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_parse_pyproject_toml",
+      "type": "function",
+      "line": 821
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_build_project_to_package_map",
+      "type": "function",
+      "line": 830
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_build_manifest_name_index",
+      "type": "function",
+      "line": 852
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "detect_cross_project_boundaries",
+      "type": "function",
+      "line": 892
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_get_import_parser",
+      "type": "function",
+      "line": 1130
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_extract_python_imports",
+      "type": "function",
+      "line": 1171
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "_extract_typescript_imports",
+      "type": "function",
+      "line": 1211
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "extract_import_module_paths",
+      "type": "function",
+      "line": 1249
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "discover_repo_source_files",
+      "type": "function",
+      "line": 1322
+    },
+    {
+      "file": "services/graph/package_discovery.py",
+      "name": "discover_packages_and_build_graph_data",
+      "type": "function",
+      "line": 1404
+    },
+    {
+      "file": "services/graph/import_visibility.py",
+      "name": "build_file_to_package_map",
+      "type": "function",
+      "line": 41
+    },
+    {
+      "file": "services/graph/import_visibility.py",
+      "name": "build_import_file_pairs",
+      "type": "function",
+      "line": 94
+    },
+    {
+      "file": "services/graph/import_visibility.py",
+      "name": "has_import_visibility",
+      "type": "function",
+      "line": 157
+    },
+    {
+      "file": "services/graph/import_visibility.py",
+      "name": "ImportVisibilityFilter",
+      "type": "class",
+      "line": 193
+    },
+    {
+      "file": "services/graph/import_visibility.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 201,
+      "class": "ImportVisibilityFilter"
+    },
+    {
+      "file": "services/graph/import_visibility.py",
+      "name": "check",
+      "type": "method",
+      "line": 226,
+      "class": "ImportVisibilityFilter"
+    },
+    {
+      "file": "services/graph/import_visibility.py",
+      "name": "log_summary",
+      "type": "method",
+      "line": 284,
+      "class": "ImportVisibilityFilter"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "TemporalAnalysisResult",
+      "type": "class",
+      "line": 72
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "IndexedCommit",
+      "type": "class",
+      "line": 91
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "IndexTask",
+      "type": "class",
+      "line": 105
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "IndexResult",
+      "type": "class",
+      "line": 114
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "SemanticDelta",
+      "type": "class",
+      "line": 125
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "TemporalSCIPService",
+      "type": "class",
+      "line": 137
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "__init__",
+      "type": "method",
+      "line": 161,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_build_incremental_indexing_plan",
+      "type": "method",
+      "line": 216,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_find_nearest_cached_ancestor",
+      "type": "method",
+      "line": 286,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_index_with_worktrees_incremental",
+      "type": "method",
+      "line": 323,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_get_name_resolver",
+      "type": "method",
+      "line": 364,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_get_worktree_indexer",
+      "type": "method",
+      "line": 377,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_create_extractor_factory",
+      "type": "method",
+      "line": 389,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "factory",
+      "type": "method",
+      "line": 395,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_compute_repo_id",
+      "type": "method",
+      "line": 473,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "analyze_repository",
+      "type": "method",
+      "line": 494,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "report_progress",
+      "type": "method",
+      "line": 533,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "index_progress_callback",
+      "type": "method",
+      "line": 622,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_count_architectural_symbols",
+      "type": "method",
+      "line": 1021,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_calculate_analysis_stats",
+      "type": "method",
+      "line": 1025,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_cleanup_worktrees",
+      "type": "method",
+      "line": 1061,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_index_all_commits_parallel",
+      "type": "method",
+      "line": 1104,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "report_progress",
+      "type": "method",
+      "line": 1123,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "indexing_progress_callback",
+      "type": "method",
+      "line": 1189,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_index_with_worktrees",
+      "type": "method",
+      "line": 1230,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_index_sequential_fallback",
+      "type": "method",
+      "line": 1281,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "report_progress",
+      "type": "method",
+      "line": 1296,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_create_indexed_commit",
+      "type": "method",
+      "line": 1373,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_create_indexed_commit_from_cache",
+      "type": "method",
+      "line": 1419,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "cleanup",
+      "type": "method",
+      "line": 1457,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "__aenter__",
+      "type": "method",
+      "line": 1463,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "__aexit__",
+      "type": "method",
+      "line": 1467,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_extract_symbols_from_index",
+      "type": "method",
+      "line": 1475,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_determine_kind_from_scip_id",
+      "type": "method",
+      "line": 1672,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_determine_visibility_from_name",
+      "type": "method",
+      "line": 1715,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_resolve_symbol_info",
+      "type": "method",
+      "line": 1742,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_build_qualified_name",
+      "type": "method",
+      "line": 1811,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_determine_kind_from_symbol",
+      "type": "method",
+      "line": 1821,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_persist_resolved_names",
+      "type": "method",
+      "line": 1833,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_extract_all_symbol_snapshots",
+      "type": "method",
+      "line": 1842,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_extract_dependencies_from_index",
+      "type": "method",
+      "line": 1873,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_track_dependency_evolution",
+      "type": "method",
+      "line": 2098,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_find_enclosing_symbol_scip_id",
+      "type": "method",
+      "line": 2357,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_make_module_symbol_id",
+      "type": "method",
+      "line": 2395,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_find_enclosing_symbol",
+      "type": "method",
+      "line": 2427,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_symbol_dependencies",
+      "type": "method",
+      "line": 2444,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_symbol_dependents",
+      "type": "method",
+      "line": 2456,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_symbol_dependencies_detailed",
+      "type": "method",
+      "line": 2467,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_symbol_dependents_detailed",
+      "type": "method",
+      "line": 2478,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "enrich_snapshot_with_dependencies",
+      "type": "method",
+      "line": 2489,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_symbol_snapshot_with_dependencies",
+      "type": "method",
+      "line": 2518,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "enrich_snapshot_with_dependencies",
+      "type": "method",
+      "line": 2557,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_enriched_timeline",
+      "type": "method",
+      "line": 2592,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_symbol_evolution",
+      "type": "method",
+      "line": 2618,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_symbol_summary_for_llm",
+      "type": "method",
+      "line": 2721,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_dependency_summary_for_llm",
+      "type": "method",
+      "line": 2787,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_impact_summary_for_llm",
+      "type": "method",
+      "line": 2798,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_graph_summary_for_llm",
+      "type": "method",
+      "line": 2809,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_compute_all_semantic_deltas",
+      "type": "method",
+      "line": 2821,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_compute_semantic_delta",
+      "type": "method",
+      "line": 2843,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_detect_breaking_in_delta",
+      "type": "method",
+      "line": 2968,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_build_complete_timelines",
+      "type": "method",
+      "line": 2990,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_compute_and_apply_changes",
+      "type": "method",
+      "line": 3080,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_detect_symbol_change",
+      "type": "method",
+      "line": 3167,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_apply_delta_to_timelines",
+      "type": "method",
+      "line": 3219,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_calculate_stability_score",
+      "type": "method",
+      "line": 3332,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_is_valid_project_symbol",
+      "type": "method",
+      "line": 3373,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_filter_symbols_and_dependencies",
+      "type": "method",
+      "line": 3404,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_analyze_evolution_patterns",
+      "type": "method",
+      "line": 3475,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_compute_graph_delta_from_filtered",
+      "type": "method",
+      "line": 3542,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_diagnose_dependency_filtering",
+      "type": "method",
+      "line": 3593,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_graph_at_commit",
+      "type": "method",
+      "line": 3638,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_hotspots_at_commit",
+      "type": "method",
+      "line": 3652,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_circular_deps_at_commit",
+      "type": "method",
+      "line": 3664,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "analyze_impact_at_commit",
+      "type": "method",
+      "line": 3676,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "find_when_issue_appeared",
+      "type": "method",
+      "line": 3693,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "compare_graphs_between_commits",
+      "type": "method",
+      "line": 3715,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_detect_all_breaking_changes",
+      "type": "method",
+      "line": 3728,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_generate_deep_insights",
+      "type": "method",
+      "line": 3843,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_identify_significant_symbols",
+      "type": "method",
+      "line": 3896,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_analyze_evolution_patterns",
+      "type": "method",
+      "line": 3934,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_dependency_metrics",
+      "type": "method",
+      "line": 4002,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_extract_metrics_from_graph",
+      "type": "method",
+      "line": 4067,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_build_complete_temporal_context",
+      "type": "method",
+      "line": 4095,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "find_symbol_renames",
+      "type": "method",
+      "line": 4260,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_unstable_symbols",
+      "type": "method",
+      "line": 4294,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_determine_kind_from_id",
+      "type": "method",
+      "line": 4321,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_breaking_changes_since",
+      "type": "method",
+      "line": 4334,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_temporal_context",
+      "type": "method",
+      "line": 4439,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "get_context_summary",
+      "type": "method",
+      "line": 4592,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_save_analysis_state",
+      "type": "method",
+      "line": 4660,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_load_analysis_state",
+      "type": "method",
+      "line": 4705,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_symbol_changed",
+      "type": "method",
+      "line": 4824,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_determine_change_type",
+      "type": "method",
+      "line": 4834,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_calculate_deletion_risk",
+      "type": "method",
+      "line": 4846,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_calculate_signature_change_risk",
+      "type": "method",
+      "line": 4856,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_find_circular_deps",
+      "type": "method",
+      "line": 4866,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_find_enclosing_symbol_for_occurrence",
+      "type": "method",
+      "line": 4881,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_determine_kind",
+      "type": "method",
+      "line": 4905,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_determine_visibility",
+      "type": "method",
+      "line": 4919,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_extract_display_name",
+      "type": "method",
+      "line": 4949,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_compute_signature_diff",
+      "type": "method",
+      "line": 4962,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_generate_breaking_explanation",
+      "type": "method",
+      "line": 4968,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_generate_breaking_suggestions",
+      "type": "method",
+      "line": 4990,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_generate_historical_context",
+      "type": "method",
+      "line": 5016,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_get_commits_to_analyze",
+      "type": "method",
+      "line": 5027,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_get_head_commit",
+      "type": "method",
+      "line": 5051,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_get_repo_info",
+      "type": "method",
+      "line": 5057,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_cache_index",
+      "type": "method",
+      "line": 5070,
+      "class": "TemporalSCIPService"
+    },
+    {
+      "file": "services/temporal/temporal_scip_service.py",
+      "name": "_index_to_dict",
+      "type": "method",
+      "line": 5122,
+      "class": "TemporalSCIPService"
+    }
+  ],
+  "cross_file_edges": [
+    {
+      "source_file": "services/scip/base_scip_extractor.py",
+      "source_symbol": "self._get_head_commit",
+      "source_line": 121,
+      "target_file": "services/temporal/temporal_scip_service.py",
+      "target_symbol": "_get_head_commit",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/scip/base_scip_extractor.py",
+      "source_symbol": "self._index_to_dict",
+      "source_line": 210,
+      "target_file": "services/temporal/temporal_scip_service.py",
+      "target_symbol": "_index_to_dict",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/graph/package_discovery.py",
+      "source_symbol": "build_file_to_package_map",
+      "source_line": 1449,
+      "target_file": "services/graph/import_visibility.py",
+      "target_symbol": "build_file_to_package_map",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/graph/package_discovery.py",
+      "source_symbol": "build_file_to_package_map",
+      "source_line": 1463,
+      "target_file": "services/graph/import_visibility.py",
+      "target_symbol": "build_file_to_package_map",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/graph/import_visibility.py",
+      "source_symbol": "index_file.exists",
+      "source_line": 77,
+      "target_file": "services/scip/base_scip_extractor.py",
+      "target_symbol": "index_file",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/graph/import_visibility.py",
+      "source_symbol": "index_file.resolve",
+      "source_line": 80,
+      "target_file": "services/scip/base_scip_extractor.py",
+      "target_symbol": "index_file",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/temporal_scip_service.py",
+      "source_symbol": "graph",
+      "source_line": 35,
+      "target_file": "services/graph/package_discovery.py",
+      "target_symbol": "graph",
+      "relationship": "import"
+    },
+    {
+      "source_file": "services/temporal/temporal_scip_service.py",
+      "source_symbol": "discover_packages_and_build_graph_data",
+      "source_line": 2326,
+      "target_file": "services/graph/package_discovery.py",
+      "target_symbol": "discover_packages_and_build_graph_data",
+      "relationship": "import"
+    },
+    {
+      "source_file": "services/temporal/temporal_scip_service.py",
+      "source_symbol": "extractor.set_store",
+      "source_line": 412,
+      "target_file": "services/scip/base_scip_extractor.py",
+      "target_symbol": "set_store",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/temporal_scip_service.py",
+      "source_symbol": "ts_extractor.is_available",
+      "source_line": 427,
+      "target_file": "services/scip/base_scip_extractor.py",
+      "target_symbol": "is_available",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/temporal_scip_service.py",
+      "source_symbol": "ts_extractor.set_store",
+      "source_line": 439,
+      "target_file": "services/scip/base_scip_extractor.py",
+      "target_symbol": "set_store",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/temporal_scip_service.py",
+      "source_symbol": "self._worktree_indexer.cleanup",
+      "source_line": 1078,
+      "target_file": "services/scip/base_scip_extractor.py",
+      "target_symbol": "cleanup",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/temporal_scip_service.py",
+      "source_symbol": "self.cleanup",
+      "source_line": 1469,
+      "target_file": "services/scip/base_scip_extractor.py",
+      "target_symbol": "cleanup",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/temporal_scip_service.py",
+      "source_symbol": "discover_packages_and_build_graph_data",
+      "source_line": 2329,
+      "target_file": "services/graph/package_discovery.py",
+      "target_symbol": "discover_packages_and_build_graph_data",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/temporal_scip_service.py",
+      "source_symbol": "self._get_head_commit",
+      "source_line": 4457,
+      "target_file": "services/scip/base_scip_extractor.py",
+      "target_symbol": "_get_head_commit",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/temporal_scip_service.py",
+      "source_symbol": "self._get_head_commit",
+      "source_line": 5065,
+      "target_file": "services/scip/base_scip_extractor.py",
+      "target_symbol": "_get_head_commit",
+      "relationship": "call"
+    },
+    {
+      "source_file": "services/temporal/temporal_scip_service.py",
+      "source_symbol": "self._index_to_dict",
+      "source_line": 5080,
+      "target_file": "services/scip/base_scip_extractor.py",
+      "target_symbol": "_index_to_dict",
+      "relationship": "call"
+    }
+  ],
+  "stats": {
+    "total_symbols": 196,
+    "total_cross_file_edges": 17,
+    "symbols_per_file": {
+      "services/scip/base_scip_extractor.py": 38,
+      "services/extractors/symbol_table_extractor.py": 12,
+      "services/graph/package_discovery.py": 29,
+      "services/graph/import_visibility.py": 7,
+      "services/temporal/temporal_scip_service.py": 110
+    },
+    "edges_per_source_file": {
+      "services/scip/base_scip_extractor.py": 2,
+      "services/graph/package_discovery.py": 2,
+      "services/graph/import_visibility.py": 2,
+      "services/temporal/temporal_scip_service.py": 11
+    }
+  },
+  "limitations": [
+    "Tree-sitter cannot resolve which definition a call targets across files",
+    "Name-based matching may produce false positives for common names",
+    "Dynamic calls, re-exports, and getattr() are missed",
+    "Conditional imports may be partially captured",
+    "Type annotations inside strings (forward refs) are missed"
+  ]
+}
