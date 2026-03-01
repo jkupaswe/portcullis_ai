@@ -1,0 +1,4 @@
+tree-sitter>=0.21.0
+tree-sitter-python>=0.21.0
+neo4j>=5.0.0
+protobuf>=4.21.0
