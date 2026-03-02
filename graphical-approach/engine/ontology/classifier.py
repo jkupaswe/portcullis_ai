@@ -1,0 +1,86 @@
+"""Node classification engine.
+
+Takes raw nodes and an OntologyConfig, returns ClassifiedNodes.
+All classification logic is driven by YAML rules — nothing hardcoded.
+"""
+
+from __future__ import annotations
+
+from typing import Dict, List, Optional
+
+from ontology.schema import ClassifiedNode, Node, OntologyConfig
+
+
+def classify_nodes(
+    nodes: List[Node],
+    config: OntologyConfig,
+) -> List[ClassifiedNode]:
+    """Classify every node by layer (from file_path) and role (from name/kind).
+
+    Returns a list of ``ClassifiedNode`` in the same order as the input.
+    """
+    results: List[ClassifiedNode] = []
+    for node in nodes:
+        layer, layer_rule = _match_layer(node.file_path, config)
+        role, role_rule = _match_role(node.name, node.kind, config)
+        results.append(
+            ClassifiedNode(
+                node_id=node.node_id,
+                name=node.name,
+                kind=node.kind,
+                file_path=node.file_path,
+                layer=layer,
+                role=role,
+                layer_rule=layer_rule,
+                role_rule=role_rule,
+            )
+        )
+    return results
+
+
+def build_node_lookup(classified: List[ClassifiedNode]) -> Dict[str, ClassifiedNode]:
+    """Index classified nodes by node_id for O(1) edge lookups."""
+    return {n.node_id: n for n in classified}
+
+
+# ── Internal helpers ────────────────────────────────────────────────────────
+
+def _match_layer(
+    file_path: str,
+    config: OntologyConfig,
+) -> tuple[str, str]:
+    """Return (layer, matched_pattern) using first-match-wins on path prefix.
+
+    Nodes with no file_path (external stubs) are classified as "external".
+    If nothing matches, returns "unclassified".
+    """
+    if not file_path:
+        return "external", "(no file_path)"
+
+    for rule in config.layer_rules:
+        if file_path.startswith(rule.pattern):
+            return rule.layer, rule.pattern
+
+    return "unclassified", "(no match)"
+
+
+def _match_role(
+    name: str,
+    kind: str,
+    config: OntologyConfig,
+) -> tuple[Optional[str], str]:
+    """Return (role, matched_heuristic) using first-match-wins on name substring.
+
+    Returns (None, "") if no heuristic matches.
+    """
+    name_lower = name.lower()
+    for rule in config.role_rules:
+        if rule.kind and rule.kind != kind:
+            continue
+        if rule.name_contains.lower() in name_lower:
+            detail = f"name_contains={rule.name_contains}"
+            if rule.kind:
+                detail += f", kind={rule.kind}"
+            return rule.role, detail
+
+    return None, ""

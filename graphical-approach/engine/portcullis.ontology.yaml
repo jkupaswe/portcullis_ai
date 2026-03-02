@@ -1,0 +1,168 @@
+project: portcullis
+description: "Ontology config for the Portcullis AI codebase"
+
+# Layer classification by directory path (first match wins — order most specific first)
+layer_rules:
+  # Interface layer - entry points
+  - pattern: "historepo_ai/src/server/"
+    layer: interface
+  - pattern: "historepo_ai/src/tools/"
+    layer: interface
+
+  # Service layer - business logic (specific service dirs first)
+  - pattern: "historepo_ai/src/services/graph/"
+    layer: service
+  - pattern: "historepo_ai/src/services/temporal/"
+    layer: service
+  - pattern: "historepo_ai/src/services/scip/"
+    layer: service
+  - pattern: "historepo_ai/src/services/sentinel/"
+    layer: service
+  - pattern: "historepo_ai/src/services/extractors/"
+    layer: service
+  - pattern: "historepo_ai/src/services/breaking_change/"
+    layer: service
+  - pattern: "historepo_ai/src/services/"
+    layer: service
+
+  # Persistence layer - data access
+  - pattern: "historepo_ai/src/storage/"
+    layer: persistence
+
+  # Integration layer - outbound connections
+  - pattern: "historepo_ai/src/adapters/"
+    layer: integration
+
+  # Schema layer - shared models
+  - pattern: "historepo_ai/src/models/"
+    layer: schema
+  - pattern: "historepo_ai/src/config/"
+    layer: schema
+
+  # Observability
+  - pattern: "historepo_ai/src/telemetry/"
+    layer: observability
+
+  # Infrastructure - cross-cutting
+  - pattern: "historepo_ai/src/prompts/"
+    layer: infrastructure
+  - pattern: "historepo_ai/src/utils/"
+    layer: infrastructure
+
+  # Test files
+  - pattern: "historepo_ai/tests/"
+    layer: test
+  - pattern: "graphical-approach/engine/tests/"
+    layer: test
+
+  # Graphical-approach engine (infrastructure tooling)
+  - pattern: "graphical-approach/"
+    layer: infrastructure
+
+  # Fallback for misc src files (main.py, __init__.py, scip_pb2.py)
+  - pattern: "historepo_ai/src/"
+    layer: unclassified
+  - pattern: "historepo_ai/"
+    layer: unclassified
+
+# Role classification by heuristics (checked in order)
+role_rules:
+  - name_contains: "orchestrat"
+    role: orchestrator
+  - name_contains: "coordinator"
+    role: orchestrator
+  - name_contains: "service"
+    kind: CLASS
+    role: core_domain
+  - name_contains: "service"
+    kind: MODULE
+    role: core_domain
+  - name_contains: "store"
+    kind: CLASS
+    role: utility
+  - name_contains: "cache"
+    kind: CLASS
+    role: utility
+  - name_contains: "adapter"
+    kind: CLASS
+    role: gateway
+  - name_contains: "client"
+    kind: CLASS
+    role: gateway
+  - name_contains: "extractor"
+    role: transformer
+  - name_contains: "parser"
+    role: transformer
+  - name_contains: "converter"
+    role: transformer
+  - name_contains: "validator"
+    role: boundary_guard
+  - name_contains: "guard"
+    role: boundary_guard
+  - name_contains: "factory"
+    role: factory
+  - name_contains: "builder"
+    role: factory
+  - name_contains: "helper"
+    role: utility
+  - name_contains: "util"
+    role: utility
+
+# Deny rules — edges that should never exist
+deny_rules:
+  - from_layer: persistence
+    to_layer: service
+    severity: error
+    message: "Storage layer should not depend on business logic"
+  - from_layer: persistence
+    to_layer: interface
+    severity: error
+    message: "Storage layer should not know about entry points"
+  - from_layer: interface
+    to_layer: persistence
+    severity: error
+    message: "Interface layer bypassing service layer — should route through service"
+  - from_layer: schema
+    to_layer: service
+    severity: error
+    message: "Data models should not import business logic"
+  - from_layer: schema
+    to_layer: persistence
+    severity: error
+    message: "Data models should not know about storage"
+  - from_layer: integration
+    to_layer: interface
+    severity: error
+    message: "Adapters should not depend on server layer"
+  - from_layer: observability
+    to_layer: service
+    severity: warning
+    message: "Telemetry should not drive business logic"
+
+# Threshold rules — coupling limits
+threshold_rules:
+  - name: max_cross_layer_edges
+    per: module
+    max: 8
+    severity: warning
+    message: "Module has excessive cross-layer dependencies"
+  - name: max_degree_for_core_domain
+    role: core_domain
+    max_degree: 25
+    severity: warning
+    message: "Core domain service exceeding coupling threshold — consider decomposition"
+
+# Role expectation rules — context-aware alerts
+role_expectation_rules:
+  - role: orchestrator
+    high_betweenness: expected
+    high_degree: expected
+    max_direct_persistence_edges: 0
+    message: "Orchestrator calling persistence directly — should delegate to service"
+  - role: utility
+    high_in_degree: expected
+    max_out_degree: 5
+    message: "Utility has high outbound coupling — may be accumulating business logic"
+  - role: boundary_guard
+    bypass_detection: true
+    message: "Boundary guard being bypassed — nodes routing around validator"
