@@ -1,6 +1,18 @@
 project: portcullis
 description: "Ontology config for the Portcullis AI codebase"
 
+# Nodes matching these path prefixes are excluded from the graph entirely.
+# Use for bootstrap scripts, generated code, empty inits, and dev tooling
+# that add noise without architectural signal.
+exclude_patterns:
+  - "historepo_ai/run_server.py"          # bootstrap runner
+  - "historepo_ai/src/main.py"            # alternate bootstrap entry point
+  - "historepo_ai/index_head.py"          # one-shot indexing script
+  - "historepo_ai/src/__init__.py"        # empty package init
+  - "historepo_ai/src/scip_pb2.py"        # auto-generated protobuf bindings
+  - "historepo_ai/scripts/"               # dev tooling (setup_agentic, setup_indexers)
+  - "test_scip_parsing_validation.py"     # root-level one-off validation script
+
 # Layer classification by directory path (first match wins — order most specific first)
 layer_rules:
   # Interface layer - entry points
@@ -8,6 +20,12 @@ layer_rules:
     layer: interface
   - pattern: "historepo_ai/src/tools/"
     layer: interface
+
+  # Reclassification overrides (MUST appear before the src/services/ catch-all)
+  - pattern: "historepo_ai/src/services/llm_service.py"
+    layer: integration
+  - pattern: "historepo_ai/src/services/indexer_installer.py"
+    layer: infrastructure
 
   # Service layer - business logic (specific service dirs first)
   - pattern: "historepo_ai/src/services/graph/"
@@ -55,11 +73,11 @@ layer_rules:
   - pattern: "graphical-approach/engine/tests/"
     layer: test
 
-  # Graphical-approach engine (infrastructure tooling)
+  # Engine layer - the Portcullis graph analysis engine itself
   - pattern: "graphical-approach/"
-    layer: infrastructure
+    layer: engine
 
-  # Fallback for misc src files (main.py, __init__.py, scip_pb2.py)
+  # Fallback for remaining src files
   - pattern: "historepo_ai/src/"
     layer: unclassified
   - pattern: "historepo_ai/"
@@ -138,6 +156,10 @@ deny_rules:
     to_layer: service
     severity: warning
     message: "Telemetry should not drive business logic"
+  - from_layer: integration
+    to_layer: persistence
+    severity: warning
+    message: "Integration layer should not access storage directly — route through service"
 
 # Threshold rules — coupling limits
 threshold_rules:

@@ -113,6 +113,8 @@ def load_config(path: Path) -> OntologyConfig:
         for r in raw.get("role_expectation_rules", [])
     ]
 
+    exclude_patterns = [str(p) for p in raw.get("exclude_patterns", [])]
+
     return OntologyConfig(
         project=raw.get("project", ""),
         description=raw.get("description", ""),
@@ -121,4 +123,5 @@ def load_config(path: Path) -> OntologyConfig:
         deny_rules=deny_rules,
         threshold_rules=threshold_rules,
         role_expectation_rules=role_expectation_rules,
+        exclude_patterns=exclude_patterns,
     )

@@ -17,10 +17,13 @@ def classify_nodes(
 ) -> List[ClassifiedNode]:
     """Classify every node by layer (from file_path) and role (from name/kind).
 
-    Returns a list of ``ClassifiedNode`` in the same order as the input.
+    Nodes whose file_path matches an ``exclude_patterns`` entry are dropped.
+    Returns a list of ``ClassifiedNode`` preserving input order (minus excluded).
     """
     results: List[ClassifiedNode] = []
     for node in nodes:
+        if _is_excluded(node.file_path, config):
+            continue
         layer, layer_rule = _match_layer(node.file_path, config)
         role, role_rule = _match_role(node.name, node.kind, config)
         results.append(
@@ -44,6 +47,14 @@ def build_node_lookup(classified: List[ClassifiedNode]) -> Dict[str, ClassifiedN
 
 
 # ── Internal helpers ────────────────────────────────────────────────────────
+
+def _is_excluded(file_path: str, config: OntologyConfig) -> bool:
+    """Return True if the file_path matches any exclude pattern (prefix match)."""
+    for pattern in config.exclude_patterns:
+        if file_path.startswith(pattern):
+            return True
+    return False
+
 
 def _match_layer(
     file_path: str,

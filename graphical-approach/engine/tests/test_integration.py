@@ -42,22 +42,31 @@ def pipeline(real_data_available):
 class TestEndToEnd:
     def test_all_nodes_classified(self, pipeline):
         classified, _, _, _ = pipeline
-        assert len(classified) == 3263
+        # 3263 raw nodes minus 32 excluded (bootstrap/generated/tooling)
+        assert len(classified) == 3231
         # Every node has a layer
         for cn in classified:
             assert cn.layer is not None
             assert cn.layer != ""
+
+    def test_no_unclassified_nodes(self, pipeline):
+        classified, _, _, _ = pipeline
+        from collections import Counter
+        dist = Counter(cn.layer for cn in classified)
+        assert dist.get("unclassified", 0) == 0
 
     def test_layer_distribution_matches_expected(self, pipeline):
         classified, _, _, _ = pipeline
         from collections import Counter
         dist = Counter(cn.layer for cn in classified)
         # Sanity checks against our data analysis
-        assert dist["service"] > 1000
+        assert dist["service"] > 950
         assert dist["test"] > 1300
         assert dist["persistence"] > 100
         assert dist["interface"] > 80
         assert dist["external"] > 200
+        assert dist["engine"] > 80
+        assert dist["integration"] > 40
 
     def test_dependency_edges_filtered(self, pipeline):
         _, edges, _, _ = pipeline
@@ -121,5 +130,5 @@ class TestEndToEnd:
         matrix = data["coupling_matrix"]
         # service→schema should be ~398
         assert matrix.get("service->schema", 0) > 350
-        # interface→service should be ~75
-        assert matrix.get("interface->service", 0) > 50
+        # interface→service should be ~59 (reduced after llm_service→integration)
+        assert matrix.get("interface->service", 0) > 40

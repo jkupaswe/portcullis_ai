@@ -121,6 +121,7 @@ class OntologyConfig:
     deny_rules: List[DenyRule] = field(default_factory=list)
     threshold_rules: List[ThresholdRule] = field(default_factory=list)
     role_expectation_rules: List[RoleExpectationRule] = field(default_factory=list)
+    exclude_patterns: List[str] = field(default_factory=list)
 
 
 # ── Violations ──────────────────────────────────────────────────────────────

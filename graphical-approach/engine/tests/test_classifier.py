@@ -82,7 +82,7 @@ class TestLayerClassification:
         assert rule == "historepo_ai/src/services/graph/"
 
     def test_general_services_catches_remainder(self, config):
-        layer, rule = _match_layer("historepo_ai/src/services/llm_service.py", config)
+        layer, rule = _match_layer("historepo_ai/src/services/coupling_service.py", config)
         assert layer == "service"
         assert rule == "historepo_ai/src/services/"
 
