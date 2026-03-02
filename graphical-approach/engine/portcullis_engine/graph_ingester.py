@@ -13,10 +13,9 @@ Node labels:
 
 Edge types:
     :CONTAINS       — parent → child containment  (Module→Class, Class→Method)
-    :REFERENCES     — symbol occurrence → symbol definition (primary coupling signal;
+    :REFERENCES     — symbol occurrence → symbol definition (SCIP-resolved;
                       captures calls, instantiations, attribute access, type refs)
-    :IMPORTS        — module → external/stdlib module (dependency auditing;
-                      targets are external stubs with no layer classification)
+    :IMPORTS        — module → imported module (targets are typically external stubs)
     :INHERITS       — class → base class
     :IMPLEMENTS     — class → interface / abstract class; method → overridden method
 """
