@@ -13,11 +13,12 @@ Node labels:
 
 Edge types:
     :CONTAINS       — parent → child containment  (Module→Class, Class→Method)
-    :CALLS          — function/method → function/method invocation
-    :IMPORTS        — module → imported module
+    :REFERENCES     — symbol occurrence → symbol definition (primary coupling signal;
+                      captures calls, instantiations, attribute access, type refs)
+    :IMPORTS        — module → external/stdlib module (dependency auditing;
+                      targets are external stubs with no layer classification)
     :INHERITS       — class → base class
-    :REFERENCES     — symbol occurrence → symbol definition
-    :IMPLEMENTS     — class → interface / abstract class
+    :IMPLEMENTS     — class → interface / abstract class; method → overridden method
 """
 
 from __future__ import annotations
@@ -325,7 +326,7 @@ class GraphIngester:
     # ------------------------------------------------------------------
 
     def ingest_scip_relationships(self, relationships: List[SCIPRelationship]) -> int:
-        """Create edges derived from the SCIP index (CALLS, REFERENCES, etc.)."""
+        """Create edges derived from the SCIP index (IMPLEMENTS, REFERENCES, etc.)."""
         count = 0
         with self._driver.session() as session:
             for rel in relationships:

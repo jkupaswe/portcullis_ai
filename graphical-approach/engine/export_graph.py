@@ -241,7 +241,7 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
                 if nid is not None:
                     scip_to_id[node.scip_symbol] = nid
 
-        # SCIP relationship edges (CALLS, IMPLEMENTS, TYPE_DEFINES, DEFINES)
+        # SCIP relationship edges (IMPLEMENTS, TYPE_DEFINES, DEFINES, etc.)
         scip_rel_count = 0
         for rel in scip_rels:
             src_id = scip_to_id.get(rel.source_symbol)

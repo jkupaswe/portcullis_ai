@@ -32,6 +32,15 @@ class Edge:
 
 # Dependency edge types that carry coupling signal.
 # CONTAINS is structural (AST hierarchy) and excluded from rule evaluation.
+#
+# Architectural weight by type:
+#   REFERENCES  — the primary cross-file coupling signal; drives deny-rule
+#                 violations and threshold counts (3,371 edges, all internal).
+#   IMPLEMENTS  — class/method inheritance coupling (113 edges, 7 hierarchies).
+#   INHERITS    — class→base-class relationships (55 edges).
+#   IMPORTS     — module→external-module (1,065 edges); targets are external
+#                 stubs with no layer classification, so these never trigger
+#                 deny-rule violations.  Retained for dependency auditing.
 DEPENDENCY_EDGE_TYPES = frozenset({"IMPORTS", "REFERENCES", "IMPLEMENTS", "INHERITS"})
 
 
