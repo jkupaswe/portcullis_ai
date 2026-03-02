@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import csv
 import logging
-import sys
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -99,7 +98,7 @@ def export_from_bolt(bolt_uri: str, out_dir: Path) -> Tuple[int, int]:
 def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
     """Parse the repository and write node/edge CSVs directly."""
     from portcullis_engine.tree_sitter_parser import TreeSitterParser, CodeNode, ImportNode
-    from portcullis_engine.scip_parser import SCIPParser
+    from portcullis_engine.scip_parser import SCIPParser, SCIPOccurrence
 
     repo = repo_path.resolve()
 
@@ -111,10 +110,15 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
 
     scip = SCIPParser(repo)
     scip_available = scip.run_indexer()
+    scip_symbols = []
+    scip_occs: List[SCIPOccurrence] = []
     scip_rels = []
     if scip_available:
-        _symbols, _occs, scip_rels = scip.parse_index()
-        logger.info("SCIP: %d relationships", len(scip_rels))
+        scip_symbols, scip_occs, scip_rels = scip.parse_index()
+        logger.info(
+            "SCIP: %d symbols, %d occurrences, %d relationships",
+            len(scip_symbols), len(scip_occs), len(scip_rels),
+        )
 
     # ── Assign synthetic node IDs (mirrors the order Memgraph would use) ─
     qname_to_id: Dict[str, int] = {}
@@ -123,6 +127,34 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
     for node in code_nodes:
         qname_to_id[node.qualified_name] = next_id
         next_id += 1
+
+    # ── Enrich nodes with SCIP symbols ──────────────────────────────────
+    # Mirrors graph_ingester.enrich_nodes_with_scip(): match tree-sitter
+    # nodes to SCIP definition occurrences by (file_path, start_line).
+    if scip_available and scip_occs:
+        def_lookup: Dict[Tuple[str, int], List[str]] = {}
+        for occ in scip_occs:
+            if occ.is_definition:
+                key = (occ.file_path, occ.line)
+                def_lookup.setdefault(key, []).append(occ.symbol)
+
+        enriched = 0
+        for node in code_nodes:
+            if node.kind == "MODULE":
+                continue
+            candidates = def_lookup.get((node.file_path, node.start_line), [])
+            if not candidates:
+                continue
+            best = None
+            for sym in candidates:
+                if node.name in sym:
+                    best = sym
+                    break
+            if best is None:
+                best = candidates[0]
+            node.scip_symbol = best
+            enriched += 1
+        logger.info("Enriched %d nodes with SCIP symbols.", enriched)
 
     # ── Write nodes.csv ─────────────────────────────────────────────────
     nodes_path = out_dir / "nodes.csv"
@@ -199,9 +231,9 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
             if base_id is not None:
                 edges.append((child_id, base_id, "INHERITS"))
 
-    # SCIP relationship edges (CALLS, IMPLEMENTS, TYPE_DEFINES, DEFINES)
+    # ── SCIP-derived edges ──────────────────────────────────────────────
     if scip_available:
-        # Build scip_symbol→node_id lookup
+        # Build scip_symbol → node_id lookup from enriched nodes
         scip_to_id: Dict[str, int] = {}
         for node in code_nodes:
             if node.scip_symbol:
@@ -209,11 +241,63 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
                 if nid is not None:
                     scip_to_id[node.scip_symbol] = nid
 
+        # SCIP relationship edges (CALLS, IMPLEMENTS, TYPE_DEFINES, DEFINES)
+        scip_rel_count = 0
         for rel in scip_rels:
             src_id = scip_to_id.get(rel.source_symbol)
             tgt_id = scip_to_id.get(rel.target_symbol)
             if src_id is not None and tgt_id is not None:
                 edges.append((src_id, tgt_id, rel.kind.upper()))
+                scip_rel_count += 1
+        logger.info("Created %d SCIP relationship edges.", scip_rel_count)
+
+        # REFERENCES edges from SCIP occurrences — mirrors
+        # graph_ingester.create_scip_reference_edges(): for every
+        # non-definition occurrence, find the innermost containing code
+        # node and create a REFERENCES edge to the definition node.
+
+        # Pre-compute: per-file list of container nodes
+        # (FUNCTION, METHOD, CLASS) for fast lookup.
+        file_containers: Dict[str, List[Tuple[int, int, int]]] = {}  # file → [(start, end, node_id)]
+        for node in code_nodes:
+            if node.kind in ("FUNCTION", "METHOD", "CLASS"):
+                nid = qname_to_id.get(node.qualified_name)
+                if nid is not None:
+                    file_containers.setdefault(node.file_path, []).append(
+                        (node.start_line, node.end_line, nid)
+                    )
+        for fp in file_containers:
+            file_containers[fp].sort()
+
+        # Build set of definition symbols that map to enriched nodes
+        defs_with_nodes = {sym for sym in scip_to_id}
+
+        ref_count = 0
+        for occ in scip_occs:
+            if occ.is_definition:
+                continue
+            if occ.symbol not in defs_with_nodes:
+                continue
+
+            containers = file_containers.get(occ.file_path)
+            if not containers:
+                continue
+
+            # Find innermost container whose range covers this occurrence
+            best_container_id = None
+            best_start = -1
+            for start, end, cid in containers:
+                if start <= occ.line <= end and start > best_start:
+                    best_start = start
+                    best_container_id = cid
+
+            if best_container_id is not None:
+                target_id = scip_to_id[occ.symbol]
+                if best_container_id != target_id:  # skip self-references
+                    edges.append((best_container_id, target_id, "REFERENCES"))
+                    ref_count += 1
+
+        logger.info("Created %d REFERENCES edges from SCIP occurrences.", ref_count)
 
     # ── Write edges.csv ─────────────────────────────────────────────────
     edges_path = out_dir / "edges.csv"
