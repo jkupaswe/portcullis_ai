@@ -31,6 +31,7 @@ from portcullis_engine.graph_ingester import GraphIngester
 from portcullis_engine.report_writer import write_report
 from portcullis_engine.scip_parser import SCIPParser
 from portcullis_engine.tree_sitter_parser import TreeSitterParser
+from portcullis_engine.enrichment import SymbolTableExtractor
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +97,29 @@ class EngineOrchestrator:
         if scip_available:
             scip_symbols, scip_occurrences, scip_rels = scip.parse_index()
 
+        # ── Pass 1.5: Extract import bindings ─────────────────────────
+        logger.info("── Pass 1.5: Extracting import bindings ──")
+        file_bindings = {}  # {file_path: {local_name: ImportBinding}}
+        try:
+            symbol_table = SymbolTableExtractor()
+            for py_file in repo.rglob("*.py"):
+                rel_path = str(py_file.relative_to(repo))
+                bindings = symbol_table.extract_bindings_for_file(
+                    rel_path, source_root=str(repo)
+                )
+                if bindings:
+                    file_bindings[rel_path] = bindings
+
+            if file_bindings:
+                total_bindings = sum(len(b) for b in file_bindings.values())
+                logger.info(
+                    "Import bindings: %d bindings from %d files",
+                    total_bindings, len(file_bindings),
+                )
+        except Exception as e:
+            logger.warning("Import binding extraction failed: %s", e)
+            file_bindings = {}
+
         # ── Step 2: Start Memgraph ────────────────────────────────────
         logger.info("── Step 2/6: Starting Memgraph ──")
         self._memgraph.start()
@@ -114,10 +138,16 @@ class EngineOrchestrator:
 
                 if scip_available:
                     ingester.enrich_nodes_with_scip(
-                        code_nodes, scip_symbols, scip_occurrences
+                        code_nodes, scip_symbols, scip_occurrences,
+                        repo_root=str(repo),
                     )
                     ingester.ingest_scip_relationships(scip_rels)
-                    ingester.create_scip_reference_edges(scip_occurrences)
+                    ingester.create_enriched_reference_edges(
+                        scip_occurrences,
+                        code_nodes=code_nodes,
+                        repo_root=str(repo),
+                        file_bindings=file_bindings,
+                    )
 
                 stats = ingester.get_stats()
                 logger.info("Graph: %d nodes, %d edges", stats["nodes"], stats["edges"])

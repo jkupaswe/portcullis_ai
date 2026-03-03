@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 # ── Column schemas ──────────────────────────────────────────────────────────
 
 NODE_COLS = ["node_id", "name", "kind", "file_path"]
-EDGE_COLS = ["source_node_id", "target_node_id", "edge_type"]
+EDGE_COLS = ["source_node_id", "target_node_id", "edge_type", "classification"]
 
 
 # ── Mode 1: Export from a live Memgraph via Bolt ────────────────────────────
@@ -72,7 +72,8 @@ def export_from_bolt(bolt_uri: str, out_dir: Path) -> Tuple[int, int]:
             # ── Edges ───────────────────────────────────────────────────
             result = session.run(
                 "MATCH (a)-[r]->(b) "
-                "RETURN id(a) AS src, id(b) AS tgt, type(r) AS etype "
+                "RETURN id(a) AS src, id(b) AS tgt, type(r) AS etype, "
+                "r.classification AS classification "
                 "ORDER BY id(a), id(b)"
             )
             with open(edges_path, "w", newline="") as f:
@@ -84,6 +85,7 @@ def export_from_bolt(bolt_uri: str, out_dir: Path) -> Tuple[int, int]:
                             "source_node_id": rec["src"],
                             "target_node_id": rec["tgt"],
                             "edge_type": rec["etype"],
+                            "classification": rec["classification"] or "",
                         }
                     )
                     edge_count += 1
@@ -251,6 +253,10 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
                 scip_rel_count += 1
         logger.info("Created %d SCIP relationship edges.", scip_rel_count)
 
+        # TODO: Add enrichment pipeline for parse mode.
+        # For now, parse mode produces generic REFERENCES edges.
+        # Use bolt mode for enriched edge types.
+
         # REFERENCES edges from SCIP occurrences — mirrors
         # graph_ingester.create_scip_reference_edges(): for every
         # non-definition occurrence, find the innermost containing code
@@ -310,6 +316,7 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
                     "source_node_id": src,
                     "target_node_id": tgt,
                     "edge_type": etype,
+                    "classification": "",
                 }
             )
 

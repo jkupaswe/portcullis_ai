@@ -29,6 +29,19 @@ from neo4j import GraphDatabase, Driver, Session  # type: ignore[import-untyped]
 
 from portcullis_engine.tree_sitter_parser import CodeNode, ImportNode
 from portcullis_engine.scip_parser import SCIPSymbolInfo, SCIPOccurrence, SCIPRelationship
+from portcullis_engine.enrichment import (
+    EdgeType,
+    EnrichmentTelemetry,
+    FileASTCache,
+    classify_syntactic_context,
+    resolve_edge_type,
+)
+from portcullis_engine.enrichment.import_visibility import (
+    build_file_to_package_map,
+    ImportVisibilityFilter,
+)
+from portcullis_engine.enrichment.node_types import CONTAINER_NODE_TYPES
+from portcullis_engine.enrichment.scip_symbol_utils import determine_symbol_type, SymbolType
 
 logger = logging.getLogger(__name__)
 
@@ -353,8 +366,13 @@ class GraphIngester:
         code_nodes: List[CodeNode],
         scip_symbols: List[SCIPSymbolInfo],
         occurrences: List[SCIPOccurrence],
+        repo_root: str = ".",
     ) -> int:
-        """Match tree-sitter code nodes to SCIP symbols and update the scip_symbol property."""
+        """Match tree-sitter code nodes to SCIP symbols and update properties.
+
+        Also hydrates end_line from Tree-sitter AST when SCIP provides only
+        a single-line range (which gives end COLUMN, not end LINE).
+        """
 
         # Build a lookup: (file_path, line) → list of definition symbols
         def_lookup: Dict[Tuple[str, int], List[str]] = {}
@@ -362,6 +380,15 @@ class GraphIngester:
             if occ.is_definition:
                 key = (occ.file_path, occ.line)
                 def_lookup.setdefault(key, []).append(occ.symbol)
+
+        # Initialize AST cache for range hydration
+        ast_cache = FileASTCache(max_size=4)
+
+        # Miss indicators for soft retry during range hydration
+        _MISS_INDICATORS = {
+            "module", "program", "comment", "line_comment",
+            "block_comment", "expression_statement", "ERROR",
+        }
 
         enriched = 0
         with self._driver.session() as session:
@@ -383,14 +410,56 @@ class GraphIngester:
                 node.scip_symbol = best
                 node_id = self._node_id_map.get(node.qualified_name)
                 if node_id is not None:
+                    # Range hydration via Tree-sitter
+                    hydrated_end_line = node.end_line  # default from Tree-sitter parser
+                    parsed = ast_cache.get_or_parse(node.file_path, repo_root)
+                    if parsed is not None:
+                        lang_key = parsed.language_key
+                        container_types = CONTAINER_NODE_TYPES.get(lang_key, set())
+                        if container_types:
+                            point = (node.start_line, node.start_col)
+                            ts_node = parsed.tree.root_node.descendant_for_point_range(
+                                point, point
+                            )
+                            # Soft retry for offset drift
+                            if ts_node is not None and ts_node.type in _MISS_INDICATORS:
+                                if node.start_col > 0:
+                                    retry = parsed.tree.root_node.descendant_for_point_range(
+                                        (node.start_line, node.start_col - 1),
+                                        (node.start_line, node.start_col - 1),
+                                    )
+                                    if retry and retry.type not in _MISS_INDICATORS:
+                                        ts_node = retry
+                                    else:
+                                        retry = parsed.tree.root_node.descendant_for_point_range(
+                                            (node.start_line, node.start_col + 1),
+                                            (node.start_line, node.start_col + 1),
+                                        )
+                                        if retry and retry.type not in _MISS_INDICATORS:
+                                            ts_node = retry
+
+                            # Walk up to container
+                            if ts_node is not None:
+                                container = ts_node
+                                for _ in range(10):
+                                    if container is None:
+                                        break
+                                    if container.type in container_types:
+                                        hydrated_end_line = container.end_point[0]
+                                        break
+                                    container = container.parent
+
                     session.run(
-                        "MATCH (n) WHERE id(n) = $nid SET n.scip_symbol = $sym",
+                        "MATCH (n) WHERE id(n) = $nid "
+                        "SET n.scip_symbol = $sym, n.end_line = $end_line",
                         nid=node_id,
                         sym=best,
+                        end_line=hydrated_end_line,
                     )
                     enriched += 1
 
-        logger.info("Enriched %d nodes with SCIP symbols.", enriched)
+        ast_cache.clear()
+        logger.info("Enriched %d nodes with SCIP symbols + hydrated ranges.", enriched)
         return enriched
 
     def create_scip_reference_edges(self, occurrences: List[SCIPOccurrence]) -> int:
@@ -435,6 +504,211 @@ class GraphIngester:
                 except Exception:
                     pass
         logger.info("Created %d REFERENCES edges from SCIP occurrences.", count)
+        return count
+
+    # ------------------------------------------------------------------
+    # Enriched SCIP reference edges (classified + filtered)
+    # ------------------------------------------------------------------
+
+    def create_enriched_reference_edges(
+        self,
+        occurrences: List[SCIPOccurrence],
+        code_nodes: List[CodeNode],
+        repo_root: str,
+        file_bindings: dict = None,
+    ) -> int:
+        """Create classified reference edges using Tree-sitter syntactic context.
+
+        For every non-definition SCIP occurrence:
+        1. Determine the containing code node (the caller/source)
+        2. Classify the syntactic context via Tree-sitter AST
+        3. Resolve the edge type (INSTANTIATION, CALL, TYPE_REFERENCE, etc.)
+        4. Check import visibility for cross-file edges
+        5. Write the classified edge to Memgraph
+
+        This replaces create_scip_reference_edges() with enriched edge types.
+        """
+        if file_bindings is None:
+            file_bindings = {}
+
+        # Initialize telemetry and AST cache
+        telemetry = EnrichmentTelemetry()
+        ast_cache = FileASTCache(max_size=4, telemetry=telemetry)
+
+        # Build definition lookup: symbol → SCIPOccurrence
+        defs: Dict[str, SCIPOccurrence] = {}
+        for occ in occurrences:
+            if occ.is_definition and occ.symbol not in defs:
+                defs[occ.symbol] = occ
+
+        # Build per-file container lookup for enclosing scope resolution
+        file_containers: Dict[str, List[Tuple[int, int, int, str]]] = {}
+        for node in code_nodes:
+            if node.kind in ("FUNCTION", "METHOD", "CLASS"):
+                nid = self._node_id_map.get(node.qualified_name)
+                if nid is not None:
+                    file_containers.setdefault(node.file_path, []).append(
+                        (node.start_line, node.end_line, nid, node.kind)
+                    )
+        for fp in file_containers:
+            file_containers[fp].sort()
+
+        # Build scip_symbol → Memgraph node id lookup
+        scip_to_nid: Dict[str, int] = {}
+        for node in code_nodes:
+            if node.scip_symbol:
+                nid = self._node_id_map.get(node.qualified_name)
+                if nid is not None:
+                    scip_to_nid[node.scip_symbol] = nid
+
+        # Build import visibility filter
+        all_files: set = set()
+        for occ in occurrences:
+            all_files.add(occ.file_path)
+        file_to_package_map = build_file_to_package_map(all_files, repo_root)
+
+        # Build import file pairs from existing IMPORTS edges in Memgraph
+        import_file_pairs: set = set()
+        with self._driver.session() as session:
+            result = session.run(
+                "MATCH (a)-[:IMPORTS]->(b) "
+                "WHERE a.file_path <> '' AND b.file_path <> '' "
+                "RETURN a.file_path AS src, b.file_path AS tgt"
+            )
+            for rec in result:
+                src = rec["src"]
+                tgt = rec["tgt"]
+                if src and tgt and src != tgt:
+                    import_file_pairs.add((src, tgt))
+
+        # Augment import pairs from Tree-sitter import bindings
+        for fp, bindings in file_bindings.items():
+            for local_name, binding in bindings.items():
+                for node in code_nodes:
+                    if node.scip_symbol and node.name == binding.original_name:
+                        if node.file_path and fp != node.file_path:
+                            import_file_pairs.add((fp, node.file_path))
+                            break
+
+        logger.info(
+            "Import visibility: %d file pairs from %d files",
+            len(import_file_pairs), len(all_files),
+        )
+
+        visibility_filter = ImportVisibilityFilter(import_file_pairs, file_to_package_map)
+
+        # Process all reference occurrences
+        count = 0
+        previous_file = None
+
+        with self._driver.session() as session:
+            for occ in occurrences:
+                if occ.is_definition:
+                    continue
+                if occ.symbol not in defs:
+                    continue
+
+                # Evict previous file from AST cache when moving to next file
+                if previous_file and previous_file != occ.file_path:
+                    ast_cache.evict(previous_file)
+                previous_file = occ.file_path
+
+                # Find the containing code node (the caller)
+                containers = file_containers.get(occ.file_path)
+                if not containers:
+                    continue
+
+                best_container_nid = None
+                best_start = -1
+                for start, end, nid, kind in containers:
+                    if start <= occ.line <= end and start > best_start:
+                        best_start = start
+                        best_container_nid = nid
+
+                if best_container_nid is None:
+                    continue
+
+                target_nid = scip_to_nid.get(occ.symbol)
+                if target_nid is None:
+                    continue
+
+                # Skip self-references
+                if best_container_nid == target_nid:
+                    continue
+
+                # Classify edge type using Tree-sitter AST
+                classification_source = "heuristic"
+                edge_type = EdgeType.REFERENCE  # fallback
+
+                parsed_file = ast_cache.get_or_parse(occ.file_path, repo_root)
+                if parsed_file is not None:
+                    syntactic_ctx = classify_syntactic_context(
+                        parsed_file, occ.line, occ.start_col,
+                        telemetry=telemetry,
+                    )
+                    edge_type = resolve_edge_type(
+                        syntactic_ctx, occ.symbol, 0
+                    )
+                    classification_source = "tree_sitter"
+                else:
+                    # Heuristic fallback based on SCIP symbol ID pattern
+                    sym_type = determine_symbol_type(occ.symbol)
+                    if sym_type == SymbolType.CLASS:
+                        edge_type = EdgeType.INSTANTIATION
+                    elif sym_type in (SymbolType.FUNCTION, SymbolType.METHOD):
+                        edge_type = EdgeType.CALL
+                    else:
+                        edge_type = EdgeType.REFERENCE
+
+                telemetry.record_classification(edge_type, classification_source)
+
+                # Import visibility check for cross-file non-import edges
+                if edge_type != EdgeType.IMPORT:
+                    source_file = occ.file_path
+                    target_occ = defs.get(occ.symbol)
+                    target_file = target_occ.file_path if target_occ else ""
+
+                    if target_file and source_file != target_file:
+                        if not visibility_filter.check(
+                            source_file, target_file,
+                            edge_type, symbol_name=occ.symbol,
+                        ):
+                            continue  # Filtered out: no import visibility
+
+                # Write classified edge to Memgraph
+                memgraph_edge_type = edge_type.upper().replace(" ", "_")
+
+                q = f"""
+                MATCH (container) WHERE id(container) = $src_id
+                MATCH (target) WHERE id(target) = $tgt_id
+                CREATE (container)-[:{memgraph_edge_type} {{
+                    line: $line,
+                    classification: $classification
+                }}]->(target)
+                """
+                try:
+                    result = session.run(
+                        q,
+                        src_id=best_container_nid,
+                        tgt_id=target_nid,
+                        line=occ.line,
+                        classification=classification_source,
+                    )
+                    summary = result.consume()
+                    if summary.counters.relationships_created > 0:
+                        count += 1
+                except Exception:
+                    pass
+
+        # Log telemetry
+        ast_cache.clear()
+        telemetry.log_summary(logger, repo_root=repo_root)
+        visibility_filter.log_summary(logger)
+
+        logger.info(
+            "Created %d enriched reference edges (replacing generic REFERENCES).",
+            count,
+        )
         return count
 
     # ------------------------------------------------------------------

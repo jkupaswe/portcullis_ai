@@ -34,15 +34,52 @@ class Edge:
 # CONTAINS is structural (AST hierarchy) and excluded.
 #
 # Architectural significance for boundary analysis:
-#   REFERENCES  — symbol-level cross-file coupling; the primary signal for
-#                 deny-rule violations and threshold counts.  These connect
-#                 internal nodes that have layer classifications.
+#   REFERENCES  — legacy generic coupling (pre-enrichment pipeline).
+#   CALL        — hard runtime: function/method invocation.
+#   INSTANTIATION — hard runtime: constructor call (class instantiation).
+#   TYPE_REFERENCE — soft: removable with TYPE_CHECKING guard.
+#   PARAMETER_TYPE — contract surface: changing breaks callers.
+#   RETURN_TYPE — contract surface: changing breaks callers.
+#   INHERITANCE — structural: class contract binding.
+#   IMPLEMENTATION — structural: interface contract.
+#   ATTRIBUTE_ACCESS — semantic: depends on value/constant.
+#   ARGUMENT    — passed as argument.
+#   ASSIGNMENT  — assigned to variable.
+#   IMPORT      — hard runtime: module dependency.
+#   REFERENCE   — unclassified coupling (enrichment fallback).
 #   IMPLEMENTS  — class/method inheritance coupling across hierarchies.
 #   INHERITS    — class→base-class relationships.
 #   IMPORTS     — module→external-module; targets are external stubs with no
 #                 layer classification, so these never trigger deny-rule
 #                 violations.  Retained for dependency auditing.
-DEPENDENCY_EDGE_TYPES = frozenset({"IMPORTS", "REFERENCES", "IMPLEMENTS", "INHERITS"})
+DEPENDENCY_EDGE_TYPES = frozenset({
+    # Original types
+    "IMPORTS", "REFERENCES", "IMPLEMENTS", "INHERITS",
+    # Enriched types (replace REFERENCES when enrichment is active)
+    "CALL", "INSTANTIATION", "TYPE_REFERENCE", "PARAMETER_TYPE",
+    "RETURN_TYPE", "INHERITANCE", "IMPLEMENTATION", "IMPORT",
+    "ARGUMENT", "ASSIGNMENT", "ATTRIBUTE_ACCESS", "REFERENCE",
+})
+
+# Architectural severity per edge type
+EDGE_SEVERITY = {
+    "INSTANTIATION": 3,      # Hard runtime: constructor call
+    "CALL": 3,               # Hard runtime: function invocation
+    "IMPORT": 3,             # Hard runtime: module dependency
+    "INHERITANCE": 3,        # Structural: class contract binding
+    "IMPLEMENTATION": 3,     # Structural: interface contract
+    "PARAMETER_TYPE": 2,     # Contract surface: changing breaks callers
+    "RETURN_TYPE": 2,        # Contract surface: changing breaks callers
+    "ATTRIBUTE_ACCESS": 2,   # Semantic: depends on value/constant
+    "ARGUMENT": 2,           # Passed as argument
+    "ASSIGNMENT": 2,         # Assigned to variable
+    "TYPE_REFERENCE": 1,     # Soft: removable with TYPE_CHECKING guard
+    "REFERENCE": 2,          # Unclassified coupling
+    "REFERENCES": 2,         # Legacy generic (pre-enrichment)
+    "IMPORTS": 2,            # Legacy import edge type
+    "IMPLEMENTS": 3,         # Legacy implements
+    "INHERITS": 3,           # Legacy inherits
+}
 
 
 # ── Classification results ──────────────────────────────────────────────────
