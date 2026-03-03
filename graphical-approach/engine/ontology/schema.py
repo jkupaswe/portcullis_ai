@@ -61,26 +61,6 @@ DEPENDENCY_EDGE_TYPES = frozenset({
     "ARGUMENT", "ASSIGNMENT", "ATTRIBUTE_ACCESS", "REFERENCE",
 })
 
-# Architectural severity per edge type
-EDGE_SEVERITY = {
-    "INSTANTIATION": 3,      # Hard runtime: constructor call
-    "CALL": 3,               # Hard runtime: function invocation
-    "IMPORT": 3,             # Hard runtime: module dependency
-    "INHERITANCE": 3,        # Structural: class contract binding
-    "IMPLEMENTATION": 3,     # Structural: interface contract
-    "PARAMETER_TYPE": 2,     # Contract surface: changing breaks callers
-    "RETURN_TYPE": 2,        # Contract surface: changing breaks callers
-    "ATTRIBUTE_ACCESS": 2,   # Semantic: depends on value/constant
-    "ARGUMENT": 2,           # Passed as argument
-    "ASSIGNMENT": 2,         # Assigned to variable
-    "TYPE_REFERENCE": 1,     # Soft: removable with TYPE_CHECKING guard
-    "REFERENCE": 2,          # Unclassified coupling
-    "REFERENCES": 2,         # Legacy generic (pre-enrichment)
-    "IMPORTS": 2,            # Legacy import edge type
-    "IMPLEMENTS": 3,         # Legacy implements
-    "INHERITS": 3,           # Legacy inherits
-}
-
 
 # ── Classification results ──────────────────────────────────────────────────
 
