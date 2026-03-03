@@ -146,8 +146,6 @@ def _text_report(
                 edge_info = f" [{v.source_name} -> {v.target_name}]"
                 if v.edge_type:
                     edge_info += f" ({v.edge_type})"
-                if v.line is not None:
-                    edge_info += f" line {v.line}"
             elif v.source_name:
                 edge_info = f" [{v.source_name}]"
             lines.append(f"  {sev}  {v.message}{edge_info}")
@@ -247,8 +245,6 @@ def _markdown_report(
                 edge_info = f" `{v.source_name}` -> `{v.target_name}`"
                 if v.edge_type:
                     edge_info += f" ({v.edge_type})"
-                if v.line is not None:
-                    edge_info += f" line {v.line}"
             elif v.source_name:
                 edge_info = f" `{v.source_name}`"
             lines.append(f"- **[{sev_icon}]** {v.message}{edge_info}")
@@ -309,7 +305,6 @@ def _json_report(
                 "source_layer": v.source_layer,
                 "target_layer": v.target_layer,
                 "edge_type": v.edge_type,
-                "line": v.line,
                 "rule_detail": v.rule_detail,
             }
             for v in violations

@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 # ── Column schemas ──────────────────────────────────────────────────────────
 
 NODE_COLS = ["node_id", "name", "kind", "file_path"]
-EDGE_COLS = ["source_node_id", "target_node_id", "edge_type", "classification", "line"]
+EDGE_COLS = ["source_node_id", "target_node_id", "edge_type", "classification"]
 
 
 # ── Mode 1: Export from a live Memgraph via Bolt ────────────────────────────
@@ -73,21 +73,19 @@ def export_from_bolt(bolt_uri: str, out_dir: Path) -> Tuple[int, int]:
             result = session.run(
                 "MATCH (a)-[r]->(b) "
                 "RETURN id(a) AS src, id(b) AS tgt, type(r) AS etype, "
-                "r.classification AS classification, r.line AS line "
+                "r.classification AS classification "
                 "ORDER BY id(a), id(b)"
             )
             with open(edges_path, "w", newline="") as f:
                 writer = csv.DictWriter(f, fieldnames=EDGE_COLS)
                 writer.writeheader()
                 for rec in result:
-                    line_val = rec["line"]
                     writer.writerow(
                         {
                             "source_node_id": rec["src"],
                             "target_node_id": rec["tgt"],
                             "edge_type": rec["etype"],
                             "classification": rec["classification"] or "",
-                            "line": line_val if line_val is not None else "",
                         }
                     )
                     edge_count += 1
@@ -319,7 +317,6 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
                     "target_node_id": tgt,
                     "edge_type": etype,
                     "classification": "",
-                    "line": "",
                 }
             )
 

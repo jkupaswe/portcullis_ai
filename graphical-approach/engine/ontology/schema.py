@@ -28,7 +28,6 @@ class Edge:
     source_node_id: str
     target_node_id: str
     edge_type: str   # CONTAINS, IMPORTS, REFERENCES, IMPLEMENTS, INHERITS
-    line: Optional[int] = None  # source line number of the reference
 
 
 # Dependency edge types considered during rule evaluation.
@@ -157,5 +156,4 @@ class Violation:
     source_layer: Optional[str] = None
     target_layer: Optional[str] = None
     edge_type: Optional[str] = None
-    line: Optional[int] = None  # source line number of the violating reference
     rule_detail: str = ""   # which specific rule fired
