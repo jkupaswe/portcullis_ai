@@ -2,7 +2,7 @@
 
 Usage
 -----
-    python -m portcullis_engine               # auto-detect current repo, main branch
+    python -m portcullis_engine               # auto-detect current repo & branch
     python -m portcullis_engine --repo owner/repo --branch develop
     python -m portcullis_engine --local /path/to/repo --branch feature/xyz
 """
@@ -49,7 +49,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--branch",
         type=str,
         default=None,
-        help="Branch to check out before analysis (default: main, then master).",
+        help="Branch to check out before analysis (default: current branch).",
     )
     parser.add_argument(
         "--output",
@@ -111,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         logger.info("Auto-detected repository at %s", repo_path)
 
-    branch = args.branch  # None means "try main, fallback master"
+    branch = args.branch  # None means "use current branch"
     output_path = Path(args.output) if args.output else Path.cwd() / "portcullis_report.md"
 
     # Run the engine -----------------------------------------------------------
