@@ -69,6 +69,7 @@ def _check_deny_rules(
                     source_layer=src.layer,
                     target_layer=tgt.layer,
                     edge_type=edge.edge_type,
+                    line=edge.line,
                     rule_detail=f"deny: {rule.from_layer} -> {rule.to_layer}",
                 )
             )

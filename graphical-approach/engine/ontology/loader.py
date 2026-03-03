@@ -47,11 +47,13 @@ def load_edges(path: Path) -> List[Edge]:
     with open(path, newline="") as f:
         reader = csv.DictReader(f)
         for row in reader:
+            line_val = row.get("line", "")
             edges.append(
                 Edge(
                     source_node_id=row["source_node_id"],
                     target_node_id=row["target_node_id"],
                     edge_type=row["edge_type"],
+                    line=int(line_val) if line_val else None,
                 )
             )
     return edges
