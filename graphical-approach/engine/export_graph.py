@@ -23,14 +23,14 @@ import argparse
 import csv
 import logging
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 logger = logging.getLogger(__name__)
 
 # ── Column schemas ──────────────────────────────────────────────────────────
 
 NODE_COLS = ["node_id", "name", "kind", "file_path"]
-EDGE_COLS = ["source_node_id", "target_node_id", "edge_type", "classification"]
+EDGE_COLS = ["source_node_id", "target_node_id", "edge_type", "classification", "line", "import_visible_file"]
 
 
 # ── Mode 1: Export from a live Memgraph via Bolt ────────────────────────────
@@ -73,7 +73,8 @@ def export_from_bolt(bolt_uri: str, out_dir: Path) -> Tuple[int, int]:
             result = session.run(
                 "MATCH (a)-[r]->(b) "
                 "RETURN id(a) AS src, id(b) AS tgt, type(r) AS etype, "
-                "r.classification AS classification "
+                "r.classification AS classification, r.line AS line, "
+                "r.import_visible_file AS import_visible_file "
                 "ORDER BY id(a), id(b)"
             )
             with open(edges_path, "w", newline="") as f:
@@ -86,6 +87,8 @@ def export_from_bolt(bolt_uri: str, out_dir: Path) -> Tuple[int, int]:
                             "target_node_id": rec["tgt"],
                             "edge_type": rec["etype"],
                             "classification": rec["classification"] or "",
+                            "line": rec["line"] if rec["line"] is not None else "",
+                            "import_visible_file": rec["import_visible_file"] or "",
                         }
                     )
                     edge_count += 1
@@ -101,6 +104,22 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
     """Parse the repository and write node/edge CSVs directly."""
     from portcullis_engine.tree_sitter_parser import TreeSitterParser, CodeNode, ImportNode
     from portcullis_engine.scip_parser import SCIPParser, SCIPOccurrence
+    from portcullis_engine.enrichment import (
+        EdgeType,
+        EnrichmentTelemetry,
+        FileASTCache,
+        classify_syntactic_context,
+        resolve_edge_type,
+    )
+    from portcullis_engine.enrichment.import_visibility import (
+        _path_to_module,
+        _resolve_relative_import,
+        build_file_to_package_map,
+        build_import_path_pairs,
+        ImportVisibilityFilter,
+        resolve_import_visible_file,
+    )
+    from portcullis_engine.enrichment.scip_symbol_utils import determine_symbol_type, SymbolType
 
     repo = repo_path.resolve()
 
@@ -174,7 +193,8 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
             )
 
     # ── Collect edges ───────────────────────────────────────────────────
-    edges: List[Tuple[int, int, str]] = []
+    # Each edge is (source_id, target_id, edge_type, line, classification)
+    edges: List[Tuple[int, int, str, int, str]] = []
 
     # CONTAINS — parent→child based on qualified-name hierarchy
     for node in code_nodes:
@@ -184,7 +204,7 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
         parent_id = qname_to_id.get(parent_qname)
         child_id = qname_to_id.get(node.qualified_name)
         if parent_id is not None and child_id is not None:
-            edges.append((parent_id, child_id, "CONTAINS"))
+            edges.append((parent_id, child_id, "CONTAINS", None, "", ""))
 
     # IMPORTS — module→module (create External stubs as needed)
     for imp in import_nodes:
@@ -215,23 +235,46 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
                         "file_path": "",
                     }
                 )
-        edges.append((src_id, tgt_id, "IMPORTS"))
+        edges.append((src_id, tgt_id, "IMPORTS", None, "", ""))
 
     # INHERITS — class→base class
+    # Build per-file import binding map for base class resolution
+    import_bindings: Dict[str, Dict[str, str]] = {}
+    for imp in import_nodes:
+        if not imp.module:
+            continue
+        bindings = import_bindings.setdefault(imp.file_path, {})
+        for name in imp.names:
+            bindings[name] = imp.module
+
+    all_file_paths: Set[str] = {n.file_path for n in code_nodes}
+
     for node in code_nodes:
         if node.kind != "CLASS" or not node.base_classes:
             continue
         child_id = qname_to_id.get(node.qualified_name)
         if child_id is None:
             continue
+        file_bindings = import_bindings.get(node.file_path, {})
         for base in node.base_classes:
             base_id = qname_to_id.get(base)
             if base_id is None:
-                parent_mod = node.qualified_name.rsplit(".", 2)[0] if "." in node.qualified_name else ""
+                parent_mod = node.qualified_name.rsplit(".", 1)[0] if "." in node.qualified_name else ""
                 base_qname = f"{parent_mod}.{base}" if parent_mod else base
                 base_id = qname_to_id.get(base_qname)
+            if base_id is None and base in file_bindings:
+                src_module = file_bindings[base]
+                if src_module.startswith("."):
+                    resolved_file = _resolve_relative_import(
+                        node.file_path, src_module, all_file_paths,
+                    )
+                    if resolved_file:
+                        src_module = _path_to_module(resolved_file)
+                base_id = qname_to_id.get(f"{src_module}.{base}")
+                if base_id is None:
+                    base_id = qname_to_id.get(src_module)
             if base_id is not None:
-                edges.append((child_id, base_id, "INHERITS"))
+                edges.append((child_id, base_id, "INHERITS", None, "", ""))
 
     # ── SCIP-derived edges ──────────────────────────────────────────────
     if scip_available:
@@ -249,22 +292,27 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
             src_id = scip_to_id.get(rel.source_symbol)
             tgt_id = scip_to_id.get(rel.target_symbol)
             if src_id is not None and tgt_id is not None:
-                edges.append((src_id, tgt_id, rel.kind.upper()))
+                edges.append((src_id, tgt_id, rel.kind.upper(), None, "", ""))
                 scip_rel_count += 1
         logger.info("Created %d SCIP relationship edges.", scip_rel_count)
 
-        # TODO: Add enrichment pipeline for parse mode.
-        # For now, parse mode produces generic REFERENCES edges.
-        # Use bolt mode for enriched edge types.
+        # Enriched reference edges — mirrors
+        # graph_ingester.create_enriched_reference_edges(): for every
+        # non-definition occurrence, classify the syntactic context via
+        # Tree-sitter and resolve the edge type.
 
-        # REFERENCES edges from SCIP occurrences — mirrors
-        # graph_ingester.create_scip_reference_edges(): for every
-        # non-definition occurrence, find the innermost containing code
-        # node and create a REFERENCES edge to the definition node.
+        # Initialize enrichment pipeline
+        telemetry = EnrichmentTelemetry()
+        ast_cache = FileASTCache(max_size=4, telemetry=telemetry)
 
-        # Pre-compute: per-file list of container nodes
-        # (FUNCTION, METHOD, CLASS) for fast lookup.
-        file_containers: Dict[str, List[Tuple[int, int, int]]] = {}  # file → [(start, end, node_id)]
+        # Build definition lookup: symbol → SCIPOccurrence
+        defs: Dict[str, SCIPOccurrence] = {}
+        for occ in scip_occs:
+            if occ.is_definition and occ.symbol not in defs:
+                defs[occ.symbol] = occ
+
+        # Pre-compute: per-file list of container nodes for scope resolution
+        file_containers: Dict[str, List[Tuple[int, int, int]]] = {}
         for node in code_nodes:
             if node.kind in ("FUNCTION", "METHOD", "CLASS"):
                 nid = qname_to_id.get(node.qualified_name)
@@ -278,12 +326,49 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
         # Build set of definition symbols that map to enriched nodes
         defs_with_nodes = {sym for sym in scip_to_id}
 
+        # Build cross-file pairs from SCIP symbol resolution.
+        # For every reference occurrence, if the symbol resolves to a
+        # definition in a different file, record the (source, def) pair.
+        scip_cross_file_pairs: set = set()
+        for occ in scip_occs:
+            if occ.is_definition:
+                continue
+            def_occ = defs.get(occ.symbol)
+            if def_occ is None:
+                continue
+            if not def_occ.file_path or not occ.file_path:
+                continue
+            if occ.file_path != def_occ.file_path:
+                scip_cross_file_pairs.add((occ.file_path, def_occ.file_path))
+
+        all_files = {occ.file_path for occ in scip_occs}
+        file_to_package_map = build_file_to_package_map(all_files, str(repo))
+        import_path_pairs = build_import_path_pairs(import_nodes, all_files)
+        init_count = sum(1 for _, t in import_path_pairs if t.endswith("__init__.py"))
+        logger.info(
+            "Import path pairs: %d AST-derived pairs (%d to __init__.py, %d to .py modules)",
+            len(import_path_pairs), init_count, len(import_path_pairs) - init_count,
+        )
+        visibility_filter = ImportVisibilityFilter(scip_cross_file_pairs, file_to_package_map)
+
+        logger.info(
+            "Import visibility: %d SCIP cross-file pairs from %d files",
+            len(scip_cross_file_pairs), len(all_files),
+        )
+
         ref_count = 0
+        previous_file = None
+
         for occ in scip_occs:
             if occ.is_definition:
                 continue
             if occ.symbol not in defs_with_nodes:
                 continue
+
+            # Evict previous file from AST cache when moving to next file
+            if previous_file and previous_file != occ.file_path:
+                ast_cache.evict(previous_file)
+            previous_file = occ.file_path
 
             containers = file_containers.get(occ.file_path)
             if not containers:
@@ -297,26 +382,83 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
                     best_start = start
                     best_container_id = cid
 
-            if best_container_id is not None:
-                target_id = scip_to_id[occ.symbol]
-                if best_container_id != target_id:  # skip self-references
-                    edges.append((best_container_id, target_id, "REFERENCES"))
-                    ref_count += 1
+            if best_container_id is None:
+                continue
 
-        logger.info("Created %d REFERENCES edges from SCIP occurrences.", ref_count)
+            target_id = scip_to_id[occ.symbol]
+            if best_container_id == target_id:  # skip self-references
+                continue
+
+            # Classify edge type using Tree-sitter AST
+            classification_source = "heuristic"
+            edge_type_val = EdgeType.REFERENCE  # fallback
+
+            parsed_file = ast_cache.get_or_parse(occ.file_path, str(repo))
+            if parsed_file is not None:
+                syntactic_ctx = classify_syntactic_context(
+                    parsed_file, occ.line, occ.start_col,
+                    telemetry=telemetry,
+                )
+                edge_type_val = resolve_edge_type(syntactic_ctx, occ.symbol, 0)
+                classification_source = "tree_sitter"
+            else:
+                # Heuristic fallback based on SCIP symbol ID pattern
+                sym_type = determine_symbol_type(occ.symbol)
+                if sym_type == SymbolType.CLASS:
+                    edge_type_val = EdgeType.INSTANTIATION
+                elif sym_type in (SymbolType.FUNCTION, SymbolType.METHOD):
+                    edge_type_val = EdgeType.CALL
+                else:
+                    edge_type_val = EdgeType.REFERENCE
+
+            telemetry.record_classification(edge_type_val, classification_source)
+
+            # Import visibility check for cross-file edges
+            import_visible = ""
+            if edge_type_val != EdgeType.IMPORT:
+                source_file = occ.file_path
+                target_occ = defs.get(occ.symbol)
+                target_file = target_occ.file_path if target_occ else ""
+
+                if target_file and source_file != target_file:
+                    if not visibility_filter.check(
+                        source_file, target_file,
+                        edge_type_val, symbol_name=occ.symbol,
+                    ):
+                        continue  # filtered out: no import visibility
+                    import_visible = resolve_import_visible_file(
+                        source_file, target_file,
+                        scip_cross_file_pairs, file_to_package_map,
+                        import_path_pairs,
+                    ) or ""
+
+            # Convert to uppercase for consistency with Memgraph edge types
+            memgraph_edge_type = edge_type_val.upper().replace(" ", "_")
+            edges.append((
+                best_container_id, target_id, memgraph_edge_type,
+                occ.line, classification_source, import_visible,
+            ))
+            ref_count += 1
+
+        ast_cache.clear()
+        telemetry.log_summary(logger, repo_root=str(repo))
+        visibility_filter.log_summary(logger)
+        logger.info("Created %d enriched reference edges.", ref_count)
 
     # ── Write edges.csv ─────────────────────────────────────────────────
     edges_path = out_dir / "edges.csv"
     with open(edges_path, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=EDGE_COLS)
         writer.writeheader()
-        for src, tgt, etype in edges:
+        for src, tgt, etype, line, classification, ivf in edges:
             writer.writerow(
                 {
                     "source_node_id": src,
                     "target_node_id": tgt,
                     "edge_type": etype,
-                    "classification": "",
+                    "classification": classification,
+                    "line": line if line is not None else "",
+                    "import_visible_file": ivf,
                 }
             )
 

@@ -316,11 +316,19 @@ class TreeSitterParser:
                         )
         elif node.type == "import_from_statement":
             # ``from foo import bar, baz``
+            # Tree-sitter produces dotted_name for BOTH the module
+            # (before ``import``) and each imported name (after ``import``).
+            # Use the ``import`` keyword as boundary.
             module_name = ""
             names: list[str] = []
+            seen_import_kw = False
             for child in node.children:
-                if child.type in ("dotted_name", "relative_import"):
+                if child.type == "import":
+                    seen_import_kw = True
+                elif not seen_import_kw and child.type in ("dotted_name", "relative_import"):
                     module_name = self._text(child, source)
+                elif seen_import_kw and child.type in ("dotted_name", "identifier"):
+                    names.append(self._text(child, source))
                 elif child.type == "import_list" or child.type == "wildcard_import":
                     if child.type == "wildcard_import":
                         names = ["*"]
@@ -332,8 +340,6 @@ class TreeSitterParser:
                                 id_node = self._find_child(imp_child, "identifier") or self._find_child(imp_child, "dotted_name")
                                 if id_node:
                                     names.append(self._text(id_node, source))
-                elif child.type == "identifier":
-                    names.append(self._text(child, source))
             if module_name or names:
                 results.append(
                     ImportNode(

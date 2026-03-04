@@ -37,8 +37,12 @@ from portcullis_engine.enrichment import (
     resolve_edge_type,
 )
 from portcullis_engine.enrichment.import_visibility import (
+    _path_to_module,
+    _resolve_relative_import,
     build_file_to_package_map,
+    build_import_path_pairs,
     ImportVisibilityFilter,
+    resolve_import_visible_file,
 )
 from portcullis_engine.enrichment.node_types import CONTAINER_NODE_TYPES
 from portcullis_engine.enrichment.scip_symbol_utils import determine_symbol_type, SymbolType
@@ -299,8 +303,29 @@ class GraphIngester:
     # Edge ingestion – inheritance
     # ------------------------------------------------------------------
 
-    def ingest_inheritance_edges(self, nodes: List[CodeNode]) -> int:
-        """Create INHERITS edges from class nodes to their base classes."""
+    def ingest_inheritance_edges(
+        self, nodes: List[CodeNode], import_nodes: Optional[List[ImportNode]] = None,
+    ) -> int:
+        """Create INHERITS edges from class nodes to their base classes.
+
+        Uses *import_nodes* to resolve base class names through import
+        bindings.  For example, ``from enum import Enum`` followed by
+        ``class Colour(Enum)`` needs to map the bare name ``Enum`` back
+        to the ``enum`` module's External stub in ``_node_id_map``.
+        """
+        # Build per-file import binding map: {file_path: {name: module}}
+        import_bindings: dict[str, dict[str, str]] = {}
+        if import_nodes:
+            for imp in import_nodes:
+                if not imp.module:
+                    continue
+                bindings = import_bindings.setdefault(imp.file_path, {})
+                for name in imp.names:
+                    bindings[name] = imp.module
+
+        # Collect all known file paths for relative import resolution
+        all_file_paths: set[str] = {n.file_path for n in nodes}
+
         count = 0
         with self._driver.session() as session:
             for node in nodes:
@@ -310,14 +335,33 @@ class GraphIngester:
                 if child_id is None:
                     continue
 
+                file_bindings = import_bindings.get(node.file_path, {})
+
                 for base in node.base_classes:
-                    # Try to resolve the base class in the known nodes
+                    # 1. Direct lookup (same-file class or already-qualified)
                     base_id = self._node_id_map.get(base)
+
+                    # 2. Same-module qualified: module.BaseClass
                     if base_id is None:
-                        # Try qualified: parent_module.BaseClass
-                        parent_module = node.qualified_name.rsplit(".", 2)[0] if "." in node.qualified_name else ""
+                        parent_module = node.qualified_name.rsplit(".", 1)[0] if "." in node.qualified_name else ""
                         base_qname = f"{parent_module}.{base}" if parent_module else base
                         base_id = self._node_id_map.get(base_qname)
+
+                    # 3. Resolve through import bindings
+                    if base_id is None and base in file_bindings:
+                        src_module = file_bindings[base]
+                        # Resolve relative imports to absolute module paths
+                        if src_module.startswith("."):
+                            resolved_file = _resolve_relative_import(
+                                node.file_path, src_module, all_file_paths,
+                            )
+                            if resolved_file:
+                                src_module = _path_to_module(resolved_file)
+                        # Try module.ClassName (project-internal class)
+                        base_id = self._node_id_map.get(f"{src_module}.{base}")
+                        # Fall back to module stub (external like enum, abc)
+                        if base_id is None:
+                            base_id = self._node_id_map.get(src_module)
 
                     if base_id is not None:
                         session.run(
@@ -515,7 +559,7 @@ class GraphIngester:
         occurrences: List[SCIPOccurrence],
         code_nodes: List[CodeNode],
         repo_root: str,
-        file_bindings: dict = None,
+        import_nodes: list | None = None,
     ) -> int:
         """Create classified reference edges using Tree-sitter syntactic context.
 
@@ -528,8 +572,6 @@ class GraphIngester:
 
         This replaces create_scip_reference_edges() with enriched edge types.
         """
-        if file_bindings is None:
-            file_bindings = {}
 
         # Initialize telemetry and AST cache
         telemetry = EnrichmentTelemetry()
@@ -567,35 +609,40 @@ class GraphIngester:
             all_files.add(occ.file_path)
         file_to_package_map = build_file_to_package_map(all_files, repo_root)
 
-        # Build import file pairs from existing IMPORTS edges in Memgraph
-        import_file_pairs: set = set()
-        with self._driver.session() as session:
-            result = session.run(
-                "MATCH (a)-[:IMPORTS]->(b) "
-                "WHERE a.file_path <> '' AND b.file_path <> '' "
-                "RETURN a.file_path AS src, b.file_path AS tgt"
-            )
-            for rec in result:
-                src = rec["src"]
-                tgt = rec["tgt"]
-                if src and tgt and src != tgt:
-                    import_file_pairs.add((src, tgt))
-
-        # Augment import pairs from Tree-sitter import bindings
-        for fp, bindings in file_bindings.items():
-            for local_name, binding in bindings.items():
-                for node in code_nodes:
-                    if node.scip_symbol and node.name == binding.original_name:
-                        if node.file_path and fp != node.file_path:
-                            import_file_pairs.add((fp, node.file_path))
-                            break
+        # Build cross-file pairs from SCIP symbol resolution.
+        # For every reference occurrence, if the symbol resolves to a
+        # definition in a different file, record the (source, def) pair.
+        # This replaces the previous two sources (Memgraph IMPORTS query
+        # and Tree-sitter binding name matching) which produced zero and
+        # 63% erroneous pairs respectively.
+        scip_cross_file_pairs: set = set()
+        for occ in occurrences:
+            if occ.is_definition:
+                continue
+            def_occ = defs.get(occ.symbol)
+            if def_occ is None:
+                continue
+            if not def_occ.file_path or not occ.file_path:
+                continue
+            if occ.file_path != def_occ.file_path:
+                scip_cross_file_pairs.add((occ.file_path, def_occ.file_path))
 
         logger.info(
-            "Import visibility: %d file pairs from %d files",
-            len(import_file_pairs), len(all_files),
+            "Import visibility: %d SCIP cross-file pairs from %d files",
+            len(scip_cross_file_pairs), len(all_files),
         )
 
-        visibility_filter = ImportVisibilityFilter(import_file_pairs, file_to_package_map)
+        # Build AST-derived import path pairs for barrel re-export detection
+        import_path_pairs: set | None = None
+        if import_nodes is not None:
+            import_path_pairs = build_import_path_pairs(import_nodes, all_files)
+            init_count = sum(1 for _, t in import_path_pairs if t.endswith("__init__.py"))
+            logger.info(
+                "Import path pairs: %d AST-derived pairs (%d to __init__.py, %d to .py modules)",
+                len(import_path_pairs), init_count, len(import_path_pairs) - init_count,
+            )
+
+        visibility_filter = ImportVisibilityFilter(scip_cross_file_pairs, file_to_package_map)
 
         # Process all reference occurrences
         count = 0
@@ -663,6 +710,7 @@ class GraphIngester:
                 telemetry.record_classification(edge_type, classification_source)
 
                 # Import visibility check for cross-file non-import edges
+                import_visible_file = ""
                 if edge_type != EdgeType.IMPORT:
                     source_file = occ.file_path
                     target_occ = defs.get(occ.symbol)
@@ -674,6 +722,11 @@ class GraphIngester:
                             edge_type, symbol_name=occ.symbol,
                         ):
                             continue  # Filtered out: no import visibility
+                        import_visible_file = resolve_import_visible_file(
+                            source_file, target_file,
+                            scip_cross_file_pairs, file_to_package_map,
+                            import_path_pairs,
+                        ) or ""
 
                 # Write classified edge to Memgraph
                 memgraph_edge_type = edge_type.upper().replace(" ", "_")
@@ -683,7 +736,8 @@ class GraphIngester:
                 MATCH (target) WHERE id(target) = $tgt_id
                 CREATE (container)-[:{memgraph_edge_type} {{
                     line: $line,
-                    classification: $classification
+                    classification: $classification,
+                    import_visible_file: $import_visible_file
                 }}]->(target)
                 """
                 try:
@@ -693,6 +747,7 @@ class GraphIngester:
                         tgt_id=target_nid,
                         line=occ.line,
                         classification=classification_source,
+                        import_visible_file=import_visible_file,
                     )
                     summary = result.consume()
                     if summary.counters.relationships_created > 0:

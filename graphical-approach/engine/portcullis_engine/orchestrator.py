@@ -31,7 +31,6 @@ from portcullis_engine.graph_ingester import GraphIngester
 from portcullis_engine.report_writer import write_report
 from portcullis_engine.scip_parser import SCIPParser
 from portcullis_engine.tree_sitter_parser import TreeSitterParser
-from portcullis_engine.enrichment import SymbolTableExtractor
 
 logger = logging.getLogger(__name__)
 
@@ -97,29 +96,6 @@ class EngineOrchestrator:
         if scip_available:
             scip_symbols, scip_occurrences, scip_rels = scip.parse_index()
 
-        # ── Pass 1.5: Extract import bindings ─────────────────────────
-        logger.info("── Pass 1.5: Extracting import bindings ──")
-        file_bindings = {}  # {file_path: {local_name: ImportBinding}}
-        try:
-            symbol_table = SymbolTableExtractor()
-            for py_file in repo.rglob("*.py"):
-                rel_path = str(py_file.relative_to(repo))
-                bindings = symbol_table.extract_bindings_for_file(
-                    rel_path, source_root=str(repo)
-                )
-                if bindings:
-                    file_bindings[rel_path] = bindings
-
-            if file_bindings:
-                total_bindings = sum(len(b) for b in file_bindings.values())
-                logger.info(
-                    "Import bindings: %d bindings from %d files",
-                    total_bindings, len(file_bindings),
-                )
-        except Exception as e:
-            logger.warning("Import binding extraction failed: %s", e)
-            file_bindings = {}
-
         # ── Step 2: Start Memgraph ────────────────────────────────────
         logger.info("── Step 2/6: Starting Memgraph ──")
         self._memgraph.start()
@@ -134,7 +110,7 @@ class EngineOrchestrator:
                 ingester.ingest_code_nodes(code_nodes)
                 ingester.ingest_containment_edges(code_nodes)
                 ingester.ingest_import_edges(import_nodes)
-                ingester.ingest_inheritance_edges(code_nodes)
+                ingester.ingest_inheritance_edges(code_nodes, import_nodes)
 
                 if scip_available:
                     ingester.enrich_nodes_with_scip(
@@ -146,7 +122,7 @@ class EngineOrchestrator:
                         scip_occurrences,
                         code_nodes=code_nodes,
                         repo_root=str(repo),
-                        file_bindings=file_bindings,
+                        import_nodes=import_nodes,
                     )
 
                 stats = ingester.get_stats()
@@ -174,6 +150,19 @@ class EngineOrchestrator:
                 repo_name=repo_name,
                 branch=branch,
             )
+
+            # ── Step 6b: Export enriched graph to CSV ────────────────
+            logger.info("── Exporting enriched graph to CSV ──")
+            try:
+                from export_graph import export_from_bolt
+                csv_dir = self.output_path.parent
+                n_csv, e_csv = export_from_bolt(self._memgraph.bolt_uri, csv_dir)
+                logger.info(
+                    "Exported %d nodes, %d edges to %s",
+                    n_csv, e_csv, csv_dir,
+                )
+            except Exception as exc:
+                logger.warning("CSV export failed (non-critical): %s", exc)
 
         finally:
             # ── Step 7: Tear down ────────────────────────────────────
