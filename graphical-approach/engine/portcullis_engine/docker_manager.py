@@ -12,6 +12,7 @@ unavailable.
 from __future__ import annotations
 
 import logging
+import platform
 import shutil
 import socket
 import subprocess
@@ -20,7 +21,7 @@ import uuid
 
 logger = logging.getLogger(__name__)
 
-MEMGRAPH_IMAGE = "memgraph/memgraph:latest"
+MEMGRAPH_IMAGE = "memgraph/memgraph-mage:latest"
 CONTAINER_PREFIX = "portcullis-memgraph"
 
 
@@ -59,15 +60,22 @@ class MemgraphManager:
             self.bolt_port,
         )
 
+        # --network=host only works on Linux; macOS Docker Desktop
+        # requires explicit port mapping via -p.
+        if platform.system() == "Linux":
+            net_args = ["--network=host"]
+        else:
+            net_args = ["-p", f"{self.bolt_port}:7687"]
+
         cmd = [
             "docker",
             "run",
             "-d",
             "--name",
             self.container_name,
-            "--network=host",
+            *net_args,
             MEMGRAPH_IMAGE,
-            f"--bolt-port={self.bolt_port}",
+            f"--bolt-port=7687",
             "--storage-wal-enabled=false",
             "--storage-snapshot-interval-sec=0",
             "--storage-snapshot-retention-count=1",

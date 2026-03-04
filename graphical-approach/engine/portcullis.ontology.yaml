@@ -84,16 +84,22 @@ layer_rules:
     layer: unclassified
 
 # Role classification by heuristics (checked in order)
+#
+# Guard 1: All rules require kind: CLASS.  MODULE nodes are file
+#   containers, FUNCTION/METHOD nodes are implementation details —
+#   roles describe behavioral entities, not containers or helpers.
+# Guard 2: Test layer nodes are excluded from role classification
+#   entirely (in classifier.py).  Test names describe what they
+#   test, not what they are.
 role_rules:
   - name_contains: "orchestrat"
+    kind: CLASS
     role: orchestrator
   - name_contains: "coordinator"
+    kind: CLASS
     role: orchestrator
   - name_contains: "service"
     kind: CLASS
-    role: core_domain
-  - name_contains: "service"
-    kind: MODULE
     role: core_domain
   - name_contains: "store"
     kind: CLASS
@@ -108,22 +114,31 @@ role_rules:
     kind: CLASS
     role: gateway
   - name_contains: "extractor"
+    kind: CLASS
     role: transformer
   - name_contains: "parser"
+    kind: CLASS
     role: transformer
   - name_contains: "converter"
+    kind: CLASS
     role: transformer
   - name_contains: "validator"
+    kind: CLASS
     role: boundary_guard
   - name_contains: "guard"
+    kind: CLASS
     role: boundary_guard
   - name_contains: "factory"
+    kind: CLASS
     role: factory
   - name_contains: "builder"
+    kind: CLASS
     role: factory
   - name_contains: "helper"
+    kind: CLASS
     role: utility
   - name_contains: "util"
+    kind: CLASS
     role: utility
 
 # Deny rules — edges that should never exist
@@ -162,12 +177,25 @@ deny_rules:
     message: "Integration layer should not access storage directly — route through service"
 
 # Threshold rules — coupling limits
+#
+# Metric definitions (use consistently in reports):
+#   "cross-layer fan-out"      — unique target files, for thresholds
+#   "cross-layer coupling density" — raw edge count, for coupling matrix
+#
+# Fan-out counts unique target files (not raw edges) to avoid inflated
+# scores from enum member access, data-model field reads, and other
+# patterns that produce many edges to a single file.
 threshold_rules:
-  - name: max_cross_layer_edges
+  - name: cross_layer_fan_out
     per: module
-    max: 8
+    max: 8               # default (service layer)
     severity: warning
-    message: "Module has excessive cross-layer dependencies"
+    message: "Module has excessive cross-layer fan-out"
+    exclude_edge_types: ["IMPORTS", "IMPORT"]   # import stubs are not runtime coupling
+    layer_overrides:
+      test: 30           # tests naturally reach across all layers
+      interface: 15      # composition roots and tool handlers fan out
+      persistence: 5     # should be highly focused
   - name: max_degree_for_core_domain
     role: core_domain
     max_degree: 25

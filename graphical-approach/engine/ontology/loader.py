@@ -47,11 +47,15 @@ def load_edges(path: Path) -> List[Edge]:
     with open(path, newline="") as f:
         reader = csv.DictReader(f)
         for row in reader:
+            raw_line = row.get("line", "")
+            raw_ivf = row.get("import_visible_file", "")
             edges.append(
                 Edge(
                     source_node_id=row["source_node_id"],
                     target_node_id=row["target_node_id"],
                     edge_type=row["edge_type"],
+                    line=int(raw_line) if raw_line else None,
+                    import_visible_file=raw_ivf if raw_ivf else None,
                 )
             )
     return edges
@@ -95,6 +99,8 @@ def load_config(path: Path) -> OntologyConfig:
             max=r.get("max"),
             role=r.get("role"),
             max_degree=r.get("max_degree"),
+            layer_overrides=r.get("layer_overrides", {}),
+            exclude_edge_types=r.get("exclude_edge_types", []),
         )
         for r in raw.get("threshold_rules", [])
     ]

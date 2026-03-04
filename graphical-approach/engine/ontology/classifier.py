@@ -25,7 +25,12 @@ def classify_nodes(
         if _is_excluded(node.file_path, config):
             continue
         layer, layer_rule = _match_layer(node.file_path, config)
-        role, role_rule = _match_role(node.name, node.kind, config)
+        # Guard 2: test layer nodes describe what they test, not what
+        # they are.  Skip role classification entirely for test nodes.
+        if layer == "test":
+            role, role_rule = None, ""
+        else:
+            role, role_rule = _match_role(node.name, node.kind, config)
         results.append(
             ClassifiedNode(
                 node_id=node.node_id,
@@ -39,6 +44,12 @@ def classify_nodes(
             )
         )
     return results
+
+
+def classify_file_layer(file_path: str, config: OntologyConfig) -> str:
+    """Classify a file path to its ontology layer."""
+    layer, _ = _match_layer(file_path, config)
+    return layer
 
 
 def build_node_lookup(classified: List[ClassifiedNode]) -> Dict[str, ClassifiedNode]:

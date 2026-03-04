@@ -28,6 +28,8 @@ class Edge:
     source_node_id: str
     target_node_id: str
     edge_type: str   # CONTAINS, IMPORTS, REFERENCES, IMPLEMENTS, INHERITS
+    line: Optional[int] = None  # source line where the dependency occurs
+    import_visible_file: Optional[str] = None  # __init__.py path if imported via re-export
 
 
 # Dependency edge types considered during rule evaluation.
@@ -105,14 +107,27 @@ class DenyRule:
 
 @dataclass
 class ThresholdRule:
-    """Coupling limit per module or per role."""
+    """Coupling limit per module or per role.
+
+    Cross-layer fan-out counts unique target *files*, not raw edges.
+    This avoids inflated counts from enum member access, data model
+    field access, and other patterns where many edges target one file.
+
+    ``layer_overrides`` lets a single rule set different limits per
+    source layer (e.g. interface=15, persistence=5).
+
+    ``exclude_edge_types`` drops edge types before counting (e.g.
+    ["IMPORTS", "IMPORT"] removes stub-only coupling noise).
+    """
     name: str
     severity: str
     message: str
-    per: Optional[str] = None       # "module" — count cross-layer edges per module
-    max: Optional[int] = None       # max cross-layer edges
+    per: Optional[str] = None       # "module" — count cross-layer fan-out per module
+    max: Optional[int] = None       # max cross-layer fan-out (unique target files)
     role: Optional[str] = None      # limit applies to nodes with this role
     max_degree: Optional[int] = None  # max total dependency degree
+    layer_overrides: Dict[str, int] = field(default_factory=dict)
+    exclude_edge_types: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -157,3 +172,4 @@ class Violation:
     target_layer: Optional[str] = None
     edge_type: Optional[str] = None
     rule_detail: str = ""   # which specific rule fired
+    line: Optional[int] = None  # source line where the violating edge occurs

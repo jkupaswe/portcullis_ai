@@ -28,13 +28,13 @@ def config() -> OntologyConfig:
             LayerRule("historepo_ai/src/", "unclassified"),
         ],
         role_rules=[
-            RoleRule("orchestrat", "orchestrator"),
+            RoleRule("orchestrat", "orchestrator", kind="CLASS"),
             RoleRule("service", "core_domain", kind="CLASS"),
             RoleRule("store", "utility", kind="CLASS"),
-            RoleRule("extractor", "transformer"),
-            RoleRule("parser", "transformer"),
-            RoleRule("validator", "boundary_guard"),
-            RoleRule("util", "utility"),
+            RoleRule("extractor", "transformer", kind="CLASS"),
+            RoleRule("parser", "transformer", kind="CLASS"),
+            RoleRule("validator", "boundary_guard", kind="CLASS"),
+            RoleRule("util", "utility", kind="CLASS"),
         ],
     )
 
@@ -138,7 +138,7 @@ class TestRoleClassification:
         assert role == "orchestrator"
 
     def test_case_insensitive_match(self, config):
-        role, _ = _match_role("UTILITY_HELPER", "FUNCTION", config)
+        role, _ = _match_role("UTILITY_HELPER", "CLASS", config)
         assert role == "utility"
 
     def test_kind_filter_skips_wrong_kind(self, config):
@@ -165,6 +165,18 @@ class TestClassifyNodes:
     def test_empty_input(self, config):
         result = classify_nodes([], config)
         assert result == []
+
+    def test_test_layer_nodes_get_no_role(self, config):
+        """Guard 2: test nodes describe what they test, not what they are."""
+        nodes = [
+            Node("1", "TestSCIPService", "CLASS", "historepo_ai/tests/test_scip_service.py"),
+            Node("2", "test_extractor_creation", "METHOD", "historepo_ai/tests/test_scip.py"),
+        ]
+        result = classify_nodes(nodes, config)
+        assert result[0].layer == "test"
+        assert result[0].role is None
+        assert result[1].layer == "test"
+        assert result[1].role is None
 
     def test_traceability_fields_populated(self, config):
         nodes = [Node("1", "TemporalService", "CLASS", "historepo_ai/src/services/temporal/temporal_scip_service.py")]
