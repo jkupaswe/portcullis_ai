@@ -17,7 +17,7 @@ Here is every pipeline stage this edge passes through:
 
 1. **SCIP indexes the repo** → produces an occurrence: symbol `get_available_commits` referenced at `scip_tools.py:253`, defined in `scip_store.py`. This creates the pair `(scip_tools.py, scip_store.py)` in `scip_cross_file_pairs`.
 
-2. **Tree-sitter parses `scip_tools.py`** → finds the AST node at line 253, column of `get_available_commits`. Walks up the ancestry: the reference is inside a `call` node (Python grammar). The classifier (`syntactic_context_classifier.py`) returns `SyntacticContext.CALL_EXPRESSION`.
+2. **Tree-sitter parses `scip_tools.py`** → finds the AST node at line 253, column 42 (`get_available_commits` starts at character 42 in `available = await scip_service.store.get_available_commits(...)`). Walks up the ancestry: the reference is inside a `call` node (Python grammar). The classifier (`syntactic_context_classifier.py`) returns `SyntacticContext.CALL_EXPRESSION`.
 
 3. **Edge type resolution** (`resolve_edge_type()`) → CALL_EXPRESSION + function symbol = `EdgeType.CALL`. Not INSTANTIATION (that requires a class symbol).
 
