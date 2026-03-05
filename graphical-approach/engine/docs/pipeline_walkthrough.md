@@ -65,7 +65,7 @@ Output: `List[CodeNode]` (structural nodes) + `List[ImportNode]` (import stateme
 The `GraphIngester` (`graph_ingester.py`) takes both data sources and builds a Memgraph graph:
 
 1. **Nodes** — `ingest_code_nodes()`: each CodeNode becomes a labeled Memgraph node (`:Module`, `:Class`, `:Function`, `:Method`)
-2. **CONTAINS edges** — `ingest_containment_edges()`: parent→child from qualified name hierarchy
+2. **CONTAINS edges** — `ingest_containment_edges()`: structural parent→child relationships derived from qualified names. Every code entity gets a dotted path that encodes its nesting: the file `historepo_ai/src/services/scip/scip_service.py` becomes the MODULE `historepo_ai.src.services.scip.scip_service`, a class inside it becomes `historepo_ai.src.services.scip.scip_service.SCIPService`, and a method inside that class becomes `historepo_ai.src.services.scip.scip_service.SCIPService.get_available_commits`. The ingester splits each qualified name to find its parent (everything before the last `.`) and creates a CONTAINS edge: MODULE →contains→ CLASS →contains→ METHOD. This encodes the structural nesting of the source code, not dependencies
 3. **IMPORTS edges** — `ingest_import_edges()`: from ImportNode data. External modules get `:External` stub nodes
 4. **INHERITS edges** — `ingest_inheritance_edges()`: from `base_classes` on CLASS nodes, resolved through import bindings
 5. **SCIP enrichment** — `enrich_nodes_with_scip()`: matches CodeNodes to SCIP symbols by (file_path, start_line), populates `scip_symbol` on each node
