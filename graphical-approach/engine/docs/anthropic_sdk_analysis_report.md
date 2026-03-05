@@ -1,6 +1,6 @@
-# Portcullis Analysis Report
+# Portcullis Analysis Report — Anthropic Python SDK
 
-**Target:** anthropic-sdk-python (Python, 11,546 nodes)
+**Target:** anthropic-sdk-python (Python, 3,956 nodes, 11,924 edges)
 **Method:** SCIP + Tree-sitter → Deterministic Graph Analysis
 **Date:** 2026-03-05
 
@@ -9,21 +9,22 @@
 ## Architecture Map
 
 ```
-                      client (Anthropic, AsyncAnthropic)
+                      client (Anthropic, AsyncAnthropic, __init__.py)
                         │
                    resource (resources/)
-                     │    │
-              transport    feature (lib/)
-           (_base_client,   (streaming, tools,
-            _response,       bedrock, vertex,
-            _streaming)      foundry, parsing)
-                     │    │
-                  infrastructure (_utils/, _exceptions, _constants)
+                        │
+              ┌─────────┴─────────┐
+          transport            feature (lib/)
+       (_base_client,        (streaming, tools,
+        _response,            bedrock, vertex,
+        _streaming)           foundry, parsing)
+              └─────────┬─────────┘
+               infrastructure (_utils/, _exceptions, _constants)
                         │
                      types (types/, _models, _types)
 ```
 
-**9 deny rules (6 error, 3 warning):**
+**7 deny rules (6 error, 1 warning) + 1 warning added in second pass:**
 
 | # | Denied Direction | Severity | Violations |
 |----|---------------------------|----------|------------|
@@ -34,39 +35,35 @@
 | D5 | infrastructure → resource | error | **0** |
 | D6 | transport → resource | error | **0** |
 | D7 | transport → client | warning | 4 |
-| D8 | resource → feature | warning | 62 |
 | D9 | feature → client | warning | 28 |
 
 **All 6 error-severity deny rules: zero violations.** The SDK's core layering is clean.
 
+D8 (resource → feature) was removed after first-pass validation confirmed all 62 warnings were intentional coupling — the Messages resource is designed to expose streaming, parsing, and tool features from `lib/`.
+
 ---
 
-## Violations Found: 0 errors, 94 warnings, 0 false positives
+## Violations Found: 0 errors, 32 warnings, 2 thresholds
 
 **D7 — Transport → Client (4 warnings)**
 
-`_streaming.py` references concrete `Anthropic`/`AsyncAnthropic` as constructor parameter types and calls `self._client._make_status_error()` for error construction. The streaming layer needs the concrete client to build error responses. Fix: move `_make_status_error` to `_base_client.py`.
+`_streaming.py` references concrete `Anthropic`/`AsyncAnthropic` as constructor parameter types and calls `self._client._make_status_error()` for error construction. The streaming layer needs the concrete client to build error responses.
+
+*Fix:* move `_make_status_error` to `_base_client.py` (transport layer) so the streaming code depends only on the base abstraction.
 
 **D9 — Feature → Client (28 warnings, 3 patterns)**
 
 | Pattern | Count | Example |
 |---------|-------|---------|
-| Cloud adapter inheritance | 6 | `AnthropicFoundry(Anthropic)` — adapters extend concrete client |
-| Cloud adapter wiring | 10 | Foundry/Bedrock `.models`, `.messages`, `.beta` property overrides |
-| Tool runner coupling | 12 | `self._client.beta.messages.parse()` — tools reach through client |
+| Cloud adapter inheritance | 4 | `AnthropicFoundry(Anthropic)` — inherits + implements concrete client |
+| Cloud adapter wiring | 14 | Foundry/Bedrock `.models`, `.messages`, `.beta`, `.copy` overrides |
+| Tool runner coupling | 10 | `self._client.beta.messages.parse()` — tools chain through client |
 
-Cloud adapter inheritance is by design — Foundry/Bedrock/Vertex *are* specialized Anthropic clients. Tool runner coupling is the most actionable finding: the tool framework accesses `self._client.beta.messages` directly rather than through an abstraction.
+Cloud adapter inheritance is by design — Foundry/Bedrock/Vertex *are* specialized Anthropic clients. Tool runner coupling is the most actionable finding: `_beta_runner.py` accesses `self._client.beta.messages` directly rather than through an abstraction, creating a deep dependency chain.
 
-**D8 — Resource → Feature (62 warnings, 4 patterns)**
+**Threshold — Stream/AsyncStream (2 warnings)**
 
-| Pattern | Count | Example |
-|---------|-------|---------|
-| Streaming managers | 12 | `MessageStreamManager(make_request)` |
-| Schema transforms | 14 | `transform_schema()` for output format |
-| Response parsing | 8 | `parse_response()`, `parse_beta_response()` |
-| Tool runners | 28 | `BetaToolRunner`, `CompactionControl` types |
-
-All intentional — the Messages resource is the primary surface that exposes streaming, parsing, and tool features. This rule confirms expected architecture rather than revealing problems.
+Both `Stream` (degree 36) and `AsyncStream` (degree 37) exceed the core_domain max_degree limit of 25. These classes are the primary streaming abstraction, touching types, transport, infrastructure, and client layers. Their high coupling reflects their central role in the SDK.
 
 ---
 
@@ -87,14 +84,54 @@ The type system has zero coupling to the client, resources, or transport. Infras
 
 ---
 
+## Layer Distribution
+
+| Layer | Nodes | % |
+|-------|-------|---|
+| types | 903 | 22.8% |
+| test | 903 | 22.8% |
+| external | 775 | 19.6% |
+| feature | 405 | 10.2% |
+| resource | 318 | 8.0% |
+| transport | 256 | 6.5% |
+| infrastructure | 223 | 5.6% |
+| unclassified | 69 | 1.7% |
+| client | 58 | 1.5% |
+
+**Unclassified: 1.7%** (69 nodes) — down from 64% in first pass after fixing `__init__.py` classification and clearing stale Memgraph data.
+
+---
+
 ## Key Metrics
 
-- **Clean rate:** 99.6% (22,181 / 22,277 dependency edges)
-- **Graph:** 11,546 nodes (2,070 modules, 1,645 classes, 1,129 functions, 6,702 methods)
-- **Enriched edges:** 5,195 cross-file edges, 100% Tree-sitter classification
-- **Edge types:** 36% CALL, 27% IMPORTS, 7% ATTRIBUTE_ACCESS, 7% PARAMETER_TYPE, 5% ARGUMENT
-- **Validation:** 5/5 spot-checked violations confirmed true positive, 0 false positives
-- **Threshold violations:** 2 (Stream/AsyncStream exceed core_domain degree limit at 36-37, max 25)
+| Metric | Value |
+|--------|-------|
+| Clean rate | **99.6%** (9,315 / 9,349 dependency edges) |
+| Graph | 3,956 nodes (1,381 modules, 1,361 methods, 752 classes, 462 functions) |
+| Enriched edges | 5,195 cross-file edges, 100% Tree-sitter classification |
+| SCIP symbols | 16,291 symbols, 67,881 occurrences |
+| Deny violations | 0 errors, 32 warnings |
+| Threshold violations | 2 (Stream/AsyncStream) |
+| Spot-check | 5/5 violations confirmed true positive, 0 false positives |
+
+---
+
+## Edge Type Breakdown
+
+| Type | Count | % |
+|------|-------|---|
+| IMPORTS | 3,222 | 34.5% |
+| CALL | 1,650 | 17.6% |
+| PARAMETER_TYPE | 1,260 | 13.5% |
+| ARGUMENT | 572 | 6.1% |
+| INHERITS | 541 | 5.8% |
+| TYPE_REFERENCE | 511 | 5.5% |
+| RETURN_TYPE | 397 | 4.2% |
+| IMPLEMENTS | 391 | 4.2% |
+| INHERITANCE | 342 | 3.7% |
+| INSTANTIATION | 315 | 3.4% |
+| ATTRIBUTE_ACCESS | 100 | 1.1% |
+| Other | 48 | 0.5% |
 
 ---
 
@@ -106,13 +143,7 @@ The type system has zero coupling to the client, resources, or transport. Infras
 
 Same codebase → same graph → same violations, every time. 7 of 9 pipeline components fully deterministic.
 
----
-
-## Notes
-
-**Unclassified bucket (64%):** 7,436 nodes classified as `unclassified` — primarily entities inside `src/anthropic/__init__.py` (the barrel re-export facade) and test helper files. These nodes don't participate in deny-rule violations because they aren't in any denied layer pair. A second pass could assign `__init__.py` to the `client` layer to reduce this bucket.
-
-**First external codebase analysis.** Pipeline ran without code modifications. SCIP indexing, Tree-sitter parsing, graph construction, and ontology evaluation all generalized to a repo the pipeline was not built for.
+**First external codebase analysis.** Pipeline ran on anthropic-sdk-python without any code modifications. SCIP indexing, Tree-sitter parsing, graph construction, and ontology evaluation all generalized to a repo the pipeline was not built for.
 
 ---
 
