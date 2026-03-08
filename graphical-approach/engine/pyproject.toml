@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "portcullis-engine"
+version = "0.1.0"
+description = "Portcullis Code Analysis Engine – builds a knowledge graph from a Python codebase, runs structural analysis, and writes a Markdown report."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [
+    {name = "Portcullis AI"},
+]
+
+dependencies = [
+    "tree-sitter>=0.21.0",
+    "tree-sitter-python>=0.21.0",
+    "neo4j>=5.0.0",
+    "protobuf>=4.21.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov",
+    "ruff",
+]
+
+[project.scripts]
+portcullis-engine = "portcullis_engine.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["portcullis_engine*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "synthetic: tests using synthetic fixture codebase (not real pipeline data)",
+]
