@@ -110,14 +110,20 @@ class EngineOrchestrator:
                 ingester.ingest_code_nodes(code_nodes)
                 ingester.ingest_containment_edges(code_nodes)
                 ingester.ingest_import_edges(import_nodes)
-                ingester.ingest_inheritance_edges(code_nodes)
+                ingester.ingest_inheritance_edges(code_nodes, import_nodes)
 
                 if scip_available:
                     ingester.enrich_nodes_with_scip(
-                        code_nodes, scip_symbols, scip_occurrences
+                        code_nodes, scip_symbols, scip_occurrences,
+                        repo_root=str(repo),
                     )
                     ingester.ingest_scip_relationships(scip_rels)
-                    ingester.create_scip_reference_edges(scip_occurrences)
+                    ingester.create_enriched_reference_edges(
+                        scip_occurrences,
+                        code_nodes=code_nodes,
+                        repo_root=str(repo),
+                        import_nodes=import_nodes,
+                    )
 
                 stats = ingester.get_stats()
                 logger.info("Graph: %d nodes, %d edges", stats["nodes"], stats["edges"])
@@ -144,6 +150,19 @@ class EngineOrchestrator:
                 repo_name=repo_name,
                 branch=branch,
             )
+
+            # ── Step 6b: Export enriched graph to CSV ────────────────
+            logger.info("── Exporting enriched graph to CSV ──")
+            try:
+                from export_graph import export_from_bolt
+                csv_dir = self.output_path.parent
+                n_csv, e_csv = export_from_bolt(self._memgraph.bolt_uri, csv_dir)
+                logger.info(
+                    "Exported %d nodes, %d edges to %s",
+                    n_csv, e_csv, csv_dir,
+                )
+            except Exception as exc:
+                logger.warning("CSV export failed (non-critical): %s", exc)
 
         finally:
             # ── Step 7: Tear down ────────────────────────────────────

@@ -1,0 +1,115 @@
+project: synthetic
+description: "Synthetic fixture for ontology rule testing"
+
+exclude_patterns:
+  - "synth/scripts/"
+
+# Layer classification by directory path (first match wins)
+layer_rules:
+  - pattern: "synth/src/server/"
+    layer: interface
+  - pattern: "synth/src/services/"
+    layer: service
+  - pattern: "synth/src/storage/"
+    layer: persistence
+  - pattern: "synth/src/adapters/"
+    layer: integration
+  - pattern: "synth/src/models/"
+    layer: schema
+  - pattern: "synth/src/telemetry/"
+    layer: observability
+  - pattern: "synth/src/utils/"
+    layer: infrastructure
+  - pattern: "synth/tests/"
+    layer: test
+  - pattern: "synth/src/"
+    layer: unclassified
+
+# Role classification — all require kind: CLASS (Guard 1)
+role_rules:
+  - name_contains: "orchestrat"
+    kind: CLASS
+    role: orchestrator
+  - name_contains: "service"
+    kind: CLASS
+    role: core_domain
+  - name_contains: "store"
+    kind: CLASS
+    role: utility
+  - name_contains: "extractor"
+    kind: CLASS
+    role: transformer
+  - name_contains: "adapter"
+    kind: CLASS
+    role: gateway
+  - name_contains: "validator"
+    kind: CLASS
+    role: boundary_guard
+  - name_contains: "util"
+    kind: CLASS
+    role: utility
+  - name_contains: "helper"
+    kind: CLASS
+    role: utility
+
+# Deny rules — 8 forbidden layer directions
+deny_rules:
+  - from_layer: persistence
+    to_layer: service
+    severity: error
+    message: "Storage should not depend on business logic"
+  - from_layer: persistence
+    to_layer: interface
+    severity: error
+    message: "Storage should not know about entry points"
+  - from_layer: interface
+    to_layer: persistence
+    severity: error
+    message: "Interface bypassing service layer"
+  - from_layer: schema
+    to_layer: service
+    severity: error
+    message: "Data models should not import business logic"
+  - from_layer: schema
+    to_layer: persistence
+    severity: error
+    message: "Data models should not know about storage"
+  - from_layer: integration
+    to_layer: interface
+    severity: error
+    message: "Adapters should not depend on server layer"
+  - from_layer: observability
+    to_layer: service
+    severity: warning
+    message: "Telemetry should not drive business logic"
+  - from_layer: integration
+    to_layer: persistence
+    severity: warning
+    message: "Integration should not access storage directly"
+
+# Threshold rules — deliberately tight for small fixture
+threshold_rules:
+  - name: cross_layer_fan_out
+    per: module
+    max: 3
+    severity: warning
+    message: "Module has excessive cross-layer fan-out"
+    exclude_edge_types: ["IMPORTS", "IMPORT"]
+    layer_overrides:
+      test: 10
+      interface: 5
+      persistence: 2
+  - name: max_degree_for_core_domain
+    role: core_domain
+    max_degree: 10
+    severity: warning
+    message: "Core domain service exceeding coupling threshold"
+
+# Role expectation rules
+role_expectation_rules:
+  - role: orchestrator
+    max_direct_persistence_edges: 0
+    message: "Orchestrator calling persistence directly"
+  - role: utility
+    max_out_degree: 3
+    message: "Utility accumulating business logic"

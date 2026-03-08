@@ -1,13 +1,18 @@
 """Docker / Memgraph container lifecycle manager.
 
-Spins up a Memgraph MAGE Docker container with the flags specified in
+Spins up a Memgraph Docker container with the flags specified in
 engine_workflow.md, waits for Bolt readiness, and tears it down when the
 analysis is finished.
+
+Supports reusing an already-running Memgraph instance (detected via Bolt
+probe) and host networking for environments where bridge networking is
+unavailable.
 """
 
 from __future__ import annotations
 
 import logging
+import platform
 import shutil
 import socket
 import subprocess
@@ -27,19 +32,40 @@ class MemgraphManager:
         self.bolt_port = bolt_port
         self.container_name = f"{CONTAINER_PREFIX}-{uuid.uuid4().hex[:8]}"
         self._started = False
+        self._external = False
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
     def start(self, timeout: int = 60) -> None:
-        """Pull image (if needed) and start the container."""
+        """Start a Memgraph container, or reuse one already listening."""
+        # Fast path: reuse an already-running Memgraph
+        if self._bolt_is_ready():
+            logger.info(
+                "Memgraph already reachable on localhost:%d – reusing.",
+                self.bolt_port,
+            )
+            self._external = True
+            return
+
         if not shutil.which("docker"):
             raise EnvironmentError(
                 "Docker CLI not found on PATH. Install Docker to continue."
             )
 
-        logger.info("Starting Memgraph container %s on port %d …", self.container_name, self.bolt_port)
+        logger.info(
+            "Starting Memgraph container %s on port %d …",
+            self.container_name,
+            self.bolt_port,
+        )
+
+        # --network=host only works on Linux; macOS Docker Desktop
+        # requires explicit port mapping via -p.
+        if platform.system() == "Linux":
+            net_args = ["--network=host"]
+        else:
+            net_args = ["-p", f"{self.bolt_port}:7687"]
 
         cmd = [
             "docker",
@@ -47,17 +73,16 @@ class MemgraphManager:
             "-d",
             "--name",
             self.container_name,
-            "-p",
-            f"{self.bolt_port}:7687",
+            *net_args,
             MEMGRAPH_IMAGE,
-            # Flags from engine_workflow.md:
+            f"--bolt-port=7687",
             "--storage-wal-enabled=false",
             "--storage-snapshot-interval-sec=0",
             "--storage-snapshot-retention-count=1",
             "--storage-mode=IN_MEMORY_TRANSACTIONAL",
         ]
 
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
         if result.returncode != 0:
             raise RuntimeError(
                 f"Failed to start Memgraph container:\n{result.stderr.strip()}"
@@ -70,8 +95,8 @@ class MemgraphManager:
         logger.info("Memgraph is ready (Bolt on localhost:%d).", self.bolt_port)
 
     def stop(self) -> None:
-        """Stop and remove the container."""
-        if not self._started:
+        """Stop and remove the container (unless externally managed)."""
+        if self._external or not self._started:
             return
         logger.info("Destroying Memgraph container %s …", self.container_name)
         subprocess.run(
@@ -90,11 +115,28 @@ class MemgraphManager:
     # Internals
     # ------------------------------------------------------------------
 
+    def _bolt_is_ready(self) -> bool:
+        """Return True if Memgraph is already accepting Bolt queries."""
+        from neo4j import GraphDatabase
+
+        try:
+            driver = GraphDatabase.driver(self.bolt_uri, auth=("", ""))
+            try:
+                with driver.session() as session:
+                    session.run("RETURN 1").consume()
+                return True
+            except Exception:
+                return False
+            finally:
+                driver.close()
+        except Exception:
+            return False
+
     def _wait_for_bolt(self, timeout: int) -> None:
         """Block until Memgraph's Bolt endpoint is fully ready.
 
         A raw TCP check is not sufficient because Docker's port-forwarding
-        becomes available before Memgraph finishes loading MAGE modules.
+        becomes available before Memgraph finishes loading modules.
         We therefore perform a real Bolt-level handshake + trivial query
         to confirm the server is actually accepting commands.
         """

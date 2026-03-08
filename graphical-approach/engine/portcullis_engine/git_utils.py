@@ -106,11 +106,18 @@ def get_repo_name(repo_path: Path) -> str:
 def resolve_branch(repo_path: Path, requested: Optional[str]) -> str:
     """Determine the branch to analyse.
 
-    If *requested* is given, use it.  Otherwise try ``main``, then ``master``.
+    If *requested* is given, use it.  Otherwise use the currently checked-out
+    branch.  Falls back to ``main`` then ``master`` only when HEAD is detached.
     """
     if requested:
         return requested
 
+    # Prefer the branch the repo already has checked out
+    current = get_current_branch(repo_path)
+    if current and current not in ("HEAD", "unknown"):
+        return current
+
+    # Detached HEAD — fall back to main/master
     for candidate in ("main", "master"):
         result = subprocess.run(
             ["git", "rev-parse", "--verify", candidate],
@@ -121,5 +128,5 @@ def resolve_branch(repo_path: Path, requested: Optional[str]) -> str:
         )
         if result.returncode == 0:
             return candidate
-    # Fallback: whatever is currently checked out
-    return get_current_branch(repo_path)
+
+    return current or "main"

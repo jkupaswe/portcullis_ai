@@ -276,7 +276,7 @@ class GraphAnalyzer:
 
     def _run_degree_centrality(self, results: AnalysisResults) -> None:
         query = """
-        CALL degree_centrality.get(TRUE)
+        CALL degree_centrality.get("in")
         YIELD node, degree
         WITH node, degree
         WHERE NOT node:External AND node.is_test = false
@@ -411,24 +411,12 @@ class GraphAnalyzer:
     # ------------------------------------------------------------------
 
     def _run_cycle_detection(self, results: AnalysisResults) -> None:
-        """Detect cycles using MAGE cycles.get() or a Cypher fallback."""
-        # Try MAGE first
-        query_mage = """
-        CALL cycles.get()
-        YIELD nodes
-        RETURN [n IN nodes | n.qualified_name] AS cycle_nodes
-        LIMIT 20
+        """Detect cycles using Cypher path matching.
+
+        MAGE cycles.get() enumerates all elementary circuits (NP-hard) and
+        blocks server-side with no way to time it out, so we skip it and go
+        straight to a bounded Cypher query for short import cycles.
         """
-        try:
-            with self._driver.session() as s:
-                for rec in s.run(query_mage):
-                    cycle_qnames = rec["cycle_nodes"]
-                    if cycle_qnames:
-                        results.cycles.append(CycleInfo(nodes=cycle_qnames))
-            logger.info("Cycle detection: %d cycles found", len(results.cycles))
-            return
-        except Exception:
-            pass
 
         # Cypher-only fallback: detect short import cycles (length 2-4)
         query_cypher = """

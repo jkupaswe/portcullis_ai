@@ -52,7 +52,7 @@ portcullis-engine -o ./reports/analysis.md -v
 
 1. **Parse** — Tree-sitter extracts modules, classes, functions, methods, and imports. SCIP indexes cross-file definitions and references.
 2. **Start Memgraph** — An ephemeral `memgraph-mage` Docker container is spun up with WAL disabled and in-memory transactional mode for speed.
-3. **Ingest** — Parsed entities become graph nodes (`:Module`, `:Class`, `:Function`, `:Method`). Edges capture `:CONTAINS`, `:IMPORTS`, `:INHERITS`, `:REFERENCES`, and `:CALLS` relationships.
+3. **Ingest** — Parsed entities become graph nodes (`:Module`, `:Class`, `:Function`, `:Method`). Edges capture `:CONTAINS` (AST hierarchy), `:REFERENCES` (SCIP-resolved symbol-level coupling), `:IMPORTS` (module-to-external-module), `:IMPLEMENTS`, and `:INHERITS` relationships.
 4. **Snapshot** — `CREATE SNAPSHOT;` persists the graph to the mounted volume.
 5. **Analyse** — MAGE algorithms run: betweenness centrality, PageRank, degree centrality, Louvain community detection, cycle detection. Architectural drift is computed as cross-community edges.
 6. **Report** — Results are rendered into a Markdown file with tables, recommendations, and an executive summary.
@@ -61,14 +61,21 @@ portcullis-engine -o ./reports/analysis.md -v
 ## Graph Schema
 
 ```
-(:Module)  -[:CONTAINS]->  (:Class)
-(:Class)   -[:CONTAINS]->  (:Method)
-(:Module)  -[:CONTAINS]->  (:Function)
-(:Module)  -[:IMPORTS]->   (:Module)
-(:Class)   -[:INHERITS]->  (:Class)
-(:Method)  -[:REFERENCES]->(:Function)
-(:Function)-[:CALLS]->     (:Function)
+(:Module)  -[:CONTAINS]->  (:Class)          # AST hierarchy
+(:Class)   -[:CONTAINS]->  (:Method)         # AST hierarchy
+(:Module)  -[:CONTAINS]->  (:Function)       # AST hierarchy
+(:Module)  -[:IMPORTS]->   (:Module)         # module→external module (stdlib/3rd-party)
+(:Class)   -[:INHERITS]->  (:Class)          # class→base class
+(:Class)   -[:IMPLEMENTS]->(:Class)          # class→interface / abstract base
+(:Method)  -[:IMPLEMENTS]->(:Method)         # method override of parent method
+(:Method)  -[:REFERENCES]->(:Function)       # SCIP-resolved symbol usage
+(:Function)-[:REFERENCES]->(:Class)          # SCIP-resolved symbol usage
 ```
+
+> **Note:** REFERENCES edges are the most numerous cross-file edge type.
+> They capture every symbol-level dependency (calls, instantiations,
+> attribute access, type references) resolved by SCIP. IMPORTS edges
+> target external/stdlib stubs rather than internal project modules.
 
 ## Project Structure
 

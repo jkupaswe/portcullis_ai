@@ -1,0 +1,218 @@
+project: portcullis
+description: "Ontology config for the Portcullis AI codebase"
+
+# Nodes matching these path prefixes are excluded from the graph entirely.
+# Use for bootstrap scripts, generated code, empty inits, and dev tooling
+# that add noise without architectural signal.
+exclude_patterns:
+  - "historepo_ai/run_server.py"          # bootstrap runner
+  - "historepo_ai/src/main.py"            # alternate bootstrap entry point
+  - "historepo_ai/index_head.py"          # one-shot indexing script
+  - "historepo_ai/src/__init__.py"        # empty package init
+  - "historepo_ai/src/scip_pb2.py"        # auto-generated protobuf bindings
+  - "historepo_ai/scripts/"               # dev tooling (setup_agentic, setup_indexers)
+  - "test_scip_parsing_validation.py"     # root-level one-off validation script
+
+# Layer classification by directory path (first match wins — order most specific first)
+layer_rules:
+  # Interface layer - entry points
+  - pattern: "historepo_ai/src/server/"
+    layer: interface
+  - pattern: "historepo_ai/src/tools/"
+    layer: interface
+
+  # Reclassification overrides (MUST appear before the src/services/ catch-all)
+  - pattern: "historepo_ai/src/services/llm_service.py"
+    layer: integration
+  - pattern: "historepo_ai/src/services/indexer_installer.py"
+    layer: infrastructure
+
+  # Service layer - business logic (specific service dirs first)
+  - pattern: "historepo_ai/src/services/graph/"
+    layer: service
+  - pattern: "historepo_ai/src/services/temporal/"
+    layer: service
+  - pattern: "historepo_ai/src/services/scip/"
+    layer: service
+  - pattern: "historepo_ai/src/services/sentinel/"
+    layer: service
+  - pattern: "historepo_ai/src/services/extractors/"
+    layer: service
+  - pattern: "historepo_ai/src/services/breaking_change/"
+    layer: service
+  - pattern: "historepo_ai/src/services/"
+    layer: service
+
+  # Persistence layer - data access
+  - pattern: "historepo_ai/src/storage/"
+    layer: persistence
+
+  # Integration layer - outbound connections
+  - pattern: "historepo_ai/src/adapters/"
+    layer: integration
+
+  # Schema layer - shared models
+  - pattern: "historepo_ai/src/models/"
+    layer: schema
+  - pattern: "historepo_ai/src/config/"
+    layer: schema
+
+  # Observability
+  - pattern: "historepo_ai/src/telemetry/"
+    layer: observability
+
+  # Infrastructure - cross-cutting
+  - pattern: "historepo_ai/src/prompts/"
+    layer: infrastructure
+  - pattern: "historepo_ai/src/utils/"
+    layer: infrastructure
+
+  # Test files
+  - pattern: "historepo_ai/tests/"
+    layer: test
+  - pattern: "graphical-approach/engine/tests/"
+    layer: test
+
+  # Engine layer - the Portcullis graph analysis engine itself
+  - pattern: "graphical-approach/"
+    layer: engine
+
+  # Fallback for remaining src files
+  - pattern: "historepo_ai/src/"
+    layer: unclassified
+  - pattern: "historepo_ai/"
+    layer: unclassified
+
+# Role classification by heuristics (checked in order)
+#
+# Guard 1: All rules require kind: CLASS.  MODULE nodes are file
+#   containers, FUNCTION/METHOD nodes are implementation details —
+#   roles describe behavioral entities, not containers or helpers.
+# Guard 2: Test layer nodes are excluded from role classification
+#   entirely (in classifier.py).  Test names describe what they
+#   test, not what they are.
+role_rules:
+  - name_contains: "orchestrat"
+    kind: CLASS
+    role: orchestrator
+  - name_contains: "coordinator"
+    kind: CLASS
+    role: orchestrator
+  - name_contains: "service"
+    kind: CLASS
+    role: core_domain
+  - name_contains: "store"
+    kind: CLASS
+    role: utility
+  - name_contains: "cache"
+    kind: CLASS
+    role: utility
+  - name_contains: "adapter"
+    kind: CLASS
+    role: gateway
+  - name_contains: "client"
+    kind: CLASS
+    role: gateway
+  - name_contains: "extractor"
+    kind: CLASS
+    role: transformer
+  - name_contains: "parser"
+    kind: CLASS
+    role: transformer
+  - name_contains: "converter"
+    kind: CLASS
+    role: transformer
+  - name_contains: "validator"
+    kind: CLASS
+    role: boundary_guard
+  - name_contains: "guard"
+    kind: CLASS
+    role: boundary_guard
+  - name_contains: "factory"
+    kind: CLASS
+    role: factory
+  - name_contains: "builder"
+    kind: CLASS
+    role: factory
+  - name_contains: "helper"
+    kind: CLASS
+    role: utility
+  - name_contains: "util"
+    kind: CLASS
+    role: utility
+
+# Deny rules — edges that should never exist
+deny_rules:
+  - from_layer: persistence
+    to_layer: service
+    severity: error
+    message: "Storage layer should not depend on business logic"
+  - from_layer: persistence
+    to_layer: interface
+    severity: error
+    message: "Storage layer should not know about entry points"
+  - from_layer: interface
+    to_layer: persistence
+    severity: error
+    message: "Interface layer bypassing service layer — should route through service"
+  - from_layer: schema
+    to_layer: service
+    severity: error
+    message: "Data models should not import business logic"
+  - from_layer: schema
+    to_layer: persistence
+    severity: error
+    message: "Data models should not know about storage"
+  - from_layer: integration
+    to_layer: interface
+    severity: error
+    message: "Adapters should not depend on server layer"
+  - from_layer: observability
+    to_layer: service
+    severity: warning
+    message: "Telemetry should not drive business logic"
+  - from_layer: integration
+    to_layer: persistence
+    severity: warning
+    message: "Integration layer should not access storage directly — route through service"
+
+# Threshold rules — coupling limits
+#
+# Metric definitions (use consistently in reports):
+#   "cross-layer fan-out"      — unique target files, for thresholds
+#   "cross-layer coupling density" — raw edge count, for coupling matrix
+#
+# Fan-out counts unique target files (not raw edges) to avoid inflated
+# scores from enum member access, data-model field reads, and other
+# patterns that produce many edges to a single file.
+threshold_rules:
+  - name: cross_layer_fan_out
+    per: module
+    max: 8               # default (service layer)
+    severity: warning
+    message: "Module has excessive cross-layer fan-out"
+    exclude_edge_types: ["IMPORTS", "IMPORT"]   # import stubs are not runtime coupling
+    layer_overrides:
+      test: 30           # tests naturally reach across all layers
+      interface: 15      # composition roots and tool handlers fan out
+      persistence: 5     # should be highly focused
+  - name: max_degree_for_core_domain
+    role: core_domain
+    max_degree: 25
+    severity: warning
+    message: "Core domain service exceeding coupling threshold — consider decomposition"
+
+# Role expectation rules — context-aware alerts
+role_expectation_rules:
+  - role: orchestrator
+    high_betweenness: expected
+    high_degree: expected
+    max_direct_persistence_edges: 0
+    message: "Orchestrator calling persistence directly — should delegate to service"
+  - role: utility
+    high_in_degree: expected
+    max_out_degree: 5
+    message: "Utility has high outbound coupling — may be accumulating business logic"
+  - role: boundary_guard
+    bypass_detection: true
+    message: "Boundary guard being bypassed — nodes routing around validator"
