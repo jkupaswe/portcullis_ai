@@ -1,0 +1,187 @@
+project: anthropic-python-sdk
+description: "Hand-crafted ontology for the Anthropic Python SDK — domain-specific layers"
+
+# Reconstructed from analysis/anthropic-sdk-python branch report
+# (original file was not version-controlled; rebuilt from report artifacts)
+#
+# This ontology uses domain-specific layer names reflecting SDK architecture,
+# as opposed to the LLM-generated version which uses standard archetypes.
+#
+# Key differences from LLM-generated version:
+#   Hand-crafted: client, resource, transport, feature, infrastructure, types
+#   LLM-generated: interface, service, integration, schema, infrastructure
+
+exclude_patterns:
+  - "examples/"
+  - "scripts/"
+  - "**/__init__.py"
+  - "**/*.md"
+  - "src/anthropic/_version.py"
+  - "src/anthropic/py.typed"
+
+# Architecture diagram:
+#
+#                   client (Anthropic, AsyncAnthropic)
+#                       │
+#                  resource (resources/)
+#                       │
+#             ┌─────────┴─────────┐
+#         transport            feature (lib/)
+#      (_base_client,        (streaming, tools,
+#       _response,            bedrock, vertex,
+#       _streaming)           foundry, parsing)
+#             └─────────┬─────────┘
+#              infrastructure (_utils/, _exceptions, _constants)
+#                       │
+#                    types (types/, _models, _types)
+
+layer_rules:
+  # Client layer — top-level Anthropic/AsyncAnthropic client entry points
+  - pattern: "src/anthropic/_client.py"
+    layer: client
+
+  # Resource layer — API resource classes (Messages, Completions, Beta, etc.)
+  - pattern: "src/anthropic/resources/"
+    layer: resource
+
+  # Transport layer — HTTP client machinery, response handling, streaming core
+  - pattern: "src/anthropic/_base_client.py"
+    layer: transport
+  - pattern: "src/anthropic/_resource.py"
+    layer: transport
+  - pattern: "src/anthropic/_response.py"
+    layer: transport
+  - pattern: "src/anthropic/_legacy_response.py"
+    layer: transport
+  - pattern: "src/anthropic/_streaming.py"
+    layer: transport
+  - pattern: "src/anthropic/_decoders/"
+    layer: transport
+
+  # Feature layer — high-level features built on top of the API
+  # Includes streaming helpers, tool runners, and cloud platform adapters
+  - pattern: "src/anthropic/lib/"
+    layer: feature
+
+  # Infrastructure layer — low-level utilities, exceptions, constants
+  - pattern: "src/anthropic/_utils/"
+    layer: infrastructure
+  - pattern: "src/anthropic/_exceptions.py"
+    layer: infrastructure
+  - pattern: "src/anthropic/_constants.py"
+    layer: infrastructure
+  - pattern: "src/anthropic/_compat.py"
+    layer: infrastructure
+  - pattern: "src/anthropic/_files.py"
+    layer: infrastructure
+  - pattern: "src/anthropic/_qs.py"
+    layer: infrastructure
+
+  # Types layer — data contracts, models, type definitions
+  - pattern: "src/anthropic/types/"
+    layer: types
+  - pattern: "src/anthropic/_models.py"
+    layer: types
+  - pattern: "src/anthropic/_types.py"
+    layer: types
+  - pattern: "src/anthropic/pagination.py"
+    layer: types
+
+  # Test layer
+  - pattern: "tests/"
+    layer: test
+
+role_rules:
+  - name_contains: "Client"
+    kind: CLASS
+    role: core_domain
+  - name_contains: "Stream"
+    kind: CLASS
+    role: core_domain
+  - name_contains: "AsyncStream"
+    kind: CLASS
+    role: core_domain
+  - name_contains: "Resource"
+    kind: CLASS
+    role: utility
+  - name_contains: "Runner"
+    kind: CLASS
+    role: orchestrator
+  - name_contains: "Anthropic"
+    kind: CLASS
+    role: gateway
+
+# Deny rules — validated against report findings
+# D1-D6: error severity, all confirmed zero violations
+# D7, D9: warning severity, confirmed violations match report
+deny_rules:
+  # Types must not reach upward to any higher layer
+  - from_layer: types
+    to_layer: client
+    severity: error
+    message: "Type definitions must not depend on client layer"
+  - from_layer: types
+    to_layer: resource
+    severity: error
+    message: "Type definitions must not depend on resource layer"
+  - from_layer: types
+    to_layer: transport
+    severity: error
+    message: "Type definitions must not depend on transport layer"
+
+  # Infrastructure must not reach upward to client or resource
+  - from_layer: infrastructure
+    to_layer: client
+    severity: error
+    message: "Infrastructure must not depend on client layer"
+  - from_layer: infrastructure
+    to_layer: resource
+    severity: error
+    message: "Infrastructure must not depend on resource layer"
+
+  # Transport must not reach upward to resource
+  - from_layer: transport
+    to_layer: resource
+    severity: error
+    message: "Transport layer must not depend on specific API resources"
+
+  # Transport → client: warning (4 violations — _streaming.py references concrete client)
+  - from_layer: transport
+    to_layer: client
+    severity: warning
+    message: "Transport layer should not depend on concrete client — use base abstraction"
+
+  # Feature → client: warning (28 violations — cloud adapters + tool runners)
+  - from_layer: feature
+    to_layer: client
+    severity: warning
+    message: "Feature layer should not depend on concrete client — use base client directly"
+
+threshold_rules:
+  - name: cross_layer_fan_out
+    per: module
+    max: 8
+    severity: warning
+    message: "Module has excessive cross-layer fan-out"
+    exclude_edge_types: ["IMPORTS", "IMPORT"]
+    layer_overrides:
+      client: 20
+      feature: 15
+      types: 5
+      test: 30
+  - name: max_degree_for_core_domain
+    role: core_domain
+    max_degree: 25
+    severity: warning
+    message: "Core domain class exceeding coupling threshold — consider decomposition"
+
+role_expectation_rules:
+  - role: orchestrator
+    high_betweenness: expected
+    high_degree: expected
+    max_out_degree: 15
+    message: "Tool runner has high outbound coupling — keep bounded"
+  - role: utility
+    high_in_degree: expected
+    max_out_degree: 5
+    message: "Utility has high outbound coupling — may be accumulating business logic"

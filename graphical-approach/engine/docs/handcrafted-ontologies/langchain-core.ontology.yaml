@@ -1,0 +1,244 @@
+project: langchain-core
+description: "Hand-crafted ontology for langchain-core — domain-specific layers"
+
+# Reconstructed from analysis/langchain-core branch report
+# (original file was not version-controlled; rebuilt from report artifacts)
+#
+# This ontology uses domain-specific layer names reflecting langchain-core's
+# architecture, as opposed to the LLM-generated version which uses standard
+# archetypes and covers the full monorepo.
+#
+# Key differences from LLM-generated version:
+#   Hand-crafted: orchestration, component, callback, schema, infrastructure
+#   LLM-generated: service, observability, persistence, schema, infrastructure, integration, orchestration
+#
+# The hand-crafted version distinguishes "component" (concrete implementations
+# like language_models, tools, prompts) from "orchestration" (the Runnable/LCEL
+# composition engine), which the LLM version collapses into "service".
+# It also uses "callback" instead of "observability" to reflect the framework's
+# specific callback/tracer architecture.
+
+exclude_patterns:
+  - "**/tests/**"
+  - "**/test_*.py"
+  - "**/*_test.py"
+  - "**/conftest.py"
+  - "**/__pycache__/**"
+  - "**/*.pyc"
+  - "**/scripts/**"
+  - "**/benchmarks/**"
+  - "**/examples/**"
+  - "**/fixtures/**"
+  - "**/stubs.py"
+  - "**/version.py"
+  - "**/_version.py"
+  - "**/py.typed"
+
+# Architecture diagram:
+#
+#           orchestration (runnables/)
+#            ▲         │
+#            │ extends  │ D7: as_tool, get_prompts,
+#            │ Runnable │      chat_history wiring
+#            │         ▼
+#          component (language_models/, output_parsers/,
+#                     tools/, embeddings/, prompts/,
+#                     vectorstores/, retrievers.py, ...)
+#            ▲         ▲
+#     D6     │         │ D1, D2
+#            │         │
+#        callback    schema (messages/, documents/,
+#     (callbacks/,    outputs/, prompt_values.py)
+#      tracers/)         │
+#                        │ D2: _runnable_support,
+#                        │     __call__ → Runnable
+#                        ▼
+#                infrastructure (utils/, load/,
+#                 _api/, caches.py, stores.py, ...)
+
+layer_rules:
+  # Scoped to libs/core/langchain_core/ only
+  # Other monorepo packages remain unclassified
+
+  # Orchestration layer — the Runnable/LCEL composition engine
+  - pattern: "libs/core/langchain_core/runnables/"
+    layer: orchestration
+
+  # Component layer — concrete implementations that extend Runnable
+  - pattern: "libs/core/langchain_core/language_models/"
+    layer: component
+  - pattern: "libs/core/langchain_core/output_parsers/"
+    layer: component
+  - pattern: "libs/core/langchain_core/tools/"
+    layer: component
+  - pattern: "libs/core/langchain_core/embeddings/"
+    layer: component
+  - pattern: "libs/core/langchain_core/prompts/"
+    layer: component
+  - pattern: "libs/core/langchain_core/vectorstores/"
+    layer: component
+  - pattern: "libs/core/langchain_core/retrievers.py"
+    layer: component
+  - pattern: "libs/core/langchain_core/chat_history.py"
+    layer: component
+  - pattern: "libs/core/langchain_core/chat_loaders.py"
+    layer: component
+  - pattern: "libs/core/langchain_core/document_loaders/"
+    layer: component
+  - pattern: "libs/core/langchain_core/indexing/"
+    layer: component
+
+  # Callback layer — observability via callbacks and tracers
+  - pattern: "libs/core/langchain_core/callbacks/"
+    layer: callback
+  - pattern: "libs/core/langchain_core/tracers/"
+    layer: callback
+
+  # Schema layer — pure data contracts
+  - pattern: "libs/core/langchain_core/messages/"
+    layer: schema
+  - pattern: "libs/core/langchain_core/documents/"
+    layer: schema
+  - pattern: "libs/core/langchain_core/outputs/"
+    layer: schema
+  - pattern: "libs/core/langchain_core/prompt_values.py"
+    layer: schema
+  - pattern: "libs/core/langchain_core/agents.py"
+    layer: schema
+  - pattern: "libs/core/langchain_core/chat_sessions.py"
+    layer: schema
+  - pattern: "libs/core/langchain_core/structured_query.py"
+    layer: schema
+
+  # Infrastructure layer — utilities, serialization, API helpers
+  - pattern: "libs/core/langchain_core/utils/"
+    layer: infrastructure
+  - pattern: "libs/core/langchain_core/load/"
+    layer: infrastructure
+  - pattern: "libs/core/langchain_core/_api/"
+    layer: infrastructure
+  - pattern: "libs/core/langchain_core/caches.py"
+    layer: infrastructure
+  - pattern: "libs/core/langchain_core/stores.py"
+    layer: infrastructure
+  - pattern: "libs/core/langchain_core/exceptions.py"
+    layer: infrastructure
+  - pattern: "libs/core/langchain_core/globals.py"
+    layer: infrastructure
+  - pattern: "libs/core/langchain_core/env.py"
+    layer: infrastructure
+  - pattern: "libs/core/langchain_core/sys_info.py"
+    layer: infrastructure
+  - pattern: "libs/core/langchain_core/rate_limiters.py"
+    layer: infrastructure
+  - pattern: "libs/core/langchain_core/_import_utils.py"
+    layer: infrastructure
+  - pattern: "libs/core/langchain_core/example_selectors/"
+    layer: infrastructure
+  - pattern: "libs/core/langchain_core/_security/"
+    layer: infrastructure
+
+role_rules:
+  - name_contains: "Runnable"
+    kind: CLASS
+    role: core_domain
+  - name_contains: "BaseChatModel"
+    kind: CLASS
+    role: core_domain
+  - name_contains: "BaseLLM"
+    kind: CLASS
+    role: core_domain
+  - name_contains: "CallbackHandler"
+    kind: CLASS
+    role: utility
+  - name_contains: "Tracer"
+    kind: CLASS
+    role: utility
+  - name_contains: "BaseTool"
+    kind: CLASS
+    role: core_domain
+  - name_contains: "BaseRetriever"
+    kind: CLASS
+    role: core_domain
+  - name_contains: "OutputParser"
+    kind: CLASS
+    role: transformer
+  - name_contains: "PromptTemplate"
+    kind: CLASS
+    role: factory
+  - name_contains: "VectorStore"
+    kind: CLASS
+    role: gateway
+
+# Deny rules — validated against report findings
+# D1-D4: error severity (37 total violations confirmed)
+# D5-D7: warning severity
+deny_rules:
+  # Schema must not reach upward
+  - from_layer: schema
+    to_layer: component
+    severity: error
+    message: "Schema layer must not depend on component implementations"
+  - from_layer: schema
+    to_layer: orchestration
+    severity: error
+    message: "Schema layer must not depend on orchestration/Runnable engine"
+
+  # Infrastructure must not reach upward
+  - from_layer: infrastructure
+    to_layer: component
+    severity: error
+    message: "Infrastructure must not depend on component implementations"
+  - from_layer: infrastructure
+    to_layer: orchestration
+    severity: error
+    message: "Infrastructure must not depend on orchestration/Runnable engine"
+  - from_layer: infrastructure
+    to_layer: callback
+    severity: warning
+    message: "Infrastructure should not depend on callback/tracer layer"
+
+  # Callback must not reach into component
+  - from_layer: callback
+    to_layer: component
+    severity: warning
+    message: "Callback layer should not depend on specific component types"
+
+  # Orchestration must not reach into component (bidirectional coupling risk)
+  - from_layer: orchestration
+    to_layer: component
+    severity: warning
+    message: "Orchestration layer should not depend on specific component types — creates bidirectional coupling"
+
+threshold_rules:
+  - name: cross_layer_fan_out
+    per: module
+    max: 8
+    severity: warning
+    message: "Module has excessive cross-layer fan-out"
+    exclude_edge_types: ["IMPORTS", "IMPORT"]
+    layer_overrides:
+      orchestration: 15
+      component: 12
+      infrastructure: 5
+      schema: 3
+      test: 30
+  - name: max_degree_for_core_domain
+    role: core_domain
+    max_degree: 25
+    severity: warning
+    message: "Core domain class exceeding coupling threshold — consider decomposition"
+
+role_expectation_rules:
+  - role: core_domain
+    high_betweenness: expected
+    high_degree: expected
+    max_out_degree: 20
+    message: "Core domain class has high outbound coupling — review for abstraction opportunities"
+  - role: utility
+    high_in_degree: expected
+    max_out_degree: 5
+    message: "Utility has high outbound coupling — may be accumulating business logic"
+  - role: transformer
+    max_out_degree: 8
+    message: "Transformer has high outbound coupling — should be focused"

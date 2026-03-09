@@ -53,6 +53,39 @@ logger = logging.getLogger(__name__)
 NODE_BATCH = 500
 EDGE_BATCH = 500
 
+# Allowlist for Cypher edge type labels (prevents injection via string interpolation).
+# Includes SCIP relationship kinds and all enrichment edge types.
+import re
+
+_VALID_EDGE_TYPE_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,49}$")
+
+_ALLOWED_EDGE_TYPES = frozenset({
+    # SCIP relationship kinds
+    "IMPLEMENTS", "TYPE_DEFINES", "REFERENCES", "DEFINES",
+    # Enrichment edge types (uppercased)
+    "IMPORT", "CALL", "INSTANTIATION", "INHERITANCE",
+    "TYPE_REFERENCE", "PARAMETER_TYPE", "IMPLEMENTATION",
+    "RETURN_TYPE", "ARGUMENT", "ASSIGNMENT", "ATTRIBUTE_ACCESS",
+    "CONTAINS", "OVERRIDES", "REFERENCE", "UNKNOWN",
+    # Structural
+    "IMPORTS", "INHERITS",
+})
+
+
+def _validate_edge_type(edge_type: str) -> str:
+    """Validate and return an edge type safe for Cypher interpolation.
+
+    Raises ValueError if the edge type is not in the allowlist and does
+    not match the safe pattern (uppercase alphanumeric + underscores).
+    """
+    upper = edge_type.upper().replace(" ", "_")
+    if upper in _ALLOWED_EDGE_TYPES:
+        return upper
+    if _VALID_EDGE_TYPE_RE.match(upper):
+        logger.warning("Edge type '%s' not in allowlist but matches safe pattern.", upper)
+        return upper
+    raise ValueError(f"Unsafe edge type rejected: {edge_type!r}")
+
 
 class GraphIngester:
     """Push parsed data into Memgraph via the Bolt protocol."""
@@ -67,6 +100,12 @@ class GraphIngester:
     # ------------------------------------------------------------------
     # Schema setup
     # ------------------------------------------------------------------
+
+    def wipe_graph(self) -> None:
+        """Delete all nodes and edges to ensure idempotent re-runs."""
+        with self._driver.session() as session:
+            session.run("MATCH (n) DETACH DELETE n")
+        logger.info("Wiped existing graph data.")
 
     def setup_schema(self) -> None:
         """Create indexes and constraints for fast lookups."""
@@ -387,11 +426,12 @@ class GraphIngester:
         with self._driver.session() as session:
             for rel in relationships:
                 # Use SCIP symbols to find existing nodes
+                safe_kind = _validate_edge_type(rel.kind)
                 q = """
                 MATCH (src) WHERE src.scip_symbol = $src_sym
                 MATCH (tgt) WHERE tgt.scip_symbol = $tgt_sym
                 CREATE (src)-[:%s]->(tgt)
-                """ % rel.kind.upper()
+                """ % safe_kind
 
                 try:
                     result = session.run(
@@ -729,7 +769,7 @@ class GraphIngester:
                         ) or ""
 
                 # Write classified edge to Memgraph
-                memgraph_edge_type = edge_type.upper().replace(" ", "_")
+                memgraph_edge_type = _validate_edge_type(edge_type)
 
                 q = f"""
                 MATCH (container) WHERE id(container) = $src_id

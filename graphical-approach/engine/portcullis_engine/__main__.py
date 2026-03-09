@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -73,6 +74,18 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--verbose", "-v", action="store_true", default=False, help="Enable debug logging."
     )
+    parser.add_argument(
+        "--auto-approve",
+        action="store_true",
+        default=False,
+        help="Auto-approve generated ontology without prompting (for CI).",
+    )
+    parser.add_argument(
+        "--ontology-only",
+        action="store_true",
+        default=False,
+        help="Generate ontology YAML and exit without running analysis.",
+    )
     return parser
 
 
@@ -114,6 +127,32 @@ def main(argv: list[str] | None = None) -> int:
     branch = args.branch  # None means "use current branch"
     output_path = Path(args.output) if args.output else Path.cwd() / "portcullis_report.md"
 
+    # Handle --ontology-only: generate ontology and exit -------------------------
+    if args.ontology_only:
+        if not repo_path:
+            logger.error("--ontology-only requires --local or a detected repo.")
+            return 1
+        api_key = os.environ.get("ANTHROPIC_API_KEY")
+        if not api_key:
+            logger.error(
+                "ANTHROPIC_API_KEY is required for --ontology-only. "
+                "Set it with: export ANTHROPIC_API_KEY='sk-ant-...'"
+            )
+            return 1
+        try:
+            from portcullis_engine.llm.ontology_generator import generate_ontology
+            generated = generate_ontology(
+                str(repo_path),
+                auto_approve=args.auto_approve,
+            )
+            print(f"\nOntology generated: {generated}")
+        except FileExistsError as exc:
+            logger.error("%s", exc)
+            return 1
+        except SystemExit:
+            pass  # User chose "n" at prompt
+        return 0
+
     # Run the engine -----------------------------------------------------------
     t0 = time.perf_counter()
     orchestrator = EngineOrchestrator(
@@ -123,6 +162,7 @@ def main(argv: list[str] | None = None) -> int:
         memgraph_port=args.memgraph_port,
         output_path=output_path,
         keep_container=args.keep_container,
+        auto_approve=args.auto_approve,
     )
 
     try:
@@ -137,8 +177,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     elapsed = time.perf_counter() - t0
-    print(f"\nAnalysis complete in {elapsed:.1f}s.")
-    print(f"Report written to: {report_path}")
+
+    if report_path.suffix == ".yaml":
+        print(f"\nOntology config generated: {report_path}")
+        print("Edit portcullis.ontology.yaml and re-run when ready.")
+    else:
+        print(f"\nAnalysis complete in {elapsed:.1f}s.")
+        print(f"Report written to: {report_path}")
     return 0
 
 
