@@ -92,7 +92,8 @@ class GraphIngester:
 
     def __init__(self, bolt_uri: str) -> None:
         self._driver: Driver = GraphDatabase.driver(bolt_uri, auth=("", ""))
-        self._node_id_map: Dict[str, int] = {}  # qualified_name → internal id
+        # (qualified_name, language) → Memgraph internal id
+        self._node_id_map: Dict[Tuple[str, str], int] = {}
 
     def close(self) -> None:
         self._driver.close()
@@ -165,6 +166,7 @@ class GraphIngester:
                     "decorators": ",".join(n.decorators),
                     "scip_symbol": n.scip_symbol or "",
                     "is_test": n.is_test,
+                    "language": n.language,
                 }
             )
 
@@ -231,14 +233,15 @@ class GraphIngester:
                     is_async:       $is_async,
                     decorators:     $decorators,
                     scip_symbol:    $scip_symbol,
-                    is_test:        $is_test
+                    is_test:        $is_test,
+                    language:       $language
                 }})
                 RETURN id(n) AS nid
                 """
                 result = session.run(create_q, rec)
                 record = result.single()
                 if record:
-                    self._node_id_map[rec["qualified_name"]] = record["nid"]
+                    self._node_id_map[(rec["qualified_name"], rec["language"])] = record["nid"]
                     count += 1
         return count
 
@@ -254,14 +257,15 @@ class GraphIngester:
                 if node.kind == "MODULE":
                     continue  # top level, no parent
                 parent_qname = node.qualified_name.rsplit(".", 1)[0]
-                if parent_qname and parent_qname in self._node_id_map:
+                lang = node.language
+                if parent_qname and (parent_qname, lang) in self._node_id_map:
                     q = """
                     MATCH (parent) WHERE id(parent) = $pid
                     MATCH (child) WHERE id(child) = $cid
                     CREATE (parent)-[:CONTAINS]->(child)
                     """
-                    parent_id = self._node_id_map[parent_qname]
-                    child_id = self._node_id_map.get(node.qualified_name)
+                    parent_id = self._node_id_map[(parent_qname, lang)]
+                    child_id = self._node_id_map.get((node.qualified_name, lang))
                     if child_id is not None:
                         session.run(q, pid=parent_id, cid=child_id)
                         count += 1
@@ -277,19 +281,16 @@ class GraphIngester:
         count = 0
         with self._driver.session() as session:
             for imp in import_nodes:
+                lang = imp.language
                 # Resolve the source module from the file path
-                source_module = imp.file_path.replace("/", ".").replace("\\", ".")
-                if source_module.endswith(".py"):
-                    source_module = source_module[:-3]
-                if source_module.endswith(".__init__"):
-                    source_module = source_module[: -len(".__init__")]
+                source_module = self._file_path_to_module(imp.file_path)
 
                 target_module = imp.module
 
-                if source_module in self._node_id_map:
-                    # Try to find target in existing nodes
-                    target_id = self._node_id_map.get(target_module)
-                    source_id = self._node_id_map[source_module]
+                if (source_module, lang) in self._node_id_map:
+                    # Try to find target in existing nodes (same language)
+                    target_id = self._node_id_map.get((target_module, lang))
+                    source_id = self._node_id_map[(source_module, lang)]
 
                     if target_id is not None:
                         q = """
@@ -313,17 +314,19 @@ class GraphIngester:
                                 docstring: '',
                                 parameters: '', return_type: '',
                                 base_classes: '', is_async: false,
-                                decorators: '', scip_symbol: ''
+                                decorators: '', scip_symbol: '',
+                                language: $language
                             })
                             RETURN id(ext) AS eid
                             """,
                             name=target_module.rsplit(".", 1)[-1] if target_module else "",
                             qname=target_module,
+                            language=lang,
                         )
                         rec = res.single()
                         if rec:
                             ext_id = rec["eid"]
-                            self._node_id_map[target_module] = ext_id
+                            self._node_id_map[(target_module, lang)] = ext_id
                             session.run(
                                 """
                                 MATCH (s) WHERE id(s) = $sid
@@ -337,6 +340,27 @@ class GraphIngester:
                             count += 1
         logger.info("Created %d IMPORTS edges.", count)
         return count
+
+    @staticmethod
+    def _file_path_to_module(file_path: str) -> str:
+        """Convert a file path to a dotted module name.
+
+        Handles both Python and TypeScript/JavaScript extensions.
+        """
+        module = file_path.replace("/", ".").replace("\\", ".")
+        # Python
+        if module.endswith(".py"):
+            module = module[:-3]
+        if module.endswith(".__init__"):
+            module = module[: -len(".__init__")]
+        # TypeScript / JavaScript
+        for ext in (".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs"):
+            if module.endswith(ext):
+                module = module[: -len(ext)]
+                break
+        if module.endswith(".index"):
+            module = module[: -len(".index")]
+        return module
 
     # ------------------------------------------------------------------
     # Edge ingestion – inheritance
@@ -370,7 +394,8 @@ class GraphIngester:
             for node in nodes:
                 if node.kind != "CLASS" or not node.base_classes:
                     continue
-                child_id = self._node_id_map.get(node.qualified_name)
+                lang = node.language
+                child_id = self._node_id_map.get((node.qualified_name, lang))
                 if child_id is None:
                     continue
 
@@ -378,13 +403,13 @@ class GraphIngester:
 
                 for base in node.base_classes:
                     # 1. Direct lookup (same-file class or already-qualified)
-                    base_id = self._node_id_map.get(base)
+                    base_id = self._node_id_map.get((base, lang))
 
                     # 2. Same-module qualified: module.BaseClass
                     if base_id is None:
                         parent_module = node.qualified_name.rsplit(".", 1)[0] if "." in node.qualified_name else ""
                         base_qname = f"{parent_module}.{base}" if parent_module else base
-                        base_id = self._node_id_map.get(base_qname)
+                        base_id = self._node_id_map.get((base_qname, lang))
 
                     # 3. Resolve through import bindings
                     if base_id is None and base in file_bindings:
@@ -397,10 +422,10 @@ class GraphIngester:
                             if resolved_file:
                                 src_module = _path_to_module(resolved_file)
                         # Try module.ClassName (project-internal class)
-                        base_id = self._node_id_map.get(f"{src_module}.{base}")
+                        base_id = self._node_id_map.get((f"{src_module}.{base}", lang))
                         # Fall back to module stub (external like enum, abc)
                         if base_id is None:
-                            base_id = self._node_id_map.get(src_module)
+                            base_id = self._node_id_map.get((src_module, lang))
 
                     if base_id is not None:
                         session.run(
@@ -492,7 +517,7 @@ class GraphIngester:
                     best = candidates[0]
 
                 node.scip_symbol = best
-                node_id = self._node_id_map.get(node.qualified_name)
+                node_id = self._node_id_map.get((node.qualified_name, node.language))
                 if node_id is not None:
                     # Range hydration via Tree-sitter
                     hydrated_end_line = node.end_line  # default from Tree-sitter parser
@@ -627,7 +652,7 @@ class GraphIngester:
         file_containers: Dict[str, List[Tuple[int, int, int, str]]] = {}
         for node in code_nodes:
             if node.kind in ("FUNCTION", "METHOD", "CLASS"):
-                nid = self._node_id_map.get(node.qualified_name)
+                nid = self._node_id_map.get((node.qualified_name, node.language))
                 if nid is not None:
                     file_containers.setdefault(node.file_path, []).append(
                         (node.start_line, node.end_line, nid, node.kind)
@@ -639,7 +664,7 @@ class GraphIngester:
         scip_to_nid: Dict[str, int] = {}
         for node in code_nodes:
             if node.scip_symbol:
-                nid = self._node_id_map.get(node.qualified_name)
+                nid = self._node_id_map.get((node.qualified_name, node.language))
                 if nid is not None:
                     scip_to_nid[node.scip_symbol] = nid
 
@@ -824,8 +849,16 @@ class GraphIngester:
     # ------------------------------------------------------------------
 
     def get_stats(self) -> Dict[str, int]:
-        """Return basic graph statistics."""
+        """Return basic graph statistics.
+
+        ``enriched_edges`` counts edges created by the SCIP enrichment
+        pipeline (they carry a ``classification`` property).
+        """
         with self._driver.session() as session:
             node_count = session.run("MATCH (n) RETURN count(n) AS c").single()["c"]
             edge_count = session.run("MATCH ()-[r]->() RETURN count(r) AS c").single()["c"]
-        return {"nodes": node_count, "edges": edge_count}
+            enriched_count = session.run(
+                "MATCH ()-[r]->() WHERE r.classification IS NOT NULL "
+                "RETURN count(r) AS c"
+            ).single()["c"]
+        return {"nodes": node_count, "edges": edge_count, "enriched_edges": enriched_count}

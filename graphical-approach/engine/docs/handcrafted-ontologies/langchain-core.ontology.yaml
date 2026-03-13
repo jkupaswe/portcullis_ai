@@ -1,244 +1,315 @@
 project: langchain-core
-description: "Hand-crafted ontology for langchain-core — domain-specific layers"
+description: >
+  Core abstractions and interfaces for the LangChain framework.
+  Defines the runnable protocol (LCEL), message types, callbacks,
+  language model abstractions, tools, and retrieval primitives.
 
-# Reconstructed from analysis/langchain-core branch report
-# (original file was not version-controlled; rebuilt from report artifacts)
-#
-# This ontology uses domain-specific layer names reflecting langchain-core's
-# architecture, as opposed to the LLM-generated version which uses standard
-# archetypes and covers the full monorepo.
-#
-# Key differences from LLM-generated version:
-#   Hand-crafted: orchestration, component, callback, schema, infrastructure
-#   LLM-generated: service, observability, persistence, schema, infrastructure, integration, orchestration
-#
-# The hand-crafted version distinguishes "component" (concrete implementations
-# like language_models, tools, prompts) from "orchestration" (the Runnable/LCEL
-# composition engine), which the LLM version collapses into "service".
-# It also uses "callback" instead of "observability" to reflect the framework's
-# specific callback/tracer architecture.
-
+# Exclude patterns use startswith matching (not globs).
 exclude_patterns:
-  - "**/tests/**"
-  - "**/test_*.py"
-  - "**/*_test.py"
-  - "**/conftest.py"
-  - "**/__pycache__/**"
-  - "**/*.pyc"
-  - "**/scripts/**"
-  - "**/benchmarks/**"
-  - "**/examples/**"
-  - "**/fixtures/**"
-  - "**/stubs.py"
-  - "**/version.py"
-  - "**/_version.py"
-  - "**/py.typed"
+  - "tests/"
+  - "scripts/"
+  - "langchain_core/version.py"
+  - "langchain_core/py.typed"
 
-# Architecture diagram:
+# ── Layer Classification ──────────────────────────────────────────────────
+# Ordered most-specific first — classifier uses first-match-wins.
 #
-#           orchestration (runnables/)
-#            ▲         │
-#            │ extends  │ D7: as_tool, get_prompts,
-#            │ Runnable │      chat_history wiring
-#            │         ▼
-#          component (language_models/, output_parsers/,
-#                     tools/, embeddings/, prompts/,
-#                     vectorstores/, retrievers.py, ...)
-#            ▲         ▲
-#     D6     │         │ D1, D2
-#            │         │
-#        callback    schema (messages/, documents/,
-#     (callbacks/,    outputs/, prompt_values.py)
-#      tracers/)         │
-#                        │ D2: _runnable_support,
-#                        │     __call__ → Runnable
-#                        ▼
-#                infrastructure (utils/, load/,
-#                 _api/, caches.py, stores.py, ...)
-
+# Architecture (bottom → top):
+#   infrastructure  — low-level utilities, decorators, serialization
+#   schema          — pure data types (messages, documents/base, outputs)
+#   observability   — callbacks and tracers (cross-cutting)
+#   service         — business-logic abstractions (runnables, LMs, prompts,
+#                     document loaders, indexing, document transformers)
+#   persistence     — storage abstractions (vectorstores, stores)
 layer_rules:
-  # Scoped to libs/core/langchain_core/ only
-  # Other monorepo packages remain unclassified
-
-  # Orchestration layer — the Runnable/LCEL composition engine
-  - pattern: "libs/core/langchain_core/runnables/"
-    layer: orchestration
-
-  # Component layer — concrete implementations that extend Runnable
-  - pattern: "libs/core/langchain_core/language_models/"
-    layer: component
-  - pattern: "libs/core/langchain_core/output_parsers/"
-    layer: component
-  - pattern: "libs/core/langchain_core/tools/"
-    layer: component
-  - pattern: "libs/core/langchain_core/embeddings/"
-    layer: component
-  - pattern: "libs/core/langchain_core/prompts/"
-    layer: component
-  - pattern: "libs/core/langchain_core/vectorstores/"
-    layer: component
-  - pattern: "libs/core/langchain_core/retrievers.py"
-    layer: component
-  - pattern: "libs/core/langchain_core/chat_history.py"
-    layer: component
-  - pattern: "libs/core/langchain_core/chat_loaders.py"
-    layer: component
-  - pattern: "libs/core/langchain_core/document_loaders/"
-    layer: component
-  - pattern: "libs/core/langchain_core/indexing/"
-    layer: component
-
-  # Callback layer — observability via callbacks and tracers
-  - pattern: "libs/core/langchain_core/callbacks/"
-    layer: callback
-  - pattern: "libs/core/langchain_core/tracers/"
-    layer: callback
-
-  # Schema layer — pure data contracts
-  - pattern: "libs/core/langchain_core/messages/"
-    layer: schema
-  - pattern: "libs/core/langchain_core/documents/"
-    layer: schema
-  - pattern: "libs/core/langchain_core/outputs/"
-    layer: schema
-  - pattern: "libs/core/langchain_core/prompt_values.py"
-    layer: schema
-  - pattern: "libs/core/langchain_core/agents.py"
-    layer: schema
-  - pattern: "libs/core/langchain_core/chat_sessions.py"
-    layer: schema
-  - pattern: "libs/core/langchain_core/structured_query.py"
-    layer: schema
-
-  # Infrastructure layer — utilities, serialization, API helpers
-  - pattern: "libs/core/langchain_core/utils/"
-    layer: infrastructure
-  - pattern: "libs/core/langchain_core/load/"
-    layer: infrastructure
-  - pattern: "libs/core/langchain_core/_api/"
-    layer: infrastructure
-  - pattern: "libs/core/langchain_core/caches.py"
-    layer: infrastructure
-  - pattern: "libs/core/langchain_core/stores.py"
-    layer: infrastructure
-  - pattern: "libs/core/langchain_core/exceptions.py"
-    layer: infrastructure
-  - pattern: "libs/core/langchain_core/globals.py"
-    layer: infrastructure
-  - pattern: "libs/core/langchain_core/env.py"
-    layer: infrastructure
-  - pattern: "libs/core/langchain_core/sys_info.py"
-    layer: infrastructure
-  - pattern: "libs/core/langchain_core/rate_limiters.py"
-    layer: infrastructure
-  - pattern: "libs/core/langchain_core/_import_utils.py"
-    layer: infrastructure
-  - pattern: "libs/core/langchain_core/example_selectors/"
-    layer: infrastructure
-  - pattern: "libs/core/langchain_core/_security/"
+  # ── infrastructure: internal utilities and plumbing ─────────────────────
+  - pattern: "langchain_core/_api/"
     layer: infrastructure
 
+  - pattern: "langchain_core/_security/"
+    layer: infrastructure
+
+  - pattern: "langchain_core/utils/"
+    layer: infrastructure
+
+  - pattern: "langchain_core/load/"
+    layer: infrastructure
+
+  - pattern: "langchain_core/exceptions.py"
+    layer: infrastructure
+
+  - pattern: "langchain_core/globals.py"
+    layer: infrastructure
+
+  - pattern: "langchain_core/env.py"
+    layer: infrastructure
+
+  - pattern: "langchain_core/sys_info.py"
+    layer: infrastructure
+
+  - pattern: "langchain_core/rate_limiters.py"
+    layer: infrastructure
+
+  - pattern: "langchain_core/_import_utils.py"
+    layer: infrastructure
+
+  # ── schema: pure data types and contracts ───────────────────────────────
+  - pattern: "langchain_core/messages/"
+    layer: schema
+
+  # documents: base.py is pure data (Document, Blob); compressor.py and
+  # transformers.py are abstract service interfaces (use run_in_executor,
+  # depend on callbacks). Specific files listed first (first-match-wins).
+  - pattern: "langchain_core/documents/compressor.py"
+    layer: service
+
+  - pattern: "langchain_core/documents/transformers.py"
+    layer: service
+
+  - pattern: "langchain_core/documents/"
+    layer: schema
+
+  - pattern: "langchain_core/outputs/"
+    layer: schema
+
+  - pattern: "langchain_core/agents.py"
+    layer: schema
+
+  - pattern: "langchain_core/chat_sessions.py"
+    layer: schema
+
+  - pattern: "langchain_core/prompt_values.py"
+    layer: schema
+
+  - pattern: "langchain_core/structured_query.py"
+    layer: schema
+
+  # ── observability: callbacks and tracers ────────────────────────────────
+  - pattern: "langchain_core/tracers/"
+    layer: observability
+
+  - pattern: "langchain_core/callbacks/"
+    layer: observability
+
+  # ── service: business-logic abstractions ────────────────────────────────
+  - pattern: "langchain_core/prompts/"
+    layer: service
+
+  - pattern: "langchain_core/example_selectors/"
+    layer: service
+
+  - pattern: "langchain_core/output_parsers/"
+    layer: service
+
+  - pattern: "langchain_core/language_models/"
+    layer: service
+
+  - pattern: "langchain_core/runnables/"
+    layer: service
+
+  - pattern: "langchain_core/tools/"
+    layer: service
+
+  - pattern: "langchain_core/embeddings/"
+    layer: service
+
+  - pattern: "langchain_core/retrievers.py"
+    layer: service
+
+  - pattern: "langchain_core/chat_history.py"
+    layer: service
+
+  - pattern: "langchain_core/chat_loaders.py"
+    layer: service
+
+  - pattern: "langchain_core/caches.py"
+    layer: service
+
+  # indexing: orchestrates loaders + record managers + vector stores;
+  # it's coordination logic, not a storage abstraction itself.
+  - pattern: "langchain_core/indexing/"
+    layer: service
+
+  # document_loaders: abstract data-ingestion interfaces (BaseLoader),
+  # not storage implementations.
+  - pattern: "langchain_core/document_loaders/"
+    layer: service
+
+  # ── persistence: storage abstractions ──────────────────────────────────
+  - pattern: "langchain_core/vectorstores/"
+    layer: persistence
+
+  - pattern: "langchain_core/stores.py"
+    layer: persistence
+
+# ── Role Classification ───────────────────────────────────────────────────
 role_rules:
-  - name_contains: "Runnable"
-    kind: CLASS
-    role: core_domain
-  - name_contains: "BaseChatModel"
-    kind: CLASS
-    role: core_domain
-  - name_contains: "BaseLLM"
-    kind: CLASS
-    role: core_domain
   - name_contains: "CallbackHandler"
     kind: CLASS
-    role: utility
+    role: callback_handler
+
+  - name_contains: "Callback"
+    kind: CLASS
+    role: callback_handler
+
+  - name_contains: "BaseTracer"
+    kind: CLASS
+    role: tracer
+
   - name_contains: "Tracer"
     kind: CLASS
-    role: utility
-  - name_contains: "BaseTool"
+    role: tracer
+
+  - name_contains: "BaseChatModel"
     kind: CLASS
-    role: core_domain
-  - name_contains: "BaseRetriever"
+    role: chat_model
+
+  - name_contains: "ChatModel"
     kind: CLASS
-    role: core_domain
-  - name_contains: "OutputParser"
+    role: chat_model
+
+  - name_contains: "BaseLLM"
     kind: CLASS
-    role: transformer
-  - name_contains: "PromptTemplate"
+    role: llm
+
+  - name_contains: "LLM"
     kind: CLASS
-    role: factory
+    role: llm
+
+  - name_contains: "Embeddings"
+    kind: CLASS
+    role: embeddings
+
   - name_contains: "VectorStore"
     kind: CLASS
-    role: gateway
+    role: vector_store
 
-# Deny rules — validated against report findings
-# D1-D4: error severity (37 total violations confirmed)
-# D5-D7: warning severity
+  - name_contains: "BaseRetriever"
+    kind: CLASS
+    role: retriever
+
+  - name_contains: "Retriever"
+    kind: CLASS
+    role: retriever
+
+  - name_contains: "OutputParser"
+    kind: CLASS
+    role: output_parser
+
+  - name_contains: "BaseChain"
+    kind: CLASS
+    role: chain
+
+  - name_contains: "Chain"
+    kind: CLASS
+    role: chain
+
+  - name_contains: "BaseTool"
+    kind: CLASS
+    role: tool
+
+  - name_contains: "Tool"
+    kind: CLASS
+    role: tool
+
+  - name_contains: "Runnable"
+    kind: CLASS
+    role: runnable
+
+  - name_contains: "PromptTemplate"
+    kind: CLASS
+    role: prompt_template
+
+  - name_contains: "Prompt"
+    kind: CLASS
+    role: prompt_template
+
+  - name_contains: "DocumentLoader"
+    kind: CLASS
+    role: document_loader
+
+  - name_contains: "Serializable"
+    kind: CLASS
+    role: serializable
+
+# ── Deny Rules ────────────────────────────────────────────────────────────
+# Architectural boundaries — lower layers must not depend on higher layers.
 deny_rules:
-  # Schema must not reach upward
+  # schema must not reach upward
   - from_layer: schema
-    to_layer: component
+    to_layer: service
     severity: error
-    message: "Schema layer must not depend on component implementations"
+    message: "Schema/data-contract layer must not import from service layer."
+
   - from_layer: schema
-    to_layer: orchestration
+    to_layer: persistence
     severity: error
-    message: "Schema layer must not depend on orchestration/Runnable engine"
+    message: "Schema layer must not import from persistence layer."
 
-  # Infrastructure must not reach upward
-  - from_layer: infrastructure
-    to_layer: component
+  - from_layer: schema
+    to_layer: observability
     severity: error
-    message: "Infrastructure must not depend on component implementations"
+    message: "Schema layer must not import from observability layer."
+
+  # infrastructure must not depend on business logic
   - from_layer: infrastructure
-    to_layer: orchestration
+    to_layer: service
     severity: error
-    message: "Infrastructure must not depend on orchestration/Runnable engine"
+    message: "Infrastructure utilities must not depend on service layer."
+
   - from_layer: infrastructure
-    to_layer: callback
-    severity: warning
-    message: "Infrastructure should not depend on callback/tracer layer"
+    to_layer: persistence
+    severity: error
+    message: "Infrastructure utilities must not depend on persistence layer."
 
-  # Callback must not reach into component
-  - from_layer: callback
-    to_layer: component
+  # observability should not depend on business logic
+  - from_layer: observability
+    to_layer: service
     severity: warning
-    message: "Callback layer should not depend on specific component types"
+    message: "Observability layer should not depend on service layer; depend on schema types only."
 
-  # Orchestration must not reach into component (bidirectional coupling risk)
-  - from_layer: orchestration
-    to_layer: component
+  - from_layer: observability
+    to_layer: persistence
     severity: warning
-    message: "Orchestration layer should not depend on specific component types — creates bidirectional coupling"
+    message: "Observability layer should not depend on persistence layer."
 
+  # persistence must not depend on service
+  - from_layer: persistence
+    to_layer: service
+    severity: warning
+    message: "Persistence layer should not import service-layer business logic."
+
+# ── Threshold Rules ───────────────────────────────────────────────────────
 threshold_rules:
   - name: cross_layer_fan_out
     per: module
     max: 8
     severity: warning
-    message: "Module has excessive cross-layer fan-out"
+    message: "Module has excessive cross-layer fan-out."
     exclude_edge_types: ["IMPORTS", "IMPORT"]
     layer_overrides:
-      orchestration: 15
-      component: 12
+      service: 12
       infrastructure: 5
       schema: 3
-      test: 30
-  - name: max_degree_for_core_domain
-    role: core_domain
-    max_degree: 25
-    severity: warning
-    message: "Core domain class exceeding coupling threshold — consider decomposition"
 
+# ── Role Expectation Rules ────────────────────────────────────────────────
 role_expectation_rules:
-  - role: core_domain
-    high_betweenness: expected
-    high_degree: expected
-    max_out_degree: 20
-    message: "Core domain class has high outbound coupling — review for abstraction opportunities"
-  - role: utility
-    high_in_degree: expected
+  - role: serializable
+    max_out_degree: 4
+    message: "Serializable base classes should have minimal dependencies."
+
+  - role: tracer
+    max_out_degree: 6
+    message: "Tracer classes should have limited cross-layer dependencies."
+
+  - role: callback_handler
+    max_out_degree: 6
+    message: "Callback handlers should have limited dependencies."
+
+  - role: prompt_template
     max_out_degree: 5
-    message: "Utility has high outbound coupling — may be accumulating business logic"
-  - role: transformer
-    max_out_degree: 8
-    message: "Transformer has high outbound coupling — should be focused"
+    message: "Prompt templates should depend only on schema and infrastructure."
+
+  - role: output_parser
+    max_out_degree: 5
+    message: "Output parsers should have focused, limited dependencies."

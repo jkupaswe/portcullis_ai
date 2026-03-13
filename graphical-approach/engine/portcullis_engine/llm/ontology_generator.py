@@ -28,8 +28,12 @@ _EXCLUDE_DIRS = frozenset({
     ".idea", ".vscode",
 })
 
+_SOURCE_EXTENSIONS = frozenset({
+    ".py", ".ts", ".tsx", ".js", ".jsx",
+})
+
 _ONTOLOGY_SYSTEM_PROMPT = """\
-You are an expert software architect analyzing a Python codebase \
+You are an expert software architect analyzing a codebase \
 to propose architectural layer classifications and governance rules.
 
 You will receive:
@@ -128,6 +132,24 @@ middleware/, guards/, policies/
   Common directory names: tests/, test/, spec/, __tests__/, \
 fixtures/, conftest.py
 
+LANGUAGE-SPECIFIC NOTES:
+
+For TypeScript/JavaScript projects:
+- React/Next.js components are functions, not classes. Role rules \
+should use kind: FUNCTION for function components if the codebase \
+is TypeScript/React.
+- "use client" directive marks client-side components in Next.js \
+App Router.
+- index.ts/index.js files are barrel re-exports (similar to __init__.py).
+- src/app/ in Next.js is the App Router — page.tsx files are route \
+entry points (interface layer).
+- src/app/api/ in Next.js contains server-side API route handlers.
+- Components in src/components/ are typically presentation layer.
+
+For Python projects:
+- __init__.py files define packages and re-exports.
+- Role rules typically use kind: CLASS for Python classes.
+
 CLASSIFICATION RULES:
 
 1. Group directories into the SMALLEST number of architecturally \
@@ -161,7 +183,8 @@ infrastructure) must not depend on higher layers (service, \
 interface). Peer layers should avoid coupling where possible.
 - Default threshold for cross_layer_fan_out is 8, with overrides \
 for composition roots (15) and focused modules (3-5)
-- Role rules must include `kind: CLASS` guard
+- Role rules must include a `kind` guard (CLASS for Python classes, \
+FUNCTION for TypeScript/React function components)
 - Include exclude_patterns for generated files, scripts, empty inits
 - Include severity (error vs warning) on deny rules
 
@@ -209,7 +232,7 @@ role_expectation_rules:
 
 _SUMMARY_SYSTEM_PROMPT = """\
 You are explaining a proposed set of architectural governance rules \
-for a Python project. Write a concise, human-readable summary in \
+for a software project. Write a concise, human-readable summary in \
 markdown format. Explain each layer, each deny rule, and each \
 threshold in plain English. Do not repeat the YAML verbatim — \
 explain the intent behind each rule. Keep it under 400 words.
@@ -248,23 +271,23 @@ def generate_ontology(
 
     # ── Scan directory structure ─────────────────────────────────
     print("Scanning directory structure...", file=sys.stderr)
-    dir_tree, py_files = _scan_directory(repo)
+    dir_tree, source_files = _scan_directory(repo)
 
     # ── Sample architecturally significant files ─────────────────
     print("Sampling file headers...", file=sys.stderr)
-    sampled_headers = _sample_headers(repo, py_files)
+    sampled_headers = _sample_headers(repo, source_files)
 
     # ── Generate ontology proposal ───────────────────────────────
     print("Generating ontology proposal...", file=sys.stderr)
     user_prompt = (
-        f"Analyze this Python project and propose an ontology configuration.\n\n"
+        f"Analyze this project and propose an ontology configuration.\n\n"
         f"PROJECT STRUCTURE:\n{dir_tree}\n\n"
         f"SAMPLED FILE HEADERS:\n{sampled_headers}\n\n"
         f"Based on the directory structure and file contents, identify:\n"
         f"1. What architectural layers exist in this codebase\n"
         f"2. What dependency directions should be forbidden\n"
         f"3. What coupling thresholds are appropriate\n"
-        f"4. What class roles can be identified by naming patterns\n\n"
+        f"4. What component/class roles can be identified by naming patterns\n\n"
         f"Propose a portcullis.ontology.yaml configuration."
     )
 
@@ -295,7 +318,7 @@ def generate_ontology(
     # ── Generate human-readable summary ──────────────────────────
     print("Generating summary...", file=sys.stderr)
     summary_prompt = (
-        f"Here is a proposed portcullis.ontology.yaml for a Python project:\n\n"
+        f"Here is a proposed portcullis.ontology.yaml for a project:\n\n"
         f"```yaml\n{yaml_content}\n```\n\n"
         f"Write a concise summary explaining each rule and its intent."
     )
@@ -395,8 +418,8 @@ def _interactive_review(yaml_path: Path, summary: str) -> None:
 
 
 def _scan_directory(repo: Path) -> tuple[str, list[str]]:
-    """Walk the repo and return (tree_string, list_of_py_file_paths)."""
-    py_files: list[str] = []
+    """Walk the repo and return (tree_string, list_of_source_file_paths)."""
+    source_files: list[str] = []
     all_paths: list[str] = []
 
     for root, dirs, files in os.walk(repo):
@@ -413,8 +436,9 @@ def _scan_directory(repo: Path) -> tuple[str, list[str]]:
         for f in sorted(files):
             rel_path = os.path.join(rel_root, f) if rel_root else f
             all_paths.append(rel_path)
-            if f.endswith(".py"):
-                py_files.append(rel_path)
+            ext = os.path.splitext(f)[1]
+            if ext in _SOURCE_EXTENSIONS:
+                source_files.append(rel_path)
 
     # Build indented tree
     tree_lines: list[str] = []
@@ -432,28 +456,32 @@ def _scan_directory(repo: Path) -> tuple[str, list[str]]:
         indent = "  " * (len(parts) - 1)
         tree_lines.append(f"{indent}{parts[-1]}")
 
-    return "\n".join(tree_lines), py_files
+    return "\n".join(tree_lines), source_files
 
 
-def _sample_headers(repo: Path, py_files: list[str]) -> str:
+def _sample_headers(repo: Path, source_files: list[str]) -> str:
     """Strategically sample file headers from architecturally significant files.
 
     Sampling strategy (deduplicated):
-    a. All __init__.py files
-    b. First .py file in each top-level package directory
+    a. All package entry points (__init__.py, index.ts/js)
+    b. First source file in each top-level package directory
     c. Top 20 files by import count
-    d. Top 30 files containing class definitions
+    d. Top 30 files containing class/interface/component definitions
     """
     sampled: set[str] = set()
 
-    # a. All __init__.py files
-    for f in py_files:
-        if os.path.basename(f) == "__init__.py":
+    _ENTRY_POINT_NAMES = frozenset({
+        "__init__.py", "index.ts", "index.tsx", "index.js", "index.jsx",
+    })
+
+    # a. All package entry-point files
+    for f in source_files:
+        if os.path.basename(f) in _ENTRY_POINT_NAMES:
             sampled.add(f)
 
-    # b. First .py file in each top-level package directory
+    # b. First source file in each top-level package directory
     top_level_dirs: dict[str, str] = {}
-    for f in py_files:
+    for f in source_files:
         parts = f.split(os.sep)
         if len(parts) >= 2:
             top_dir = parts[0]
@@ -461,11 +489,26 @@ def _sample_headers(repo: Path, py_files: list[str]) -> str:
                 top_level_dirs[top_dir] = f
     sampled.update(top_level_dirs.values())
 
-    # c & d. Scan all files for import counts and class definitions
-    import_counts: Counter = Counter()
-    class_files: list[str] = []
+    # Structural line prefixes — covers Python and TypeScript/JavaScript
+    _IMPORT_PREFIXES = ("import ", "from ")
+    _DEFINITION_PREFIXES = (
+        "class ", "def ",                            # Python
+        "function ", "export function ",             # JS/TS
+        "export default function ",                  # JS/TS
+        "export const ", "const ",                   # TS arrow fn / component
+        "interface ", "export interface ",           # TS
+        "enum ", "export enum ",                     # TS
+        "type ", "export type ",                     # TS
+        "export default class ",                     # TS/JS
+        "export class ",                             # TS/JS
+        '"use client"', "'use client'",              # Next.js directive
+    )
 
-    for f in py_files:
+    # c & d. Scan all files for import counts and class/component definitions
+    import_counts: Counter = Counter()
+    definition_files: list[str] = []
+
+    for f in source_files:
         full_path = repo / f
         try:
             lines = full_path.read_text(encoding="utf-8", errors="ignore").splitlines()
@@ -473,28 +516,30 @@ def _sample_headers(repo: Path, py_files: list[str]) -> str:
             continue
 
         import_count = 0
-        has_class = False
+        has_definition = False
         for line in lines:
             stripped = line.lstrip()
-            if stripped.startswith(("import ", "from ")):
+            if stripped.startswith(_IMPORT_PREFIXES):
                 import_count += 1
-            if stripped.startswith("class "):
-                has_class = True
+            if stripped.startswith(_DEFINITION_PREFIXES):
+                has_definition = True
 
         if import_count > 0:
             import_counts[f] = import_count
-        if has_class:
-            class_files.append(f)
+        if has_definition:
+            definition_files.append(f)
 
     # Top 20 by import count
     for f, _ in import_counts.most_common(20):
         sampled.add(f)
 
-    # Top 30 with class definitions (sorted by path for stability)
-    for f in sorted(class_files)[:30]:
+    # Top 30 with definitions (sorted by path for stability)
+    for f in sorted(definition_files)[:30]:
         sampled.add(f)
 
     # Read first 20 lines from each sampled file
+    _STRUCTURAL_PREFIXES = _IMPORT_PREFIXES + _DEFINITION_PREFIXES
+
     header_blocks: list[str] = []
     for f in sorted(sampled):
         full_path = repo / f
@@ -503,11 +548,11 @@ def _sample_headers(repo: Path, py_files: list[str]) -> str:
         except (OSError, UnicodeDecodeError):
             continue
 
-        # Keep only structural lines (imports, class/function defs)
+        # Keep only structural lines
         structural: list[str] = []
         for line in lines:
             stripped = line.lstrip()
-            if stripped.startswith(("import ", "from ", "class ", "def ")):
+            if stripped.startswith(_STRUCTURAL_PREFIXES):
                 structural.append(line)
 
         if structural:

@@ -93,17 +93,37 @@ def build_file_to_package_map(
 # ---------------------------------------------------------------------------
 
 
+def _file_language(file_path: str) -> str:
+    """Infer language identifier from file extension."""
+    if file_path.endswith(".py"):
+        return "python"
+    for ext in (".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs"):
+        if file_path.endswith(ext):
+            return "typescript"
+    return "unknown"
+
+
 def _path_to_module(file_path: str) -> str:
     """Convert a file path to a dotted module path.
 
     ``proj/src/services/scip/__init__.py`` → ``proj.src.services.scip``
     ``proj/src/utils.py``                  → ``proj.src.utils``
+    ``src/utils/logger.ts``                → ``src.utils.logger``
+    ``src/components/index.tsx``            → ``src.components``
     """
     mod = file_path.replace("/", ".")
+    # Python
     if mod.endswith(".py"):
         mod = mod[:-3]
     if mod.endswith(".__init__"):
         mod = mod[: -len(".__init__")]
+    # TypeScript / JavaScript
+    for ext in (".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs"):
+        if mod.endswith(ext):
+            mod = mod[: -len(ext)]
+            break
+    if mod.endswith(".index"):
+        mod = mod[: -len(".index")]
     return mod
 
 
@@ -156,6 +176,55 @@ def _resolve_relative_import(
     py_candidate = candidate_base + ".py"
     if py_candidate in all_file_paths:
         return py_candidate
+
+    return None
+
+
+def _resolve_ts_relative_import(
+    source_file: str,
+    module: str,
+    all_file_paths: Set[str],
+) -> Optional[str]:
+    """Resolve a TypeScript relative import to a file path.
+
+    For ``import { X } from './utils/helpers'`` in ``src/services/api.ts``:
+    - Strip leading ``./`` or ``../``
+    - Try extensions: ``.ts``, ``.tsx``, ``.js``, ``.jsx``
+    - Try index files: ``{path}/index.ts``, ``{path}/index.tsx``, etc.
+
+    Returns the resolved file path or None if not found.
+    """
+    if not module.startswith("."):
+        return None
+
+    # Normalize: convert ./foo or ../bar to filesystem-relative path
+    source_dir = source_file.replace("\\", "/").rsplit("/", 1)[0] if "/" in source_file else ""
+    parts = module.split("/")
+
+    # Navigate relative path
+    dir_parts = source_dir.split("/") if source_dir else []
+    for part in parts:
+        if part == ".":
+            continue
+        elif part == "..":
+            if dir_parts:
+                dir_parts.pop()
+        else:
+            dir_parts.append(part)
+
+    candidate_base = "/".join(dir_parts)
+
+    # Try direct file with extensions
+    for ext in (".ts", ".tsx", ".js", ".jsx"):
+        candidate = candidate_base + ext
+        if candidate in all_file_paths:
+            return candidate
+
+    # Try index files (barrel imports)
+    for ext in (".ts", ".tsx", ".js"):
+        candidate = candidate_base + "/index" + ext
+        if candidate in all_file_paths:
+            return candidate
 
     return None
 
@@ -223,17 +292,25 @@ def build_import_path_pairs(
         if not module:
             continue
 
-        # Relative imports — leading dots
+        lang = imp.language
+
+        # Relative imports — leading dots (Python) or ./ ../ (TypeScript)
         if module.startswith("."):
-            resolved = _resolve_relative_import(source, module, all_file_paths)
-            if resolved:
+            if lang == "typescript":
+                resolved = _resolve_ts_relative_import(source, module, all_file_paths)
+            else:
+                resolved = _resolve_relative_import(source, module, all_file_paths)
+            if resolved and _file_language(resolved) == lang:
                 pairs.add((source, resolved))
             continue
 
         # Absolute imports — lookup in suffix index
         source_parts = source.split("/")
         top_level = source_parts[0] if source_parts else ""
-        candidates = suffix_index.get(top_level, {}).get(module, [])
+        raw_candidates = suffix_index.get(top_level, {}).get(module, [])
+
+        # Language-scoped: only match files of the same language
+        candidates = [c for c in raw_candidates if _file_language(c) == lang]
 
         if len(candidates) == 1:
             pairs.add((source, candidates[0]))

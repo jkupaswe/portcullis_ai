@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 # ── Column schemas ──────────────────────────────────────────────────────────
 
-NODE_COLS = ["node_id", "name", "kind", "file_path"]
+NODE_COLS = ["node_id", "name", "kind", "file_path", "language"]
 EDGE_COLS = ["source_node_id", "target_node_id", "edge_type", "classification", "line", "import_visible_file"]
 
 
@@ -52,7 +52,8 @@ def export_from_bolt(bolt_uri: str, out_dir: Path) -> Tuple[int, int]:
             # ── Nodes ───────────────────────────────────────────────────
             result = session.run(
                 "MATCH (n) RETURN id(n) AS nid, n.name AS name, "
-                "n.kind AS kind, n.file_path AS file_path "
+                "n.kind AS kind, n.file_path AS file_path, "
+                "n.language AS language "
                 "ORDER BY id(n)"
             )
             with open(nodes_path, "w", newline="") as f:
@@ -65,6 +66,7 @@ def export_from_bolt(bolt_uri: str, out_dir: Path) -> Tuple[int, int]:
                             "name": rec["name"] or "",
                             "kind": rec["kind"] or "",
                             "file_path": rec["file_path"] or "",
+                            "language": rec["language"] or "",
                         }
                     )
                     node_count += 1
@@ -189,6 +191,7 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
                     "name": node.name,
                     "kind": node.kind,
                     "file_path": node.file_path,
+                    "language": node.language,
                 }
             )
 
@@ -233,6 +236,7 @@ def export_from_parse(repo_path: Path, out_dir: Path) -> Tuple[int, int]:
                         "name": imp.module.rsplit(".", 1)[-1] if imp.module else "",
                         "kind": "MODULE",
                         "file_path": "",
+                        "language": imp.language,
                     }
                 )
         edges.append((src_id, tgt_id, "IMPORTS", None, "", ""))

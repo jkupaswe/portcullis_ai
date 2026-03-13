@@ -40,6 +40,9 @@ from portcullis_engine.tree_sitter_parser import TreeSitterParser
 
 logger = logging.getLogger(__name__)
 
+# Extensions that indicate TypeScript/JavaScript project files
+_TS_EXTENSIONS = frozenset({".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs"})
+
 
 class EngineOrchestrator:
     """Coordinate the end-to-end code analysis pipeline."""
@@ -92,19 +95,58 @@ class EngineOrchestrator:
 
         # ── Step 1: Parse with Tree-sitter and SCIP ───────────────────
         logger.info("── Step 1/6: Parsing source code ──")
-        ts_parser = TreeSitterParser()
-        code_nodes, import_nodes = ts_parser.parse_directory(repo, repo)
-        logger.info(
-            "Tree-sitter: %d code nodes, %d import records",
-            len(code_nodes),
-            len(import_nodes),
-        )
+        languages = self._detect_languages(repo)
+        logger.info("Detected languages: %s", ", ".join(sorted(languages)) or "none")
 
-        scip = SCIPParser(repo)
-        scip_available = scip.run_indexer()
-        scip_symbols, scip_occurrences, scip_rels = [], [], []
-        if scip_available:
-            scip_symbols, scip_occurrences, scip_rels = scip.parse_index()
+        code_nodes = []
+        import_nodes = []
+        scip_symbols = []
+        scip_occurrences = []
+        scip_rels = []
+        scip_available = False
+
+        if "python" in languages:
+            py_parser = TreeSitterParser()
+            py_nodes, py_imports = py_parser.parse_directory(repo, repo)
+            code_nodes.extend(py_nodes)
+            import_nodes.extend(py_imports)
+            logger.info(
+                "Tree-sitter (Python): %d code nodes, %d import records",
+                len(py_nodes), len(py_imports),
+            )
+
+            scip_py = SCIPParser(repo, language="python")
+            if scip_py.run_indexer():
+                syms, occs, rels = scip_py.parse_index()
+                scip_symbols.extend(syms)
+                scip_occurrences.extend(occs)
+                scip_rels.extend(rels)
+                scip_available = True
+
+        if "typescript" in languages:
+            from portcullis_engine.tree_sitter_parser_ts import TreeSitterParserTS
+
+            ts_parser = TreeSitterParserTS()
+            ts_nodes, ts_imports = ts_parser.parse_directory(repo, repo)
+            code_nodes.extend(ts_nodes)
+            import_nodes.extend(ts_imports)
+            logger.info(
+                "Tree-sitter (TypeScript): %d code nodes, %d import records",
+                len(ts_nodes), len(ts_imports),
+            )
+
+            scip_ts = SCIPParser(repo, language="typescript")
+            if scip_ts.run_indexer():
+                syms, occs, rels = scip_ts.parse_index()
+                scip_symbols.extend(syms)
+                scip_occurrences.extend(occs)
+                scip_rels.extend(rels)
+                scip_available = True
+
+        logger.info(
+            "Total: %d code nodes, %d import records",
+            len(code_nodes), len(import_nodes),
+        )
 
         # ── Step 2: Start Memgraph ────────────────────────────────────
         logger.info("── Step 2/6: Starting Memgraph ──")
@@ -138,6 +180,9 @@ class EngineOrchestrator:
 
                 stats = ingester.get_stats()
                 logger.info("Graph: %d nodes, %d edges", stats["nodes"], stats["edges"])
+
+                # ── Post-ingestion health check ───────────────────────
+                self._health_check(stats, scip_available)
 
                 # ── Step 4: Snapshot ──────────────────────────────────
                 logger.info("── Step 4/6: Creating snapshot ──")
@@ -177,6 +222,7 @@ class EngineOrchestrator:
 
             # ── Step 7: Ontology check ────────────────────────────────
             ontology_path = repo / "portcullis.ontology.yaml"
+            ontology_existed = ontology_path.exists()
 
             if not ontology_path.exists():
                 api_key = os.environ.get("ANTHROPIC_API_KEY")
@@ -264,6 +310,27 @@ class EngineOrchestrator:
                     "layer_dist": layer_dist,
                     "zero_cells": zero_cells,
                 }
+
+                # ── Step 8b: Dashboard payload ──────────────────────
+                try:
+                    from ontology.dashboard_export import export_dashboard_payload
+                    export_dashboard_payload(
+                        repo_name=repo_name,
+                        languages=languages,
+                        config=config,
+                        classified=classified,
+                        dep_edges=dep_edges,
+                        violations=violations,
+                        matrix=matrix,
+                        vs=vs,
+                        layer_dist=layer_dist,
+                        ontology_source="handcrafted" if ontology_existed else "llm_generated",
+                        output_path=csv_dir / "dashboard_payload.json",
+                    )
+                    logger.info("Dashboard payload → %s", csv_dir / "dashboard_payload.json")
+                except Exception as exc:
+                    logger.warning("Dashboard export failed (non-critical): %s", exc)
+
             except Exception as exc:
                 logger.warning("Ontology evaluation failed (non-critical): %s", exc)
 
@@ -372,6 +439,72 @@ class EngineOrchestrator:
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _detect_languages(repo: Path) -> set[str]:
+        """Detect which languages are present in the repository.
+
+        Uses a single ``os.walk()`` scan:
+        - Python is enabled if any ``*.py`` file is found.
+        - TypeScript is enabled if ``package.json`` exists in the repo
+          or any subdirectory.
+
+        Skips common non-source directories for performance.
+        """
+        skip_dirs = {
+            "node_modules", ".git", "__pycache__", ".tox",
+            ".mypy_cache", "dist", "build", ".next", "coverage",
+        }
+        found_python = False
+        found_typescript = False
+
+        for dirpath, dirnames, filenames in os.walk(repo):
+            # Prune skip directories in-place
+            dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+
+            for name in filenames:
+                if not found_python and name.endswith(".py"):
+                    found_python = True
+                if not found_typescript and name == "package.json":
+                    found_typescript = True
+
+            # Early exit if both found
+            if found_python and found_typescript:
+                break
+
+        languages: set[str] = set()
+        if found_python:
+            languages.add("python")
+        if found_typescript:
+            languages.add("typescript")
+        return languages
+
+    @staticmethod
+    def _health_check(stats: dict[str, int], scip_available: bool) -> None:
+        """Validate post-ingestion graph state and warn if analysis may be incomplete."""
+        warnings: list[str] = []
+
+        if stats["nodes"] == 0:
+            warnings.append("Graph contains 0 nodes — parsing may have failed.")
+        if stats["edges"] == 0 and stats["nodes"] > 1:
+            warnings.append(
+                "Graph contains 0 edges — import/containment resolution may have failed."
+            )
+        if scip_available and stats.get("enriched_edges", 0) == 0:
+            warnings.append(
+                "SCIP ran but produced 0 enriched reference edges — "
+                "cross-file dependency analysis may be incomplete."
+            )
+
+        if warnings:
+            logger.warning("═══ POST-INGESTION HEALTH CHECK ═══")
+            for w in warnings:
+                logger.warning("  ⚠ %s", w)
+            logger.warning(
+                "Analysis will continue, but results may be incomplete. "
+                "Review the warnings above."
+            )
+            logger.warning("════════════════════════════════════")
 
     def _resolve_repo(self) -> Path:
         """Return the path to the repository to analyse."""

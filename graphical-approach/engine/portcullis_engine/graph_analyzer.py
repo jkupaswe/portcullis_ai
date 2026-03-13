@@ -16,6 +16,20 @@ from neo4j import GraphDatabase, Driver  # type: ignore[import-untyped]
 logger = logging.getLogger(__name__)
 
 
+def _sanitize_mage_value(value: Any) -> Any:
+    """Clean MAGE graph_analyzer values for report display.
+
+    Memgraph serialises ``mgp.Vertex`` objects to their ``repr()``
+    before sending them over Bolt, so they arrive as strings like
+    ``[(<mgp.Vertex object at 0x…>, 52), …]``.  Detect these and
+    replace them so CTO-facing reports never show implementation
+    internals.
+    """
+    if isinstance(value, str) and "<mgp.Vertex object" in value:
+        return "(see Degree Centrality table)"
+    return value
+
+
 # ---------------------------------------------------------------------------
 # Result data classes
 # ---------------------------------------------------------------------------
@@ -534,7 +548,9 @@ class GraphAnalyzer:
         try:
             with self._driver.session() as s:
                 for rec in s.run(query):
-                    results.graph_properties[rec["name"]] = rec["value"]
+                    results.graph_properties[rec["name"]] = _sanitize_mage_value(
+                        rec["value"]
+                    )
             logger.info("Graph analyzer: %d properties", len(results.graph_properties))
         except Exception as exc:
             logger.debug("graph_analyzer not available: %s", exc)

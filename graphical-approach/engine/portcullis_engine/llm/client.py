@@ -35,7 +35,7 @@ def call_claude(prompt: str, system: str = "", max_tokens: int = 8192) -> str:
     message = client.messages.create(
         model="claude-sonnet-4-6",
         max_tokens=max_tokens,
-        temperature=0,
+        temperature=0.3,
         system=system if system else "",
         messages=[{"role": "user", "content": prompt}],
     )

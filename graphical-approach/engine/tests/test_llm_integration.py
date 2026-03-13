@@ -51,7 +51,7 @@ class TestClient:
         mock_anthropic.return_value.messages.create.assert_called_once_with(
             model="claude-sonnet-4-6",
             max_tokens=1024,
-            temperature=0,
+            temperature=0.3,
             system="test system",
             messages=[{"role": "user", "content": "test prompt"}],
         )
