@@ -1,0 +1,167 @@
+project: landing-age-frontend
+description: >
+  Next.js 16 landing page + dashboard for Offerletr.
+  App Router architecture with server/client component boundary.
+
+exclude_patterns:
+  - "node_modules/"
+  - ".next/"
+  - "dist/"
+  - "build/"
+  - "public/"
+
+# ── Layer Classification ──────────────────────────────────────────────────
+# Ordered most-specific first — classifier uses first match.
+layer_rules:
+  # API routes (server-only handlers) — must come before generic src/app/
+  - pattern: "frontend-ci-cd/frontend/src/app/api/"
+    layer: api
+
+  # Next.js pages and layouts (route entry points)
+  - pattern: "frontend-ci-cd/frontend/src/app/"
+    layer: pages
+
+  # Landing page presentation components
+  - pattern: "frontend-ci-cd/frontend/src/components/landing/"
+    layer: landing
+
+  # Dashboard presentation components (currently disabled / commented out)
+  - pattern: "frontend-ci-cd/frontend/src/components/dashboard/"
+    layer: dashboard
+
+  # Static assets (fonts, images)
+  - pattern: "frontend-ci-cd/frontend/src/fonts/"
+    layer: infrastructure
+
+  # Catch-all for anything else under src/
+  - pattern: "frontend-ci-cd/frontend/src/"
+    layer: unclassified
+
+# ── Role Classification ───────────────────────────────────────────────────
+# Assigns semantic roles to nodes based on name patterns + kind.
+# Guards: kind filter prevents misclassification of imports/variables.
+role_rules:
+  # Section components — the main content blocks of the landing page
+  - name_contains: "section"
+    kind: FUNCTION
+    role: presentational
+
+  # Layout elements — header, footer, nav
+  - name_contains: "header"
+    kind: FUNCTION
+    role: layout_element
+
+  - name_contains: "footer"
+    kind: FUNCTION
+    role: layout_element
+
+  - name_contains: "nav"
+    kind: FUNCTION
+    role: layout_element
+
+  # Animation utility — FadeIn shared component
+  - name_contains: "fade"
+    kind: FUNCTION
+    role: animation_utility
+
+  # Route handler (API endpoint)
+  - name_contains: "route"
+    kind: FUNCTION
+    role: api_handler
+
+  # Page components (Next.js page entry points)
+  - name_contains: "page"
+    kind: FUNCTION
+    role: page_entry
+
+# ── Deny Rules ────────────────────────────────────────────────────────────
+# Architectural boundaries that should never be crossed.
+deny_rules:
+  # Dashboard ↔ Landing isolation — these are independent product surfaces
+  - from_layer: dashboard
+    to_layer: landing
+    severity: error
+    message: "Dashboard must not depend on landing page components"
+
+  - from_layer: landing
+    to_layer: dashboard
+    severity: error
+    message: "Landing page must not depend on dashboard components"
+
+  # API routes are server-side — must not import UI components
+  - from_layer: api
+    to_layer: landing
+    severity: error
+    message: "API routes must not import UI components"
+
+  - from_layer: api
+    to_layer: dashboard
+    severity: error
+    message: "API routes must not import UI components"
+
+  # Infrastructure (fonts/assets) should not depend on anything
+  - from_layer: infrastructure
+    to_layer: landing
+    severity: error
+    message: "Infrastructure should not depend on UI components"
+
+  - from_layer: infrastructure
+    to_layer: dashboard
+    severity: error
+    message: "Infrastructure should not depend on UI components"
+
+  - from_layer: infrastructure
+    to_layer: pages
+    severity: error
+    message: "Infrastructure should not depend on pages"
+
+  - from_layer: infrastructure
+    to_layer: api
+    severity: error
+    message: "Infrastructure should not depend on API routes"
+
+  # Pages should not directly import API route modules
+  # (API routes are called via fetch at runtime, not imported)
+  - from_layer: pages
+    to_layer: api
+    severity: warning
+    message: "Pages should call API routes via fetch, not import them directly"
+
+  # Dashboard should not bypass to API routes either
+  - from_layer: dashboard
+    to_layer: api
+    severity: warning
+    message: "Dashboard should call API routes via fetch, not import them directly"
+
+# ── Threshold Rules ───────────────────────────────────────────────────────
+# Fan-out limits to detect god-modules and excessive coupling.
+threshold_rules:
+  - name: cross_layer_fan_out
+    per: module
+    max: 10
+    severity: warning
+    message: "Module has excessive cross-layer fan-out"
+    exclude_edge_types: ["IMPORTS", "IMPORT"]
+    layer_overrides:
+      pages: 15        # Pages compose many components — higher threshold
+      api: 5           # API routes should have minimal dependencies
+      landing: 8       # Landing sections import fade-in + images
+      dashboard: 8
+
+# ── Role Expectation Rules ────────────────────────────────────────────────
+# Structural expectations based on assigned roles.
+role_expectation_rules:
+  # Animation utility should not accumulate business dependencies
+  - role: animation_utility
+    max_out_degree: 3
+    message: "Animation utility accumulating too many dependencies"
+
+  # API handlers should not reach into persistence or UI
+  - role: api_handler
+    max_direct_persistence_edges: 0
+    message: "API handler should not access persistence directly"
+
+  # Presentational components should have bounded coupling
+  - role: presentational
+    max_out_degree: 8
+    message: "Presentational component has too many outbound dependencies"

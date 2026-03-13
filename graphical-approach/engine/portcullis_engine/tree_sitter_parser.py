@@ -51,6 +51,8 @@ class CodeNode:
     scip_symbol: Optional[str] = None
     # True for nodes that live inside test files or are test-related
     is_test: bool = False
+    # Language identifier for cross-language segregation
+    language: str = "python"
 
 
 @dataclass
@@ -62,6 +64,8 @@ class ImportNode:
     names: List[str]  # e.g. ["join", "exists"]  (empty for bare ``import x``)
     alias: Optional[str] = None
     line: int = 0
+    # Language identifier for cross-language segregation
+    language: str = "python"
 
 
 # ---------------------------------------------------------------------------

@@ -1,8 +1,9 @@
-"""Tests for resolve_import_visible_file and build_import_path_pairs."""
+"""Tests for resolve_import_visible_file, build_import_path_pairs, and TS import resolution."""
 
 import pytest
 
 from portcullis_engine.enrichment.import_visibility import (
+    _resolve_ts_relative_import,
     build_import_path_pairs,
     resolve_import_visible_file,
 )
@@ -264,3 +265,125 @@ class TestResolveWithImportPathPairs:
         )
         # Direct import in SCIP takes precedence
         assert result is None
+
+
+# ---------------------------------------------------------------------------
+# TypeScript relative import resolution
+# ---------------------------------------------------------------------------
+
+class TestResolveTsRelativeImport:
+    """Verify _resolve_ts_relative_import for TS/JS relative imports."""
+
+    def test_relative_ts_file(self):
+        """``./utils/helpers`` → tries helpers.ts first."""
+        all_files = {"src/services/api.ts", "src/services/utils/helpers.ts"}
+        result = _resolve_ts_relative_import(
+            "src/services/api.ts", "./utils/helpers", all_files,
+        )
+        assert result == "src/services/utils/helpers.ts"
+
+    def test_relative_tsx_file(self):
+        """``./Button`` → resolves to .tsx when .ts is not present."""
+        all_files = {"src/components/App.tsx", "src/components/Button.tsx"}
+        result = _resolve_ts_relative_import(
+            "src/components/App.tsx", "./Button", all_files,
+        )
+        assert result == "src/components/Button.tsx"
+
+    def test_relative_parent_dir(self):
+        """``../config`` → resolves up one directory."""
+        all_files = {"src/config.ts", "src/services/api.ts"}
+        result = _resolve_ts_relative_import(
+            "src/services/api.ts", "../config", all_files,
+        )
+        assert result == "src/config.ts"
+
+    def test_relative_index_barrel(self):
+        """``./utils`` → resolves to utils/index.ts barrel."""
+        all_files = {
+            "src/services/api.ts",
+            "src/services/utils/index.ts",
+            "src/services/utils/helpers.ts",
+        }
+        result = _resolve_ts_relative_import(
+            "src/services/api.ts", "./utils", all_files,
+        )
+        assert result == "src/services/utils/index.ts"
+
+    def test_relative_index_tsx_barrel(self):
+        """``./components`` → resolves to components/index.tsx barrel."""
+        all_files = {
+            "src/app.ts",
+            "src/components/index.tsx",
+        }
+        result = _resolve_ts_relative_import(
+            "src/app.ts", "./components", all_files,
+        )
+        assert result == "src/components/index.tsx"
+
+    def test_bare_specifier_returns_none(self):
+        """Non-relative imports (bare specifiers) return None."""
+        all_files = {"src/app.ts"}
+        result = _resolve_ts_relative_import(
+            "src/app.ts", "lodash", all_files,
+        )
+        assert result is None
+
+    def test_not_found_returns_none(self):
+        """Relative import that doesn't match any file returns None."""
+        all_files = {"src/app.ts"}
+        result = _resolve_ts_relative_import(
+            "src/app.ts", "./nonexistent", all_files,
+        )
+        assert result is None
+
+    def test_js_extension_resolved(self):
+        """``./worker`` → resolves to .js file."""
+        all_files = {"src/app.ts", "src/worker.js"}
+        result = _resolve_ts_relative_import(
+            "src/app.ts", "./worker", all_files,
+        )
+        assert result == "src/worker.js"
+
+
+# ---------------------------------------------------------------------------
+# Language segregation in build_import_path_pairs
+# ---------------------------------------------------------------------------
+
+class TestLanguageSegregation:
+    """Verify that Python and TypeScript imports don't cross-resolve."""
+
+    def _imp(self, file_path, module, names=None, language="python"):
+        return ImportNode(
+            file_path=file_path,
+            module=module,
+            names=names or [],
+            line=1,
+            language=language,
+        )
+
+    def test_python_import_resolves_to_python(self):
+        """Python import only matches .py files."""
+        all_files = {"proj/utils.py", "proj/utils.ts", "proj/app.py"}
+        import_nodes = [self._imp("proj/app.py", "utils", ["X"], language="python")]
+        pairs = build_import_path_pairs(import_nodes, all_files)
+        assert ("proj/app.py", "proj/utils.py") in pairs
+        assert ("proj/app.py", "proj/utils.ts") not in pairs
+
+    def test_ts_import_resolves_to_ts(self):
+        """TypeScript import only matches .ts files."""
+        all_files = {"proj/utils.py", "proj/utils.ts", "proj/app.ts"}
+        import_nodes = [self._imp("proj/app.ts", "utils", ["X"], language="typescript")]
+        pairs = build_import_path_pairs(import_nodes, all_files)
+        assert ("proj/app.ts", "proj/utils.ts") in pairs
+        assert ("proj/app.ts", "proj/utils.py") not in pairs
+
+    def test_ts_relative_import_resolves(self):
+        """TypeScript relative import uses TS resolution (extension probing)."""
+        all_files = {"src/services/api.ts", "src/services/utils/helpers.ts"}
+        import_nodes = [self._imp(
+            "src/services/api.ts", "./utils/helpers", ["X"],
+            language="typescript",
+        )]
+        pairs = build_import_path_pairs(import_nodes, all_files)
+        assert ("src/services/api.ts", "src/services/utils/helpers.ts") in pairs

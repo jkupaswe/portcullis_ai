@@ -1,0 +1,326 @@
+project: optimize_ai
+description: >
+  AI code compression and optimization tool. Compresses Python source
+  into a compact CAI format before sending to LLMs (reducing token usage
+  50-90%), then decompresses the LLM response back to valid Python.
+  Pipeline: input integrations → compression engine → output translator.
+
+# Exclude patterns use startswith matching (not globs).
+exclude_patterns:
+  # Test directories
+  - "tests/"
+  - "input_optimizer/tests/"
+  - "input_optimizer/samples/"
+  # Docs, examples, scripts, tools
+  - "docs/"
+  - "examples/"
+  - "scripts/"
+  - "tools/"
+  # Root-level test/benchmark/validation/demo scripts
+  - "test_"
+  - "benchmark_"
+  - "comprehensive_"
+  - "verify_"
+  - "validate_"
+  - "performance_"
+  - "output_translator_benchmark"
+  - "translate_sudo_lang"
+  - "setup.py"
+  # Static assets
+  - "static/"
+  # Integration test/demo/fixture files co-located with production code
+  - "integrations/claude_wrapper/test_"
+  - "integrations/claude_wrapper/comprehensive_"
+  - "integrations/claude_wrapper/e2e_demo"
+  - "integrations/claude_wrapper/live_demo"
+  - "integrations/claude_wrapper/buggy_ecommerce"
+  - "integrations/vscode/demo_"
+  - "integrations/vscode/test_"
+  - "integrations/vscode/validate_"
+  - "integrations/vscode/integration_test"
+
+# ── Layer Classification ──────────────────────────────────────────────────
+# Architecture (bottom → top):
+#
+#   infrastructure  — shared config, utilities, logging, metrics, caching,
+#                     error handling, session management
+#   engine          — core compression algorithms (CAI3, waterfall, minifier,
+#                     FLOW language, semantic compression, source mapping)
+#   translation     — output reconstruction (CAI→Python translator,
+#                     pattern→AST translator, semantic validator)
+#   adapter         — platform-specific input/output adapters for IDE
+#                     integrations (Claude Code, VS Code, Cursor)
+#   orchestration   — end-to-end integration orchestrators that wire the
+#                     full pipeline (Claude proxy, CAI3 interface)
+#   interface       — entry points: HTTP API, CLI, monitoring dashboard
+#
+# Key architectural insight: `input_optimizer/integrations/` and
+# `output_translator/integrations/` are lightweight port adapters (adapter
+# layer). Top-level `integrations/claude_wrapper/` is a full pipeline
+# orchestrator that wires engine + translator + Claude API (orchestration).
+layer_rules:
+  # ── infrastructure: shared utilities and configuration ──────────────────
+  - pattern: "core/"
+    layer: infrastructure
+
+  - pattern: "config/"
+    layer: infrastructure
+
+  - pattern: "utils/"
+    layer: infrastructure
+
+  # ── engine: core compression and optimization algorithms ────────────────
+  # The engine sub-packages (cai/, mapping/, translators/) are engine-internal.
+  - pattern: "input_optimizer/engine/"
+    layer: engine
+
+  # ── translation: output reconstruction core logic ───────────────────────
+  # Decompresses CAI format back to valid Python. Independent of engine.
+  - pattern: "output_translator/core/"
+    layer: translation
+
+  # ── adapter: platform-specific input/output port adapters ───────────────
+  - pattern: "input_optimizer/integrations/"
+    layer: adapter
+
+  - pattern: "output_translator/integrations/"
+    layer: adapter
+
+  # ── orchestration: full end-to-end integration orchestrators ────────────
+  # These wire together engine + translator + external APIs.
+  # Must be listed BEFORE the generic `integrations/` catch-all.
+  - pattern: "integrations/claude_wrapper/"
+    layer: orchestration
+
+  - pattern: "integrations/cursor/"
+    layer: orchestration
+
+  - pattern: "integrations/vscode/"
+    layer: orchestration
+
+  - pattern: "integrations/"
+    layer: orchestration
+
+  # ── interface: HTTP API, CLI, and monitoring entry points ───────────────
+  - pattern: "app.py"
+    layer: interface
+
+  - pattern: "start_server.py"
+    layer: interface
+
+  - pattern: "monitor.py"
+    layer: interface
+
+  - pattern: "monitoring/"
+    layer: interface
+
+  - pattern: "cli/"
+    layer: interface
+
+# ── Role Classification ───────────────────────────────────────────────────
+# Ordered most-specific first — classifier uses first-match-wins.
+role_rules:
+  # Compression domain
+  - name_contains: "WaterfallCompressor"
+    kind: CLASS
+    role: compressor
+
+  - name_contains: "Compressor"
+    kind: CLASS
+    role: compressor
+
+  - name_contains: "Minifier"
+    kind: CLASS
+    role: compressor
+
+  - name_contains: "FLOWCompiler"
+    kind: CLASS
+    role: compiler
+
+  # Translation domain
+  - name_contains: "Translator"
+    kind: CLASS
+    role: translator
+
+  - name_contains: "Transformer"
+    kind: CLASS
+    role: transformer
+
+  - name_contains: "Reconstructor"
+    kind: CLASS
+    role: translator
+
+  # Parsing
+  - name_contains: "Parser"
+    kind: CLASS
+    role: parser
+
+  - name_contains: "Lexer"
+    kind: CLASS
+    role: parser
+
+  - name_contains: "Tokenizer"
+    kind: CLASS
+    role: parser
+
+  # Validation
+  - name_contains: "Validator"
+    kind: CLASS
+    role: validator
+
+  - name_contains: "Fixer"
+    kind: CLASS
+    role: validator
+
+  # Integration / proxy
+  - name_contains: "Proxy"
+    kind: CLASS
+    role: proxy
+
+  - name_contains: "Integration"
+    kind: CLASS
+    role: integration_adapter
+
+  - name_contains: "Provider"
+    kind: CLASS
+    role: provider
+
+  - name_contains: "Handler"
+    kind: CLASS
+    role: handler
+
+  # Infrastructure
+  - name_contains: "Manager"
+    kind: CLASS
+    role: manager
+
+  - name_contains: "Collector"
+    kind: CLASS
+    role: collector
+
+  - name_contains: "Logger"
+    kind: CLASS
+    role: logger
+
+  - name_contains: "Resolver"
+    kind: CLASS
+    role: resolver
+
+  # Data types
+  - name_contains: "Config"
+    kind: CLASS
+    role: config
+
+# ── Deny Rules ────────────────────────────────────────────────────────────
+# Architectural boundaries — lower layers must not depend on higher layers.
+deny_rules:
+  # infrastructure must not depend on any higher layer
+  - from_layer: infrastructure
+    to_layer: engine
+    severity: error
+    message: "Infrastructure must not depend on engine layer."
+
+  - from_layer: infrastructure
+    to_layer: translation
+    severity: error
+    message: "Infrastructure must not depend on translation layer."
+
+  - from_layer: infrastructure
+    to_layer: adapter
+    severity: error
+    message: "Infrastructure must not depend on adapter layer."
+
+  - from_layer: infrastructure
+    to_layer: orchestration
+    severity: error
+    message: "Infrastructure must not depend on orchestration layer."
+
+  - from_layer: infrastructure
+    to_layer: interface
+    severity: error
+    message: "Infrastructure must not depend on interface layer."
+
+  # engine must not depend on adapter, orchestration, or interface
+  - from_layer: engine
+    to_layer: adapter
+    severity: warning
+    message: "Engine should not depend on adapter layer; use abstractions."
+
+  - from_layer: engine
+    to_layer: orchestration
+    severity: error
+    message: "Engine must not depend on orchestration layer."
+
+  - from_layer: engine
+    to_layer: interface
+    severity: error
+    message: "Engine must not depend on interface layer."
+
+  # translation must not depend on adapter, orchestration, or interface
+  - from_layer: translation
+    to_layer: adapter
+    severity: warning
+    message: "Translation core should not depend on adapter layer."
+
+  - from_layer: translation
+    to_layer: orchestration
+    severity: error
+    message: "Translation core must not depend on orchestration layer."
+
+  - from_layer: translation
+    to_layer: interface
+    severity: error
+    message: "Translation core must not depend on interface layer."
+
+  # adapter must not depend on orchestration or interface
+  - from_layer: adapter
+    to_layer: orchestration
+    severity: warning
+    message: "Adapter layer should not depend on orchestration layer."
+
+  - from_layer: adapter
+    to_layer: interface
+    severity: error
+    message: "Adapter layer must not depend on interface layer."
+
+  # orchestration must not depend on interface
+  - from_layer: orchestration
+    to_layer: interface
+    severity: warning
+    message: "Orchestration should not depend on interface entry points."
+
+# ── Threshold Rules ───────────────────────────────────────────────────────
+threshold_rules:
+  - name: cross_layer_fan_out
+    per: module
+    max: 8
+    severity: warning
+    message: "Module has excessive cross-layer fan-out."
+    exclude_edge_types: ["IMPORTS", "IMPORT"]
+    layer_overrides:
+      interface: 15
+      orchestration: 12
+      adapter: 10
+      infrastructure: 4
+
+# ── Role Expectation Rules ────────────────────────────────────────────────
+role_expectation_rules:
+  - role: compressor
+    max_out_degree: 15
+    message: "Compressor classes orchestrate multi-stage compression; keep coupling bounded."
+
+  - role: validator
+    max_out_degree: 5
+    message: "Validators should have focused, limited dependencies."
+
+  - role: logger
+    max_out_degree: 4
+    message: "Logger classes should have minimal dependencies."
+
+  - role: collector
+    max_out_degree: 5
+    message: "Metrics collectors should have limited cross-layer dependencies."
+
+  - role: parser
+    max_out_degree: 6
+    message: "Parser classes should depend on data types and other parsers only."
