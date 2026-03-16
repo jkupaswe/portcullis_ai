@@ -104,6 +104,56 @@ class TestImports:
         from portcullis_engine import graph_analyzer
         from portcullis_engine import report_writer
 
+    def test_ts_parser_importable(self):
+        """TypeScript parser module should import without error."""
+        from portcullis_engine import tree_sitter_parser_ts
+
     def test_version(self):
         import portcullis_engine
         assert portcullis_engine.__version__ == "0.1.0"
+
+
+# ---------------------------------------------------------------------------
+# _detect_languages()
+# ---------------------------------------------------------------------------
+
+class TestDetectLanguages:
+
+    def test_empty_dir(self, tmp_path: Path):
+        langs = EngineOrchestrator._detect_languages(tmp_path)
+        assert langs == set()
+
+    def test_python_only(self, tmp_path: Path):
+        (tmp_path / "main.py").write_text("print('hello')")
+        langs = EngineOrchestrator._detect_languages(tmp_path)
+        assert langs == {"python"}
+
+    def test_typescript_only(self, tmp_path: Path):
+        (tmp_path / "package.json").write_text('{"name": "app"}')
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "index.ts").write_text("export default {}")
+        langs = EngineOrchestrator._detect_languages(tmp_path)
+        assert langs == {"typescript"}
+
+    def test_mixed_languages(self, tmp_path: Path):
+        (tmp_path / "main.py").write_text("print('hello')")
+        (tmp_path / "package.json").write_text('{"name": "app"}')
+        langs = EngineOrchestrator._detect_languages(tmp_path)
+        assert langs == {"python", "typescript"}
+
+    def test_package_json_in_subdirectory(self, tmp_path: Path):
+        """package.json in a subdirectory triggers TypeScript detection."""
+        sub = tmp_path / "frontend"
+        sub.mkdir()
+        (sub / "package.json").write_text('{"name": "frontend"}')
+        langs = EngineOrchestrator._detect_languages(tmp_path)
+        assert "typescript" in langs
+
+    def test_node_modules_skipped(self, tmp_path: Path):
+        """package.json inside node_modules should not trigger detection."""
+        nm = tmp_path / "node_modules" / "lodash"
+        nm.mkdir(parents=True)
+        (nm / "package.json").write_text('{"name": "lodash"}')
+        langs = EngineOrchestrator._detect_languages(tmp_path)
+        # No .py files either
+        assert langs == set()

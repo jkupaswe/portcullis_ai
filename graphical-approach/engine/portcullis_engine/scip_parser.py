@@ -1,13 +1,14 @@
-"""SCIP index parser for Python code.
+"""SCIP index parser for Python and TypeScript code.
 
-Runs ``scip-python`` against the repository, reads the resulting
-``index.scip`` protobuf, and extracts cross-file symbol relationships
-(definitions, references, implementations) that Tree-sitter alone
-cannot resolve.
+Runs ``scip-python`` or ``scip-typescript`` against the repository,
+reads the resulting ``index.scip`` protobuf, and extracts cross-file
+symbol relationships (definitions, references, implementations) that
+Tree-sitter alone cannot resolve.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
@@ -17,6 +18,21 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
+
+# Supported languages and their SCIP indexer binaries
+INDEXER_CONFIG: Dict[str, Dict[str, str]] = {
+    "python": {
+        "binary": "scip-python",
+        "install_hint": "npm install -g @sourcegraph/scip-python",
+    },
+    "typescript": {
+        "binary": "scip-typescript",
+        "install_hint": "npm install -g @anthropic-ai/scip-typescript",
+    },
+}
+
+# SCIP symbol prefixes that map to language="typescript" nodes
+_TS_SCIP_PREFIXES = frozenset({"scip-typescript npm", "scip-javascript npm"})
 
 
 # ---------------------------------------------------------------------------
@@ -62,41 +78,43 @@ class SCIPOccurrence:
 # ---------------------------------------------------------------------------
 
 class SCIPParser:
-    """Run scip-python and parse the resulting index."""
+    """Run a SCIP indexer (scip-python or scip-typescript) and parse the result."""
 
     SCIP_OUTPUT = "index.scip"
 
-    def __init__(self, repo_path: Path) -> None:
+    def __init__(self, repo_path: Path, language: str = "python") -> None:
         self.repo_path = repo_path
+        self.language = language
         self._index_data: Optional[object] = None
+        self._package_name: Optional[str] = None
 
     # ------ public ---------------------------------------------------------
 
     def run_indexer(self) -> bool:
-        """Execute ``scip-python`` against the repository.
+        """Execute the SCIP indexer for the configured language.
 
         Returns True if the indexer ran successfully and produced an output file.
         """
-        scip_python = shutil.which("scip-python")
-        if not scip_python:
+        config = INDEXER_CONFIG.get(self.language)
+        if config is None:
+            logger.warning("No SCIP indexer configured for language %r", self.language)
+            return False
+
+        binary_name = config["binary"]
+        binary_path = shutil.which(binary_name)
+        if not binary_path:
             logger.warning(
-                "scip-python not found on PATH – SCIP cross-file analysis will be "
-                "skipped.  Install via: npm install -g @sourcegraph/scip-python"
+                "%s not found on PATH – SCIP cross-file analysis will be "
+                "skipped for %s.  Install via: %s",
+                binary_name, self.language, config["install_hint"],
             )
             return False
 
-        project_name = self.repo_path.name
-        cmd = [
-            scip_python,
-            "index",
-            ".",
-            "--project-name",
-            project_name,
-            "--project-version",
-            "1.0.0",
-        ]
+        cmd = self._build_indexer_command(binary_path)
 
-        logger.info("Running scip-python indexer (project=%s) …", project_name)
+        logger.info(
+            "Running %s indexer (language=%s) …", binary_name, self.language,
+        )
         try:
             result = subprocess.run(
                 cmd,
@@ -107,14 +125,17 @@ class SCIPParser:
                 env={**os.environ, "NODE_OPTIONS": "--max-old-space-size=4096"},
             )
         except subprocess.TimeoutExpired:
-            logger.error("scip-python timed out after 300 s")
+            logger.error("%s timed out after 300 s", binary_name)
             return False
         except FileNotFoundError:
-            logger.error("scip-python binary not found")
+            logger.error("%s binary not found", binary_name)
             return False
 
         if result.returncode != 0:
-            logger.warning("scip-python exited %d:\n%s", result.returncode, result.stderr[:2000])
+            logger.warning(
+                "%s exited %d:\n%s",
+                binary_name, result.returncode, result.stderr[:2000],
+            )
             # It may still produce a partial index
         index_path = self.repo_path / self.SCIP_OUTPUT
         if not index_path.exists():
@@ -123,6 +144,82 @@ class SCIPParser:
 
         logger.info("SCIP index written to %s (%d bytes)", index_path, index_path.stat().st_size)
         return True
+
+    def _build_indexer_command(self, binary_path: str) -> List[str]:
+        """Build the CLI command for the configured language's SCIP indexer."""
+        if self.language == "python":
+            project_name = self.repo_path.name
+            return [
+                binary_path,
+                "index",
+                ".",
+                "--project-name",
+                project_name,
+                "--project-version",
+                "1.0.0",
+            ]
+        elif self.language == "typescript":
+            return [
+                binary_path,
+                "index",
+                "--infer-tsconfig",
+            ]
+        else:
+            raise ValueError(f"Unsupported language: {self.language}")
+
+    def _get_package_name(self) -> Optional[str]:
+        """Read the project name from package.json (for TS symbol filtering)."""
+        if self._package_name is not None:
+            return self._package_name
+
+        pkg_json = self.repo_path / "package.json"
+        if not pkg_json.exists():
+            return None
+        try:
+            data = json.loads(pkg_json.read_text())
+            self._package_name = data.get("name", "")
+            return self._package_name
+        except (json.JSONDecodeError, OSError):
+            return None
+
+    def is_local_project_symbol(self, symbol_id: str) -> bool:
+        """Return True if the SCIP symbol belongs to the local project.
+
+        For Python: accept ``scip-python python <pkg>`` and ``local ``
+        For TypeScript: accept project's own package name from package.json,
+        reject third-party npm packages and ``@types/`` definitions.
+        """
+        if not symbol_id:
+            return False
+
+        # Local symbols (used by both languages)
+        if symbol_id.startswith("local "):
+            return True
+
+        if self.language == "python":
+            return symbol_id.startswith("scip-python python")
+
+        if self.language == "typescript":
+            # Accept scip-typescript/scip-javascript with the project's package name
+            pkg_name = self._get_package_name()
+            for prefix in _TS_SCIP_PREFIXES:
+                if symbol_id.startswith(prefix):
+                    # Reject known third-party markers
+                    remainder = symbol_id[len(prefix):].lstrip()
+                    if remainder.startswith("typescript "):
+                        return False  # TypeScript stdlib
+                    if remainder.startswith("@types/"):
+                        return False  # DefinitelyTyped stubs
+                    # If we have a package name, check it matches
+                    if pkg_name and remainder.startswith(pkg_name):
+                        return True
+                    # If no package name, accept all non-stdlib
+                    if not pkg_name:
+                        return True
+                    return False
+            return False
+
+        return False
 
     def parse_index(self) -> Tuple[List[SCIPSymbolInfo], List[SCIPOccurrence], List[SCIPRelationship]]:
         """Parse ``index.scip`` protobuf and return symbols, occurrences, relationships."""

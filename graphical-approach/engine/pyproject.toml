@@ -16,11 +16,16 @@ authors = [
 dependencies = [
     "tree-sitter>=0.21.0",
     "tree-sitter-python>=0.21.0",
+    "tree-sitter-typescript>=0.21.0",
     "neo4j>=5.0.0",
     "protobuf>=4.21.0",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
+llm = [
+    "anthropic>=0.40.0",
+]
 dev = [
     "pytest>=7.0",
     "pytest-cov",
@@ -31,7 +36,7 @@ dev = [
 portcullis-engine = "portcullis_engine.__main__:main"
 
 [tool.setuptools.packages.find]
-include = ["portcullis_engine*"]
+include = ["portcullis_engine*", "ontology*"]
 
 [tool.ruff]
 line-length = 100

@@ -163,6 +163,14 @@ class TestSCIPParserInit:
         parser = SCIPParser(tmp_path)
         assert parser.repo_path == tmp_path
 
+    def test_init_default_language(self, tmp_path: Path):
+        parser = SCIPParser(tmp_path)
+        assert parser.language == "python"
+
+    def test_init_typescript_language(self, tmp_path: Path):
+        parser = SCIPParser(tmp_path, language="typescript")
+        assert parser.language == "typescript"
+
     def test_parse_index_no_file(self, tmp_path: Path):
         """parse_index() with no index.scip should return empty results."""
         parser = SCIPParser(tmp_path)
@@ -170,3 +178,92 @@ class TestSCIPParserInit:
         assert symbols == []
         assert occurrences == []
         assert relationships == []
+
+
+# ---------------------------------------------------------------------------
+# SCIP command building
+# ---------------------------------------------------------------------------
+
+class TestBuildIndexerCommand:
+
+    def test_python_command(self, tmp_path: Path):
+        parser = SCIPParser(tmp_path, language="python")
+        cmd = parser._build_indexer_command("/usr/bin/scip-python")
+        assert cmd[0] == "/usr/bin/scip-python"
+        assert "index" in cmd
+        assert "--project-name" in cmd
+
+    def test_typescript_command(self, tmp_path: Path):
+        parser = SCIPParser(tmp_path, language="typescript")
+        cmd = parser._build_indexer_command("/usr/bin/scip-typescript")
+        assert cmd[0] == "/usr/bin/scip-typescript"
+        assert "index" in cmd
+        assert "--infer-tsconfig" in cmd
+
+    def test_unsupported_language_raises(self, tmp_path: Path):
+        parser = SCIPParser(tmp_path, language="rust")
+        with pytest.raises(ValueError, match="Unsupported language"):
+            parser._build_indexer_command("/usr/bin/scip-rust")
+
+
+# ---------------------------------------------------------------------------
+# Local project symbol detection
+# ---------------------------------------------------------------------------
+
+class TestIsLocalProjectSymbol:
+
+    def test_python_scip_symbol(self, tmp_path: Path):
+        parser = SCIPParser(tmp_path, language="python")
+        assert parser.is_local_project_symbol(
+            "scip-python python myproject 1.0.0 `module`/Foo#"
+        ) is True
+
+    def test_python_local_symbol(self, tmp_path: Path):
+        parser = SCIPParser(tmp_path, language="python")
+        assert parser.is_local_project_symbol("local 42") is True
+
+    def test_python_empty_symbol(self, tmp_path: Path):
+        parser = SCIPParser(tmp_path, language="python")
+        assert parser.is_local_project_symbol("") is False
+
+    def test_typescript_project_symbol(self, tmp_path: Path):
+        # Create a package.json to set the project name
+        (tmp_path / "package.json").write_text('{"name": "my-app"}')
+        parser = SCIPParser(tmp_path, language="typescript")
+        assert parser.is_local_project_symbol(
+            "scip-typescript npm my-app 1.0.0 `src/utils`/helper()."
+        ) is True
+
+    def test_typescript_rejects_stdlib(self, tmp_path: Path):
+        (tmp_path / "package.json").write_text('{"name": "my-app"}')
+        parser = SCIPParser(tmp_path, language="typescript")
+        assert parser.is_local_project_symbol(
+            "scip-typescript npm typescript 4.9.0 `lib`/Promise#"
+        ) is False
+
+    def test_typescript_rejects_types(self, tmp_path: Path):
+        (tmp_path / "package.json").write_text('{"name": "my-app"}')
+        parser = SCIPParser(tmp_path, language="typescript")
+        assert parser.is_local_project_symbol(
+            "scip-typescript npm @types/node 18.0.0 `globals`/Buffer#"
+        ) is False
+
+    def test_typescript_local_symbol(self, tmp_path: Path):
+        parser = SCIPParser(tmp_path, language="typescript")
+        assert parser.is_local_project_symbol("local 99") is True
+
+    def test_typescript_no_package_json_accepts(self, tmp_path: Path):
+        """Without package.json, accept non-stdlib TS symbols."""
+        parser = SCIPParser(tmp_path, language="typescript")
+        assert parser.is_local_project_symbol(
+            "scip-typescript npm some-project 1.0.0 `src`/Foo#"
+        ) is True
+
+    def test_get_package_name(self, tmp_path: Path):
+        (tmp_path / "package.json").write_text('{"name": "@org/my-lib", "version": "1.0.0"}')
+        parser = SCIPParser(tmp_path, language="typescript")
+        assert parser._get_package_name() == "@org/my-lib"
+
+    def test_get_package_name_missing(self, tmp_path: Path):
+        parser = SCIPParser(tmp_path, language="typescript")
+        assert parser._get_package_name() is None

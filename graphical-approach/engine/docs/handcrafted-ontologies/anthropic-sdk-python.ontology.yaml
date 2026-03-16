@@ -1,0 +1,255 @@
+project: anthropic-python-sdk
+description: "Ontology config for anthropic-python-sdk - Anthropic Python client library"
+
+exclude_patterns:
+  - "examples/"
+  - "scripts/"
+  - "tests/"
+  - "bin/"
+  - ".devcontainer/"
+  - ".github/"
+  # Note: __init__.py and .md files are excluded by the classifier
+  # automatically when they have no meaningful content. The glob patterns
+  # "**/__init__.py" and "**/*.md" do NOT work with startswith matching.
+  - "src/anthropic/_version.py"
+  - "src/anthropic/py.typed"
+
+layer_rules:
+  # Integration adapters for cloud/platform-specific clients (most specific first)
+  - pattern: "src/anthropic/lib/bedrock/"
+    layer: integration
+
+  - pattern: "src/anthropic/lib/vertex/"
+    layer: integration
+
+  - pattern: "src/anthropic/lib/foundry.py"
+    layer: integration
+
+  # External auth helpers (google auth, etc.)
+  - pattern: "src/anthropic/lib/_extras/"
+    layer: integration
+
+  # Streaming helpers and tool runners in lib are service/orchestration layer
+  - pattern: "src/anthropic/lib/streaming/"
+    layer: service
+
+  - pattern: "src/anthropic/lib/tools/"
+    layer: service
+
+  # Resource API surface - these are the interface layer (API entry points for callers)
+  - pattern: "src/anthropic/resources/"
+    layer: interface
+
+  # Type definitions and data contracts - pure schema layer
+  - pattern: "src/anthropic/types/"
+    layer: schema
+
+  # Pagination helpers are schema-adjacent data structures
+  - pattern: "src/anthropic/pagination.py"
+    layer: schema
+
+  # Core models (Pydantic BaseModel wrappers) are schema
+  - pattern: "src/anthropic/_models.py"
+    layer: schema
+
+  # Exceptions/error types are schema
+  - pattern: "src/anthropic/_exceptions.py"
+    layer: schema
+
+  # Constants are infrastructure
+  - pattern: "src/anthropic/_constants.py"
+    layer: infrastructure
+
+  # Internal utility modules
+  - pattern: "src/anthropic/_utils/"
+    layer: infrastructure
+
+  # Compat shims, typing helpers
+  - pattern: "src/anthropic/_compat.py"
+    layer: infrastructure
+
+  - pattern: "src/anthropic/_types.py"
+    layer: infrastructure
+
+  - pattern: "src/anthropic/_qs.py"
+    layer: infrastructure
+
+  - pattern: "src/anthropic/_files.py"
+    layer: infrastructure
+
+  # Decoders are infrastructure-level parsing utilities
+  - pattern: "src/anthropic/_decoders/"
+    layer: infrastructure
+
+  # Streaming core machinery is infrastructure
+  - pattern: "src/anthropic/_streaming.py"
+    layer: infrastructure
+
+  # Response/request handling utilities
+  - pattern: "src/anthropic/_response.py"
+    layer: infrastructure
+
+  - pattern: "src/anthropic/_legacy_response.py"
+    layer: infrastructure
+
+  # Resource base class
+  - pattern: "src/anthropic/_resource.py"
+    layer: infrastructure
+
+  # Base HTTP client machinery
+  - pattern: "src/anthropic/_base_client.py"
+    layer: infrastructure
+
+  # Concrete Anthropic client (composes everything - high fan-out expected)
+  - pattern: "src/anthropic/_client.py"
+    layer: interface
+
+  # lib root files (e.g. _files.py, _stainless_helpers.py)
+  - pattern: "src/anthropic/lib/"
+    layer: infrastructure
+
+  # Tests
+  - pattern: "tests/"
+    layer: test
+
+role_rules:
+  - name_contains: "Client"
+    kind: CLASS
+    role: client_entrypoint
+
+  - name_contains: "Resource"
+    kind: CLASS
+    role: api_resource
+
+  - name_contains: "Param"
+    kind: CLASS
+    role: request_schema
+
+  - name_contains: "Response"
+    kind: CLASS
+    role: response_schema
+
+  - name_contains: "Stream"
+    kind: CLASS
+    role: streaming_handler
+
+  - name_contains: "Decoder"
+    kind: CLASS
+    role: decoder
+
+  - name_contains: "Error"
+    kind: CLASS
+    role: error_type
+
+  - name_contains: "Runner"
+    kind: CLASS
+    role: tool_runner
+
+  - name_contains: "Tool"
+    kind: CLASS
+    role: tool_definition
+
+  - name_contains: "Proxy"
+    kind: CLASS
+    role: proxy
+
+deny_rules:
+  # Schema must not depend on anything above it
+  - from_layer: schema
+    to_layer: interface
+    severity: error
+    message: "Schema/type definitions must not depend on interface (resource) layer"
+
+  - from_layer: schema
+    to_layer: service
+    severity: error
+    message: "Schema/type definitions must not depend on service (streaming/tools) layer"
+
+  - from_layer: schema
+    to_layer: integration
+    severity: error
+    message: "Schema/type definitions must not depend on integration adapters"
+
+  # Infrastructure must not depend on business logic layers
+  - from_layer: infrastructure
+    to_layer: interface
+    severity: error
+    message: "Infrastructure utilities must not depend on interface/resource layer"
+
+  - from_layer: infrastructure
+    to_layer: service
+    severity: warning
+    message: "Infrastructure utilities should not depend on service layer"
+
+  - from_layer: infrastructure
+    to_layer: integration
+    severity: error
+    message: "Infrastructure utilities must not depend on integration adapters"
+
+  # Service layer must not depend on interface layer
+  - from_layer: service
+    to_layer: interface
+    severity: error
+    message: "Service layer (streaming/tools) must not depend on interface/resource layer"
+
+  # Integration adapters must not depend on service layer helpers (they should use infrastructure directly)
+  - from_layer: integration
+    to_layer: service
+    severity: warning
+    message: "Integration adapters should not depend on service layer; depend on infrastructure or schema instead"
+
+  # Integration adapters should not depend on the interface layer
+  - from_layer: integration
+    to_layer: interface
+    severity: warning
+    message: "Integration adapters should not depend on resource interface layer; use base client directly"
+
+threshold_rules:
+  - name: cross_layer_fan_out
+    per: module
+    max: 8
+    severity: warning
+    message: "Module has excessive cross-layer fan-out"
+    exclude_edge_types: ["IMPORTS", "IMPORT"]
+    layer_overrides:
+      # Client entrypoints and integration adapters are composition roots
+      interface: 20
+      integration: 15
+      # Schema modules should be very focused
+      schema: 5
+      # Infrastructure utilities should be self-contained
+      infrastructure: 6
+      test: 30
+
+role_expectation_rules:
+  - role: request_schema
+    max_out_degree: 6
+    message: "Request param schemas should have minimal outbound dependencies (only reference other schema types)"
+
+  - role: response_schema
+    max_out_degree: 6
+    message: "Response schemas should have minimal outbound dependencies"
+
+  - role: error_type
+    max_out_degree: 3
+    message: "Error types should be self-contained with few dependencies"
+
+  - role: proxy
+    max_out_degree: 4
+    message: "Proxy classes should have minimal direct dependencies"
+
+  - role: decoder
+    max_out_degree: 5
+    message: "Decoder classes should be focused with few cross-layer dependencies"
+
+  - role: tool_runner
+    max_out_degree: 10
+    message: "Tool runners orchestrate multiple concerns; keep fan-out bounded"
+
+  - role: streaming_handler
+    max_out_degree: 10
+    message: "Streaming handlers may need broad access; keep fan-out bounded"
+
+  - role: client_entrypoint
+    max_out_degree: 20
+    message: "Client entrypoints are composition roots; excessive fan-out may indicate missing abstractions"

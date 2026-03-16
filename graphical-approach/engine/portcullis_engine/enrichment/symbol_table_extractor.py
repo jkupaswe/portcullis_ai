@@ -181,7 +181,10 @@ class SymbolTableExtractor:
                     lang = Language(mod.language_typescript())
             elif language in ("javascript", "jsx"):
                 import tree_sitter_typescript as mod
-                lang = Language(mod.language_typescript())
+                if language == "jsx":
+                    lang = Language(mod.language_tsx())
+                else:
+                    lang = Language(mod.language_typescript())
             else:
                 return None
 
