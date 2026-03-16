@@ -211,7 +211,7 @@ class EngineOrchestrator:
             logger.info("── Exporting enriched graph to CSV ──")
             csv_dir = self.output_path.parent
             try:
-                from export_graph import export_from_bolt
+                from portcullis_engine.export_graph import export_from_bolt
                 n_csv, e_csv = export_from_bolt(self._memgraph.bolt_uri, csv_dir)
                 logger.info(
                     "Exported %d nodes, %d edges to %s",
