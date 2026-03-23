@@ -6,7 +6,7 @@ import logging
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +21,11 @@ def detect_current_repo() -> Optional[Path]:
     return None
 
 
-def clone_repo(github_repo: str, branch: Optional[str] = None) -> Path:
+def clone_repo(
+    github_repo: str,
+    branch: Optional[str] = None,
+    github_token: Optional[str] = None,
+) -> Path:
     """Clone a GitHub repository into a temporary directory.
 
     Parameters
@@ -30,22 +34,34 @@ def clone_repo(github_repo: str, branch: Optional[str] = None) -> Path:
         owner/name format, e.g. ``"pallets/flask"``.
     branch:
         Branch to checkout after clone.  ``None`` = default branch.
+    github_token:
+        If provided, use token-based authentication for private repos.
+        The URL becomes ``https://x-access-token:<token>@github.com/owner/repo.git``.
 
     Returns
     -------
     Path to the cloned repository root.
     """
-    url = f"https://github.com/{github_repo}.git"
+    if github_token:
+        url = f"https://x-access-token:{github_token}@github.com/{github_repo}.git"
+    else:
+        url = f"https://github.com/{github_repo}.git"
     dest = Path(tempfile.mkdtemp(prefix="portcullis_clone_"))
     cmd = ["git", "clone", "--depth", "1"]
     if branch:
         cmd += ["--branch", branch]
     cmd += [url, str(dest)]
 
-    logger.info("Cloning %s (branch=%s) → %s", url, branch or "default", dest)
+    # Log without token for security
+    log_url = f"https://github.com/{github_repo}.git"
+    logger.info("Cloning %s (branch=%s) → %s", log_url, branch or "default", dest)
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     if result.returncode != 0:
-        raise RuntimeError(f"git clone failed:\n{result.stderr.strip()}")
+        # Strip token from error output
+        stderr = result.stderr.strip()
+        if github_token:
+            stderr = stderr.replace(github_token, "***")
+        raise RuntimeError(f"git clone failed:\n{stderr}")
     return dest
 
 
