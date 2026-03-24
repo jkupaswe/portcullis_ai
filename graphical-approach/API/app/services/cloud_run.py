@@ -63,10 +63,17 @@ def trigger_job(
         request=run_v2.RunJobRequest(name=job_name, overrides=overrides),
     )
 
-    # The operation metadata contains the execution name
-    execution_name = operation.metadata.name  # type: ignore[union-attr]
-    # Extract the execution ID (last segment of the resource name)
-    execution_id = execution_name.rsplit("/", 1)[-1] if execution_name else operation.operation.name
+    # The LRO metadata is an Execution proto populated on creation.
+    metadata = operation.metadata
+    if metadata is None or not metadata.name:
+        raise RuntimeError(
+            "Cloud Run run_job returned no execution metadata. "
+            f"LRO operation: {operation.operation.name}"
+        )
+
+    # Execution name format:
+    #   projects/{p}/locations/{l}/jobs/{j}/executions/{execution_id}
+    execution_id = metadata.name.rsplit("/", 1)[-1]
     logger.info("Job execution started: %s", execution_id)
     return execution_id
 
@@ -80,11 +87,11 @@ def get_execution_status(settings: Settings, execution_id: str) -> tuple[str, st
         PENDING, RUNNING, SUCCEEDED, FAILED, UNKNOWN
     """
     client = run_v2.ExecutionsClient()
-    execution_name = (
-        f"projects/{settings.gcp_project_id}/"
-        f"locations/{settings.gcp_region}/"
-        f"jobs/{settings.cloud_run_job_name}/"
-        f"executions/{execution_id}"
+    execution_name = client.execution_path(
+        settings.gcp_project_id,
+        settings.gcp_region,
+        settings.cloud_run_job_name,
+        execution_id,
     )
 
     try:
