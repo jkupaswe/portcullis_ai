@@ -21,7 +21,12 @@ def detect_current_repo() -> Optional[Path]:
     return None
 
 
-def clone_repo(github_repo: str, branch: Optional[str] = None) -> Path:
+def clone_repo(
+    github_repo: str,
+    branch: Optional[str] = None,
+    github_token: Optional[str] = None,
+    is_public: bool = False,
+) -> Path:
     """Clone a GitHub repository into a temporary directory.
 
     Parameters
@@ -30,19 +35,30 @@ def clone_repo(github_repo: str, branch: Optional[str] = None) -> Path:
         owner/name format, e.g. ``"pallets/flask"``.
     branch:
         Branch to checkout after clone.  ``None`` = default branch.
+    github_token:
+        GitHub token for cloning private repositories.
+    is_public:
+        If True, clone via unauthenticated HTTPS.  Otherwise use
+        token-authenticated URL when *github_token* is provided.
 
     Returns
     -------
     Path to the cloned repository root.
     """
-    url = f"https://github.com/{github_repo}.git"
+    if not is_public and github_token:
+        url = f"https://x-access-token:{github_token}@github.com/{github_repo}.git"
+        log_url = f"https://x-access-token:***@github.com/{github_repo}.git"
+    else:
+        url = f"https://github.com/{github_repo}.git"
+        log_url = url
+
     dest = Path(tempfile.mkdtemp(prefix="portcullis_clone_"))
     cmd = ["git", "clone", "--depth", "1"]
     if branch:
         cmd += ["--branch", branch]
     cmd += [url, str(dest)]
 
-    logger.info("Cloning %s (branch=%s) → %s", url, branch or "default", dest)
+    logger.info("Cloning %s (branch=%s) → %s", log_url, branch or "default", dest)
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     if result.returncode != 0:
         raise RuntimeError(f"git clone failed:\n{result.stderr.strip()}")

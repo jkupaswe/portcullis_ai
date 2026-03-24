@@ -53,21 +53,34 @@ class EngineOrchestrator:
         repo_path: Optional[Path] = None,
         github_repo: Optional[str] = None,
         branch: Optional[str] = None,
+        commit_sha: Optional[str] = None,
         memgraph_port: int = 7687,
+        memgraph_host: str = "localhost",
+        sidecar_mode: bool = False,
         output_path: Path = Path("portcullis_report.md"),
         keep_container: bool = False,
         auto_approve: bool = False,
+        github_token: Optional[str] = None,
+        is_public: bool = False,
     ) -> None:
         self.repo_path = repo_path
         self.github_repo = github_repo
         self.branch = branch
+        self.commit_sha = commit_sha
         self.memgraph_port = memgraph_port
         self.output_path = output_path.resolve()
         self.keep_container = keep_container
         self.auto_approve = auto_approve
+        self.github_token = github_token
+        self.is_public = is_public
 
-        self._memgraph = MemgraphManager(bolt_port=memgraph_port)
+        self._memgraph = MemgraphManager(
+            bolt_port=memgraph_port,
+            sidecar_mode=sidecar_mode,
+            memgraph_host=memgraph_host,
+        )
         self._cloned_dir: Optional[Path] = None  # track for cleanup
+        self.output_files: list[Path] = []  # collected output file paths
 
     # ------------------------------------------------------------------
     # Main entry
@@ -206,6 +219,7 @@ class EngineOrchestrator:
                 repo_name=repo_name,
                 branch=branch,
             )
+            self.output_files.append(report_path)
 
             # ── Step 6b: Export enriched graph to CSV ────────────────
             logger.info("── Exporting enriched graph to CSV ──")
@@ -217,6 +231,8 @@ class EngineOrchestrator:
                     "Exported %d nodes, %d edges to %s",
                     n_csv, e_csv, csv_dir,
                 )
+                self.output_files.append(csv_dir / "nodes.csv")
+                self.output_files.append(csv_dir / "edges.csv")
             except Exception as exc:
                 logger.warning("CSV export failed (non-critical): %s", exc)
 
@@ -287,6 +303,7 @@ class EngineOrchestrator:
                 )
                 json_path = csv_dir / "ontology_report.json"
                 json_path.write_text(raw_json)
+                self.output_files.append(json_path)
                 logger.info("Ontology report saved to %s", json_path)
 
                 # Compute zero cells
@@ -327,6 +344,7 @@ class EngineOrchestrator:
                         ontology_source="handcrafted" if ontology_existed else "llm_generated",
                         output_path=csv_dir / "dashboard_payload.json",
                     )
+                    self.output_files.append(csv_dir / "dashboard_payload.json")
                     logger.info("Dashboard payload → %s", csv_dir / "dashboard_payload.json")
                 except Exception as exc:
                     logger.warning("Dashboard export failed (non-critical): %s", exc)
@@ -396,6 +414,7 @@ class EngineOrchestrator:
                         graph_context=graph_context,
                         output_path=str(csv_dir / "portcullis_llm_report.md"),
                     )
+                    self.output_files.append(csv_dir / "portcullis_llm_report.md")
                     logger.info(
                         "LLM report written to %s",
                         csv_dir / "portcullis_llm_report.md",
@@ -512,8 +531,29 @@ class EngineOrchestrator:
             return self.repo_path.resolve()
 
         if self.github_repo:
-            dest = clone_repo(self.github_repo, branch=self.branch)
+            dest = clone_repo(
+                self.github_repo,
+                branch=self.branch,
+                github_token=self.github_token,
+                is_public=self.is_public,
+            )
             self._cloned_dir = dest
+            # If a specific commit was requested, check it out
+            if self.commit_sha:
+                import subprocess
+                result = subprocess.run(
+                    ["git", "checkout", self.commit_sha],
+                    cwd=str(dest),
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                if result.returncode != 0:
+                    logger.warning(
+                        "Could not checkout commit %s: %s",
+                        self.commit_sha,
+                        result.stderr.strip(),
+                    )
             return dest
 
         raise ValueError(
