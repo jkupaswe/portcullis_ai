@@ -4,7 +4,7 @@ import { offerletrReport } from "./offerletr-report";
 
 /** Map of repo name → ArchitectureReport for mock data lookup */
 export const MOCK_ARCHITECTURE_REPORTS: Record<string, ArchitectureReport> = {
-	"offerletr/landing-age": offerletrReport,
+	"offerletr/landing-page": offerletrReport,
 	"langchain-ai/langchain": langchainReport,
 };
 
