@@ -21,6 +21,8 @@ import {
 } from "@/components/ui/table";
 import type { Boundary } from "@/types/architecture";
 
+const SEVERITY_ORDER: Record<string, number> = { error: 0, warning: 1 };
+
 interface BoundarySummaryTableProps {
 	boundaries: Boundary[];
 	isLoading?: boolean;
@@ -45,6 +47,9 @@ const columns: ColumnDef<Boundary>[] = [
 	{
 		accessorKey: "severity",
 		header: "Severity",
+		sortingFn: (a, b) =>
+			(SEVERITY_ORDER[a.original.severity] ?? 99) -
+			(SEVERITY_ORDER[b.original.severity] ?? 99),
 		cell: ({ row }) => (
 			<Badge
 				variant="outline"
@@ -73,7 +78,10 @@ export function BoundarySummaryTable({
 	boundaries,
 	isLoading,
 }: BoundarySummaryTableProps) {
-	const [sorting, setSorting] = useState<SortingState>([]);
+	const [sorting, setSorting] = useState<SortingState>([
+		{ id: "severity", desc: false },
+		{ id: "edge_count", desc: true },
+	]);
 
 	const table = useReactTable({
 		data: boundaries,

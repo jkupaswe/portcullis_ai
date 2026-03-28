@@ -48,20 +48,20 @@ const columns: ColumnDef<Violation>[] = [
 	{
 		id: "source",
 		header: "Source",
-		accessorFn: (row) => row.source_function,
+		accessorFn: (row) => row.source_file,
 		cell: ({ row }) => (
 			<div>
 				<div className="text-xs text-muted-foreground">
 					{row.original.source_layer}
 				</div>
-				<div>{row.original.source_function}</div>
+				<div>{row.original.source_file}</div>
 			</div>
 		),
 	},
 	{
 		id: "target",
 		header: "Target",
-		accessorFn: (row) => row.target_function,
+		accessorFn: (row) => row.target_file,
 		cell: ({ row }) => (
 			<div>
 				{row.original.target_layer && (
@@ -69,7 +69,7 @@ const columns: ColumnDef<Violation>[] = [
 						{row.original.target_layer}
 					</div>
 				)}
-				<div>{row.original.target_function ?? "—"}</div>
+				<div>{row.original.target_file ?? "—"}</div>
 			</div>
 		),
 	},
@@ -113,6 +113,43 @@ const columns: ColumnDef<Violation>[] = [
 		},
 	},
 ];
+
+function formatTrace(v: Violation) {
+	const c = (text: string | null | undefined) => (
+		<code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+			{text}
+		</code>
+	);
+	const line = v.line === null ? null : <> at line {c(String(v.line))}</>;
+	if (v.connection_type === "IMPORTS") {
+		return <>{c(v.source_file)} imports directly from {c(v.target_file)}</>;
+	} else if (v.connection_type === "IMPORT") {
+		return <>{c(v.source_function)} imports a specific symbol from {c(v.target_function)}{line}</>;
+	} else if (v.connection_type === "CALL") {
+		return <>{c(v.source_function)} in {c(v.source_file)} calls {c(v.target_function)} in {c(v.target_file)}{line}</>;
+	} else if (v.connection_type === "PARAMETER_TYPE") {
+		return <>{c(v.source_function)} in {c(v.source_file)} accepts {c(v.target_function)} from {c(v.target_file)} as a parameter type{line}</>;
+	} else if (v.connection_type === "RETURN_TYPE") {
+		return <>{c(v.source_function)} in {c(v.source_file)} returns {c(v.target_function)} defined in {c(v.target_file)}{line}</>;
+	} else if (v.connection_type === "INSTANTIATION") {
+		return <>{c(v.source_function)} in {c(v.source_file)} instantiates {c(v.target_function)} from {c(v.target_file)}{line}</>;
+	} else if (v.connection_type === "TYPE_REFERENCE") {
+		return <>{c(v.source_function)} in {c(v.source_file)} references type {c(v.target_function)} from {c(v.target_file)}{line}</>;
+	} else if (v.connection_type === "ATTRIBUTE_ACCESS") {
+		return <>{c(v.source_function)} in {c(v.source_file)} accesses attribute {c(v.target_function)} on an object from {c(v.target_file)}{line}</>;
+	} else if (v.connection_type === "ARGUMENT") {
+		return <>{c(v.source_function)} in {c(v.source_file)} passes {c(v.target_function)} from {c(v.target_file)} as an argument{line}</>;
+	} else if (v.connection_type === "INHERITANCE") {
+		return <>{c(v.source_function)} in {c(v.source_file)} inherits from {c(v.target_function)} defined in {c(v.target_file)}{line}</>;
+	} else if (v.connection_type === "INHERITS") {
+		return <>{c(v.source_function)} in {c(v.source_file)} inherits from {c(v.target_function)} defined in {c(v.target_file)}</>;
+	} else if (v.connection_type === "IMPLEMENTS") {
+		return <>{c(v.source_function)} in {c(v.source_file)} implements {c(v.target_function)} from {c(v.target_file)}</>;
+	}
+	return v.target_file
+		? <>{c(v.source_file)} → {c(v.target_file)}</>
+		: <>{c(v.source_file)}</>;
+}
 
 export function ViolationsDetailTable({
 	violations,
@@ -274,33 +311,35 @@ export function ViolationsDetailTable({
 															colSpan={columns.length}
 															className="bg-muted/30 py-3 px-6"
 														>
-															<div className="space-y-1 text-sm">
-																<div>
-																	<span className="font-medium">Path: </span>
-																	{row.original.source_file}
-																	{row.original.target_file &&
-																		` → ${row.original.target_file}`}
-																</div>
-																{row.original.line != null && (
+															<div className="space-y-5 text-sm">
+																{/* Location details */}
+																<div className="space-y-1">
 																	<div>
-																		<span className="font-medium">Line: </span>
-																		{row.original.line}
+																		<span className="font-medium">Trace: </span>
+																		{formatTrace(row.original)}
 																	</div>
-																)}
-																<div>
-																	<span className="font-medium">Rule: </span>
-																	{row.original.rule_detail}
 																</div>
-																{row.original.connection_type && (
+																{/* Rule details */}
+																<div className="space-y-1">
 																	<div>
-																		<span className="font-medium">
-																			Remediation:{" "}
-																		</span>
-																		{REMEDIATION_BY_CONNECTION_TYPE[
-																			row.original.connection_type
-																		] ?? "No remediation guidance available"}
+																		<span className="font-medium">Rule: </span>
+																		{row.original.rule_detail}
 																	</div>
-																)}
+																	<div>
+																		<span className="font-medium">Violation Detail: </span>
+																		{row.original.message}
+																	</div>
+																	{row.original.connection_type && (
+																		<div>
+																			<span className="font-medium">
+																				Remediation:{" "}
+																			</span>
+																			{REMEDIATION_BY_CONNECTION_TYPE[
+																				row.original.connection_type
+																			] ?? "No remediation guidance available"}
+																		</div>
+																	)}
+																</div>
 															</div>
 														</TableCell>
 													</TableRow>

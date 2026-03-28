@@ -38,7 +38,9 @@ export function ViolationOverviewTable({
 	onRuleSelect,
 	isLoading,
 }: ViolationOverviewTableProps) {
-	const [sorting, setSorting] = useState<SortingState>([]);
+	const [sorting, setSorting] = useState<SortingState>([
+		{ id: "count", desc: true },
+	]);
 
 	const connectionTypes = useMemo(() => {
 		const typeSet = new Set<string>();
@@ -159,13 +161,13 @@ export function ViolationOverviewTable({
 										key={row.id}
 										className={cn(
 											"cursor-pointer",
-											selectedRule === row.original.id && "bg-accent",
+											selectedRule === row.original.rule_detail && "bg-accent",
 										)}
 										onClick={() =>
 											onRuleSelect(
-												selectedRule === row.original.id
+												selectedRule === row.original.rule_detail
 													? undefined
-													: row.original.id,
+													: row.original.rule_detail,
 											)
 										}
 									>
