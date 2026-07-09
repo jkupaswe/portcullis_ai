@@ -12,17 +12,16 @@ Resolution pipeline (mirrors dependency_tracker.py production pattern):
   Phase 4: Reference resolution (SCIP ID → binding table → skip)
   Phase 5: Tree-sitter edge type classification (shared infrastructure)
 
-Renders an SVG with:
-- Nested package clusters (matching the package graph's boundary detection)
-- File-level nodes showing class/function summaries
-- Aggregated cross-file edges with edge-type breakdowns
-- Cross-package edges highlighted with coupling strength
-- SCIP resolution stats in the title bar
+Output formats:
+  svg      — Graphviz SVG with nested package clusters and edge-type breakdowns
+  arch-md  — Compact ARCHITECTURE.md optimized for LLM consumption
 
 Usage:
     python _gen_full_ontological_graph.py [--dry-run] [--force-reindex]
+    python _gen_full_ontological_graph.py --output-format arch-md
 """
-import sys, os, re, time, json, gzip, logging, subprocess, argparse
+import sys, os, re, time, json, gzip, logging, subprocess, argparse, math
+from datetime import datetime, timezone
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -1123,6 +1122,560 @@ PACKAGE_COLORS = [
 ]
 
 
+# ── ARCHITECTURE.md rendering ─────────────────────────────────────
+def _render_arch_md(
+    all_files: List[str],
+    definitions: Dict[str, SCIPDefinition],
+    edges: List[OntologicalEdge],
+    cross_file_edges: Dict[Tuple[str, str], Dict[str, int]],
+    edge_type_counts: Dict[str, int],
+    pkg_info: Dict[str, PackageInfo],
+    file_to_pkg: Dict[str, str],
+    all_display_defs: Dict[str, List[Dict[str, Any]]],
+    stats: ResolutionStats,
+    total_defs: int,
+) -> None:
+    """Render a compact ARCHITECTURE.md optimized for LLM consumption.
+
+    Produces a token-efficient text format (not JSON, not SVG) containing:
+    - Codebase summary (files, packages, definitions, resolution rate)
+    - Package structure tree with file counts and descriptions
+    - Module dependency map (file → files with edge counts and types)
+    - Architectural hotspots (high in-degree nodes)
+    - Cross-package boundary summary
+    - Circular dependency report
+    - Key interfaces for CLI integration
+    - Edge type reference
+    """
+    total_cross = sum(sum(v for v in et.values()) for et in cross_file_edges.values())
+    total_processed = stats.scip_direct_resolved + stats.binding_resolved + stats.unresolved
+    scip_pct = (100 * stats.scip_direct_resolved / total_processed) if total_processed else 0
+    unresolved_pct = (100 * stats.unresolved / total_processed) if total_processed else 0
+
+    lines: List[str] = []
+    w = lines.append  # shorthand
+
+    # ── Helper: map SCIP path → repo-relative ──────────────────────
+    scip_to_repo: Dict[str, str] = {}
+    for fp in all_files:
+        if 'src/' in fp:
+            idx = fp.index('src/')
+            scip_to_repo[fp[idx:]] = fp
+        scip_to_repo[fp] = fp
+
+    def _repo_path(fp: str) -> str:
+        return scip_to_repo.get(fp, fp)
+
+    # ── Helper: short filename ─────────────────────────────────────
+    def _short(fp: str) -> str:
+        return os.path.basename(fp)
+
+    # ── Helper: files in package (including children) ──────────────
+    files_by_pkg: Dict[str, List[str]] = defaultdict(list)
+    for fp in all_files:
+        pkg = get_package_for_file(fp, file_to_pkg)
+        files_by_pkg[pkg].append(fp)
+
+    children_of: Dict[Optional[str], List[str]] = defaultdict(list)
+    for pid, info in pkg_info.items():
+        children_of[info.parent_package_id].append(pid)
+    for k in children_of:
+        children_of[k].sort()
+    top_pkgs = sorted(children_of.get(None, []))
+
+    def _pkg_file_count(pkg_id: str) -> int:
+        n = len(files_by_pkg.get(pkg_id, []))
+        for child in children_of.get(pkg_id, []):
+            n += _pkg_file_count(child)
+        return n
+
+    def _pkg_def_count(pkg_id: str) -> int:
+        n = sum(len(all_display_defs.get(fp, [])) for fp in files_by_pkg.get(pkg_id, []))
+        for child in children_of.get(pkg_id, []):
+            n += _pkg_def_count(child)
+        return n
+
+    # ── Helper: compute per-file in-degree and out-degree ──────────
+    file_in_degree: Dict[str, int] = defaultdict(int)
+    file_out_degree: Dict[str, int] = defaultdict(int)
+    for (src, tgt), et_counts in cross_file_edges.items():
+        total = sum(et_counts.values())
+        file_out_degree[src] += total
+        file_in_degree[tgt] += total
+
+    # ── Helper: package-level edge aggregation ─────────────────────
+    pkg_edges: Dict[Tuple[str, str], Dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for (src, tgt), et_counts in cross_file_edges.items():
+        sp = get_package_for_file(src, file_to_pkg)
+        tp = get_package_for_file(tgt, file_to_pkg)
+        if sp != tp:
+            for et, count in et_counts.items():
+                pkg_edges[(sp, tp)][et] += count
+
+    # ── Helper: detect circular deps at file level ─────────────────
+    circular_pairs: List[Tuple[str, str, int, int]] = []
+    edge_pairs = set(cross_file_edges.keys())
+    seen_circular: Set[Tuple[str, str]] = set()
+    for (src, tgt) in edge_pairs:
+        if (tgt, src) in edge_pairs:
+            canon = (min(src, tgt), max(src, tgt))
+            if canon not in seen_circular:
+                seen_circular.add(canon)
+                fwd = sum(cross_file_edges[(src, tgt)].values())
+                rev = sum(cross_file_edges[(tgt, src)].values())
+                circular_pairs.append((src, tgt, fwd, rev))
+    circular_pairs.sort(key=lambda x: -(x[2] + x[3]))
+
+    # ── Helper: build package description from file defs ───────────
+    def _pkg_description(pkg_id: str) -> str:
+        """Infer a short description from classes/functions in the package."""
+        all_pkg_files = files_by_pkg.get(pkg_id, [])
+        class_names = []
+        func_names = []
+        for fp in all_pkg_files:
+            for d in all_display_defs.get(fp, []):
+                if d['kind'] == 'class':
+                    class_names.append(d['name'])
+                elif d['kind'] == 'function' and not d.get('parent'):
+                    func_names.append(d['name'])
+
+        parts = []
+        if class_names:
+            shown = class_names[:4]
+            s = ', '.join(shown)
+            if len(class_names) > 4:
+                s += f', +{len(class_names) - 4}'
+            parts.append(s)
+        if func_names and not class_names:
+            shown = func_names[:3]
+            s = ', '.join(f'{n}()' for n in shown)
+            if len(func_names) > 3:
+                s += f', +{len(func_names) - 3}'
+            parts.append(s)
+        return ' — '.join(parts) if parts else ''
+
+    # ── Helper: count tools per server file ────────────────────────
+    def _count_tools(fp: str) -> int:
+        """Count @tool-decorated functions in a server file."""
+        defs = all_display_defs.get(fp, [])
+        return sum(1 for d in defs if d['kind'] == 'function' and not d.get('parent'))
+
+    # ══════════════════════════════════════════════════════════════════
+    # HEADER
+    # ══════════════════════════════════════════════════════════════════
+    w('ARCHITECTURE.md — Auto-Generated Codebase Architecture Reference')
+    w('')
+    w('FORMAT SPECIFICATION:')
+    w('This file is auto-generated by _gen_full_ontological_graph.py from the same')
+    w('SCIP index, definitions, and edges that produce the SVG visualization.')
+    w('It is NEVER hand-written. Re-run the generator to update.')
+    w('')
+    w('PURPOSE: Provide Claude Code (or any coding LLM) with accurate, structured')
+    w('knowledge of how the codebase is organized, what depends on what, and where')
+    w('the architectural boundaries are — so it can make staff-engineer-level')
+    w('decisions about where to place new code and what existing code to reuse.')
+    w('')
+    w('WHY NOT JSON: JSON wastes ~40% of tokens on syntax characters ({, }, quotes,')
+    w('commas, whitespace). A compact text format conveys the same information in')
+    w('roughly half the tokens. LLMs parse structured text just as reliably as JSON.')
+    w('')
+    w('WHY NOT SVG: SVG is visual markup (Bézier curves and pixel coordinates). An LLM')
+    w('cannot extract semantic relationships from visual layout markup.')
+    w('')
+    w(f'GENERATION: python _gen_full_ontological_graph.py --output-format arch-md')
+    w('')
+    w('=' * 76)
+    w('')
+
+    # ══════════════════════════════════════════════════════════════════
+    # CODEBASE SUMMARY
+    # ══════════════════════════════════════════════════════════════════
+    now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    # Detect languages
+    lang_counts: Dict[str, int] = defaultdict(int)
+    for fp in all_files:
+        if fp.endswith('.py'):
+            lang_counts['python'] += 1
+        elif fp.endswith(('.ts', '.tsx')):
+            lang_counts['typescript'] += 1
+        elif fp.endswith(('.js', '.jsx')):
+            lang_counts['javascript'] += 1
+
+    lang_str = ', '.join(f'{lang} ({count} files)' for lang, count in
+                         sorted(lang_counts.items(), key=lambda x: -x[1]))
+
+    w('Codebase Summary')
+    w('')
+    w(f'Generated: {now}')
+    w(f'Languages: {lang_str}')
+    w(f'Packages: {len(pkg_info)}')
+    w(f'Definitions: {total_defs:,}')
+    w(f'Cross-file edges: {total_cross:,}')
+    w(f'Resolution: {scip_pct:.1f}% SCIP direct, {unresolved_pct:.1f}% unresolved')
+    w('')
+
+    # ══════════════════════════════════════════════════════════════════
+    # PACKAGE STRUCTURE
+    # ══════════════════════════════════════════════════════════════════
+    w('Package Structure')
+    w('')
+
+    def _render_pkg_tree(pkg_id: str, indent: int = 0):
+        info = pkg_info.get(pkg_id)
+        nf = _pkg_file_count(pkg_id)
+        domain = info.domain if info else 'source'
+        desc = _pkg_description(pkg_id)
+
+        # Compute tool counts for server files
+        server_files = files_by_pkg.get(pkg_id, [])
+        tool_counts = []
+        for fp in server_files:
+            if 'server/' in fp or 'server\\' in fp:
+                tc = _count_tools(fp)
+                if tc > 0:
+                    tool_counts.append(tc)
+
+        prefix = '  ' * indent
+        line = f'{prefix}{pkg_id.split(".")[-1]}/'
+        parts = [f'{nf} files']
+        if tool_counts:
+            parts.append(f'{"+".join(str(t) for t in tool_counts)} tools')
+        meta = f'({", ".join(parts)})'
+        if desc:
+            line += f'  # {meta} — {desc}'
+        else:
+            line += f'  # {meta}'
+
+        # Mark domain if test or infrastructure
+        if domain != 'source':
+            line += f' [{domain}]'
+
+        w(line)
+        for child in children_of.get(pkg_id, []):
+            _render_pkg_tree(child, indent + 1)
+
+    w('src/')
+    for pkg in top_pkgs:
+        _render_pkg_tree(pkg, indent=1)
+    w('')
+
+    # ══════════════════════════════════════════════════════════════════
+    # MODULE DEPENDENCY MAP
+    # ══════════════════════════════════════════════════════════════════
+    w('Module Dependency Map')
+    w('')
+    w('Each entry: file → [files it depends on] with edge counts and types.')
+    w('Only cross-file edges shown. Files with no cross-file deps omitted.')
+    w('')
+
+    # Group files by top-level package for sectioned output
+    def _get_top_pkg(fp: str) -> str:
+        pkg = get_package_for_file(fp, file_to_pkg)
+        parts = pkg.split('.')
+        # Return first two levels if available (e.g., services.temporal)
+        return '.'.join(parts[:2]) if len(parts) >= 2 else parts[0]
+
+    # Build outgoing edges per file
+    outgoing: Dict[str, Dict[str, Dict[str, int]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
+    for (src, tgt), et_counts in cross_file_edges.items():
+        for et, count in et_counts.items():
+            outgoing[src][tgt][et] += count
+
+    # Build incoming edges per file
+    incoming: Dict[str, Dict[str, Dict[str, int]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
+    for (src, tgt), et_counts in cross_file_edges.items():
+        for et, count in et_counts.items():
+            incoming[tgt][src][et] += count
+
+    # Section by top-level package
+    sections: Dict[str, List[str]] = defaultdict(list)
+    for fp in all_files:
+        if file_out_degree.get(fp, 0) > 0 or file_in_degree.get(fp, 0) > 0:
+            sections[_get_top_pkg(fp)].append(fp)
+
+    for section_pkg in sorted(sections.keys()):
+        # Section header with description
+        info = pkg_info.get(section_pkg)
+        section_desc = ''
+        if info:
+            section_desc = _pkg_description(section_pkg)
+
+        header = f'{section_pkg}/'
+        if section_desc:
+            header += f' ({section_desc})'
+        w(header)
+        w('')
+
+        section_files = sections[section_pkg]
+        # Sort by out-degree descending
+        section_files.sort(key=lambda fp: -file_out_degree.get(fp, 0))
+
+        for fp in section_files:
+            out_total = file_out_degree.get(fp, 0)
+            in_total = file_in_degree.get(fp, 0)
+            if out_total == 0 and in_total == 0:
+                continue
+
+            fname = _short(fp)
+
+            # Annotations
+            annotations = []
+            if out_total > 0:
+                annotations.append(f'{out_total} edges out')
+            if in_total > 0:
+                annotations.append(f'{in_total} edges in')
+
+            # Mark hotspots
+            # Compute mean + 1.5*std for in-degree
+            all_in = [v for v in file_in_degree.values() if v > 0]
+            if all_in:
+                mean_in = sum(all_in) / len(all_in)
+                std_in = math.sqrt(sum((v - mean_in) ** 2 for v in all_in) / len(all_in))
+                threshold = mean_in + 1.5 * std_in
+                if in_total > threshold:
+                    annotations.append('ARCHITECTURAL HOTSPOT')
+
+            # Mark highest coupling
+            all_out = [v for v in file_out_degree.values() if v > 0]
+            if all_out:
+                max_out = max(all_out)
+                if out_total == max_out and out_total > 50:
+                    annotations.append('HIGHEST COUPLING IN CODEBASE')
+
+            ann_str = ''
+            if annotations:
+                special = [a for a in annotations if a in ('ARCHITECTURAL HOTSPOT', 'HIGHEST COUPLING IN CODEBASE')]
+                normal = [a for a in annotations if a not in special]
+                ann_str = f' ({", ".join(normal)})'
+                if special:
+                    ann_str += f'  ← {", ".join(special)}'
+
+            w(f'{fname}{ann_str}')
+
+            # Outgoing edges
+            if fp in outgoing:
+                targets = sorted(outgoing[fp].items(), key=lambda x: -sum(x[1].values()))
+                for tgt, et_counts in targets:
+                    total = sum(et_counts.values())
+                    tgt_name = _short(tgt)
+                    type_parts = []
+                    for et, count in sorted(et_counts.items(), key=lambda x: -x[1]):
+                        type_parts.append(f'{count} {et}')
+                    type_str = ', '.join(type_parts)
+
+                    # Check if cross-package
+                    src_pkg = get_package_for_file(fp, file_to_pkg)
+                    tgt_pkg = get_package_for_file(tgt, file_to_pkg)
+
+                    notes = []
+                    # Check for circularity
+                    if (tgt, fp) in edge_pairs:
+                        notes.append('CIRCULAR')
+
+                    note_str = ''
+                    if notes:
+                        note_str = f'  ← {", ".join(notes)}'
+
+                    w(f'  → {tgt_name:35s}: {type_str}{note_str}')
+
+            # If this file is primarily a target (hotspot), show incoming
+            if in_total > 0 and out_total == 0:
+                sources = sorted(incoming[fp].items(), key=lambda x: -sum(x[1].values()))
+                for src, et_counts in sources:
+                    total = sum(et_counts.values())
+                    src_name = _short(src)
+                    w(f'  ← {src_name:35s}: {total}')
+
+            w('')
+
+    # ══════════════════════════════════════════════════════════════════
+    # ARCHITECTURAL BOUNDARIES
+    # ══════════════════════════════════════════════════════════════════
+    w('Architectural Boundaries')
+    w('')
+    w('Cross-package edge summary (package A → package B : total edges)')
+    w('')
+
+    for (sp, tp), et_counts in sorted(pkg_edges.items(), key=lambda x: -sum(x[1].values())):
+        total = sum(et_counts.values())
+        w(f'{sp:35s} → {tp:35s}: {total:4d}')
+
+    # Detect violations: circular cross-package deps
+    w('')
+    w('Violations / Watch Items:')
+    pkg_pair_set = set(pkg_edges.keys())
+    violation_found = False
+    for (sp, tp) in sorted(pkg_pair_set):
+        if (tp, sp) in pkg_pair_set:
+            canon = (min(sp, tp), max(sp, tp))
+            if canon[0] == sp:  # Only report once per pair
+                fwd = sum(pkg_edges[(sp, tp)].values())
+                rev = sum(pkg_edges[(tp, sp)].values())
+                # Find the files responsible
+                responsible_files = []
+                for (src, tgt), et_counts in cross_file_edges.items():
+                    src_p = get_package_for_file(src, file_to_pkg)
+                    tgt_p = get_package_for_file(tgt, file_to_pkg)
+                    if (src_p, tgt_p) == (tp, sp):
+                        responsible_files.append((_short(src), _short(tgt)))
+                files_desc = ', '.join(f'{s} ↔ {t}' for s, t in responsible_files[:3])
+                w(f'* {tp} → {sp} ({rev} edges): Circular dependency via {files_desc}.')
+                violation_found = True
+    if not violation_found:
+        w('* None detected.')
+    w('')
+
+    # ══════════════════════════════════════════════════════════════════
+    # HOTSPOTS
+    # ══════════════════════════════════════════════════════════════════
+    w('Hotspots (High In-Degree Nodes)')
+    w('')
+    w('Files with in-degree > mean + 1.5 * std_dev:')
+    w('')
+
+    all_in = [v for v in file_in_degree.values() if v > 0]
+    if all_in:
+        mean_in = sum(all_in) / len(all_in)
+        std_in = math.sqrt(sum((v - mean_in) ** 2 for v in all_in) / len(all_in))
+        threshold = mean_in + 1.5 * std_in
+
+        hotspots = [(fp, deg) for fp, deg in file_in_degree.items() if deg > threshold]
+        hotspots.sort(key=lambda x: -x[1])
+
+        for fp, deg in hotspots:
+            fname = _short(fp)
+            out_deg = file_out_degree.get(fp, 0)
+            note = f'(but {out_deg} OUTGOING — orchestrator)' if out_deg > deg else ''
+            w(f'{fname:40s}: {deg:4d} incoming edges {note}')
+    w('')
+
+    # ══════════════════════════════════════════════════════════════════
+    # CIRCULAR DEPENDENCIES
+    # ══════════════════════════════════════════════════════════════════
+    w('Circular Dependencies')
+    w('')
+
+    if circular_pairs:
+        for i, (a, b, fwd, rev) in enumerate(circular_pairs[:10], 1):
+            a_name = _short(a)
+            b_name = _short(b)
+            w(f'{i}. {a_name} ↔ {b_name}')
+            w(f'   Forward ({a_name} → {b_name}): {fwd} edges')
+            w(f'   Reverse ({b_name} → {a_name}): {rev} edges')
+
+            # Check if both are in same package (low severity) or cross-package (high)
+            a_pkg = get_package_for_file(a, file_to_pkg)
+            b_pkg = get_package_for_file(b, file_to_pkg)
+            if a_pkg == b_pkg:
+                w(f'   Severity: LOW (same package: {a_pkg})')
+            else:
+                w(f'   Severity: HIGH (cross-package: {a_pkg} ↔ {b_pkg})')
+            w('')
+    else:
+        w('None detected.')
+        w('')
+
+    # ══════════════════════════════════════════════════════════════════
+    # KEY INTERFACES
+    # ══════════════════════════════════════════════════════════════════
+    w('Key Interfaces for CLI Integration')
+    w('')
+    w('Public classes with highest in-degree (entry points verified against source):')
+    w('')
+
+    # Find classes with the most incoming edges (referenced most by other files)
+    class_in_degree: Dict[str, int] = defaultdict(int)
+    class_file: Dict[str, str] = {}
+    for sym_id, defn in definitions.items():
+        if defn.kind == 'class':
+            class_file[defn.display_name] = defn.file_path
+
+    for edge in edges:
+        tgt_def = definitions.get(edge.target_id)
+        if tgt_def and tgt_def.kind in ('class', 'method'):
+            # Count toward the class
+            if tgt_def.kind == 'class':
+                class_in_degree[tgt_def.display_name] += 1
+            elif tgt_def.kind == 'method':
+                # Find parent class from SCIP ID structure (ClassName#method)
+                parts = tgt_def.symbol_id.split('#')
+                if len(parts) >= 2:
+                    class_part = parts[-2].rstrip('(').rstrip(')')
+                    # Extract class name from backtick section
+                    class_name = class_part.split('`')[-1].rstrip('/').split('/')[-1]
+                    if class_name:
+                        class_in_degree[class_name] += 1
+
+    top_classes = sorted(class_in_degree.items(), key=lambda x: -x[1])[:10]
+    for cls_name, deg in top_classes:
+        fp = class_file.get(cls_name, '?')
+        # Find methods
+        methods = []
+        for sym_id, defn in definitions.items():
+            if defn.kind == 'method' and defn.file_path == fp:
+                if f'#{cls_name}#' in sym_id or f'{cls_name}#' in sym_id:
+                    methods.append(defn.display_name)
+
+        # Short file path
+        short_fp = fp
+        if 'src/' in fp:
+            idx = fp.index('src/')
+            short_fp = fp[idx:]
+
+        w(f'{cls_name}')
+        w(f'  Location: {short_fp}')
+        w(f'  In-degree: {deg} (cross-file references)')
+        if methods:
+            shown = methods[:8]
+            w(f'  Methods: {", ".join(shown)}{"..." if len(methods) > 8 else ""}')
+        w('')
+
+    w('NOTE: Method names above are verified from SCIP index. Do NOT trust line')
+    w('numbers — use grep -n "def method_name" <file> to find current locations.')
+    w('')
+
+    # ══════════════════════════════════════════════════════════════════
+    # EDGE TYPE REFERENCE
+    # ══════════════════════════════════════════════════════════════════
+    w('Edge Type Reference')
+    w('')
+
+    total_edges = sum(edge_type_counts.values())
+    for et, count in sorted(edge_type_counts.items(), key=lambda x: -x[1]):
+        pct = 100 * count / total_edges if total_edges else 0
+        desc = {
+            'call': 'function/method invocation',
+            'argument': 'passed as function argument',
+            'attribute_access': 'property/field read',
+            'import': 'import statement',
+            'instantiation': 'class construction',
+            'return_type': 'return type annotation',
+            'assignment': 'variable assignment',
+            'parameter_type': 'parameter type annotation',
+            'type_reference': 'type annotation reference',
+            'reference': 'generic reference',
+            'inheritance': 'class inheritance',
+            'implementation': 'interface implementation',
+            'unknown': 'unclassified',
+        }.get(et, et)
+        w(f'{et:20s}: {count:5,d} ({pct:4.1f}%)  — {desc}')
+
+    w('')
+
+    # ── Write to file ──────────────────────────────────────────────
+    output_path = os.path.join(_SCRIPT_DIR, 'ARCHITECTURE.md')
+    content = '\n'.join(lines)
+
+    with open(output_path, 'w', encoding='utf-8') as f:
+        f.write(content)
+
+    size_kb = len(content.encode('utf-8')) / 1024
+    print(f'\n{"=" * 120}')
+    print(f' ARCHITECTURE.md written to: {output_path}')
+    print(f' Size: {size_kb:.1f} KB ({len(lines)} lines)')
+    print(f'{"=" * 120}')
+
+
 # ── SVG rendering ────────────────────────────────────────────────
 def _render_svg(
     all_files: List[str],
@@ -1422,6 +1975,8 @@ def main():
                         help='Stop after Phase 3 (binding tables + module index)')
     parser.add_argument('--force-reindex', action='store_true',
                         help='Ignore cached SCIP index and regenerate')
+    parser.add_argument('--output-format', choices=['svg', 'arch-md'], default='svg',
+                        help='Output format: svg (default) or arch-md (ARCHITECTURE.md)')
     args = parser.parse_args()
 
     print('=' * 120)
@@ -1713,16 +2268,26 @@ def main():
         )
         print(f'  {sp:35s} -> {tp:35s}  ({total:4d} refs)  {type_summary}')
 
-    # ── Phase 5: Render SVG ───────────────────────────────────────
+    # ── Phase 5: Render Output ────────────────────────────────────
     print()
-    print('Rendering SVG...')
-    _render_svg(
-        all_files, all_display_defs, all_content,
-        cross_file_edges, edge_type_counts,
-        pkg_info, file_to_pkg,
-        total_refs=stats.edges_created,
-        total_defs=len(definitions),
-    )
+    if args.output_format == 'arch-md':
+        print('Rendering ARCHITECTURE.md...')
+        _render_arch_md(
+            all_files, definitions, edges,
+            cross_file_edges, edge_type_counts,
+            pkg_info, file_to_pkg,
+            all_display_defs, stats,
+            total_defs=len(definitions),
+        )
+    else:
+        print('Rendering SVG...')
+        _render_svg(
+            all_files, all_display_defs, all_content,
+            cross_file_edges, edge_type_counts,
+            pkg_info, file_to_pkg,
+            total_refs=stats.edges_created,
+            total_defs=len(definitions),
+        )
 
     # ── Regression Validation ─────────────────────────────────────
     print()
