@@ -1,0 +1,256 @@
+flowchart LR
+
+    %% Portcullis AI - Full Ontological Relationship Graph (historepo-vscode/src)
+    %% Generated deterministically via SCIP-TypeScript + Tree-sitter enrichment
+    %% 26 files | 930 SCIP definitions | 1309 references | 601 cross-file edges | 10 edge types | 11 packages
+    %% Resolution: SCIP direct=2147 | binding=0 | unresolved=30 | external_skipped=3957
+
+    subgraph sg_chat ["chat (1 files, 3 defs)"]
+        src_chat_participant_ts["participant.ts&lt;br/&gt;3 defs | 305 LOC&lt;br/&gt;F: getWorkspaceRoot(), registerChatParticipant(), handler()"]
+    end
+
+    subgraph sg_commands ["commands (1 files, 9 defs)"]
+        src_commands_index_ts["index.ts&lt;br/&gt;9 defs | 1180 LOC&lt;br/&gt;C: CommandServices&lt;br/&gt;F: registerCommands(), clearPortcullisCache(), isValidCachePath(), +5"]
+    end
+
+    subgraph sg_jobs ["jobs (2 files, 6 defs)"]
+        src_jobs_jobManager_ts["jobManager.ts&lt;br/&gt;5 defs | 249 LOC&lt;br/&gt;C: TrackedJob, JobManager&lt;br/&gt;F: updateHandler(), increment(), completeHandler()&lt;br/&gt;JobManager extends vscode"]
+        src_jobs_pollingService_ts["pollingService.ts&lt;br/&gt;1 defs | 145 LOC&lt;br/&gt;C: PollingService"]
+    end
+
+    subgraph sg_mcp ["mcp (4 files, 38 defs)"]
+        src_mcp_client_ts["client.ts&lt;br/&gt;10 defs | 921 LOC&lt;br/&gt;C: PendingRequest, MCPDisconnectContext, PortcullisMCPClient&lt;br/&gt;F: result(), text(), text(), +4&lt;br/&gt;PortcullisMCPClient extends EventEmitter"]
+        src_mcp_lifecycle_ts["lifecycle.ts&lt;br/&gt;1 defs | 317 LOC&lt;br/&gt;C: MCPLifecycleManager&lt;br/&gt;MCPLifecycleManager extends vscode"]
+        src_mcp_protocol_ts["protocol.ts&lt;br/&gt;19 defs | 146 LOC&lt;br/&gt;C: JsonRpcRequest, JsonRpcResponse, JsonRpcNotification, JsonRpcError, +12&lt;br/&gt;F: normalizeToolText(), parseJobStatusFromText(), extractJobIdFromText()"]
+        src_mcp_serverProvider_ts["serverProvider.ts&lt;br/&gt;8 defs | 738 LOC&lt;br/&gt;C: MCPToolDefinition, MCPServerDefinition&lt;br/&gt;F: getBundledPythonPath(), getServerScriptPath(), getEnhancedEnv(), +3"]
+    end
+
+    subgraph sg_python ["python (1 files, 3 defs)"]
+        src_python_runtimeInstaller_ts["runtimeInstaller.ts&lt;br/&gt;3 defs | 1147 LOC&lt;br/&gt;C: PythonInfo, RuntimePythonInstaller&lt;br/&gt;F: request()"]
+    end
+
+    subgraph sg_root ["root (1 files, 9 defs)"]
+        src_extension_ts["extension.ts&lt;br/&gt;9 defs | 337 LOC&lt;br/&gt;F: activate(), hasActiveJobs(), hasActiveJobs(), +6"]
+    end
+
+    subgraph sg_statusBar ["statusBar (2 files, 2 defs)"]
+        src_statusBar_jobProgress_ts["jobProgress.ts&lt;br/&gt;1 defs | 95 LOC&lt;br/&gt;C: JobProgressStatusBar&lt;br/&gt;JobProgressStatusBar extends vscode"]
+        src_statusBar_mcpStatus_ts["mcpStatus.ts&lt;br/&gt;1 defs | 48 LOC&lt;br/&gt;C: MCPStatusBar&lt;br/&gt;MCPStatusBar extends vscode"]
+    end
+
+    subgraph sg_telemetry ["telemetry (3 files, 3 defs)"]
+        src_telemetry_config_ts["config.ts&lt;br/&gt;0 defs | 22 LOC"]
+        src_telemetry_index_ts["index.ts&lt;br/&gt;0 defs | 11 LOC"]
+        src_telemetry_telemetry_ts["telemetry.ts&lt;br/&gt;3 defs | 763 LOC&lt;br/&gt;C: TelemetryProperties, TelemetryService&lt;br/&gt;F: buildTelemetryEnvVars()"]
+    end
+
+    subgraph sg_tracking ["tracking (2 files, 2 defs)"]
+        src_tracking_index_ts["index.ts&lt;br/&gt;0 defs | 6 LOC"]
+        src_tracking_workspaceEditTracker_ts["workspaceEditTracker.ts&lt;br/&gt;2 defs | 401 LOC&lt;br/&gt;C: EditEvent, WorkspaceEditTracker&lt;br/&gt;WorkspaceEditTracker extends vscode"]
+    end
+
+    subgraph sg_utils ["utils (5 files, 35 defs)"]
+        src_utils_agentSetup_ts["agentSetup.ts&lt;br/&gt;12 defs | 539 LOC&lt;br/&gt;F: refreshCopilotAgents(), agentFileExists(), getAgentFilePath(), +9"]
+        src_utils_config_ts["config.ts&lt;br/&gt;4 defs | 102 LOC&lt;br/&gt;C: PortcullisConfig&lt;br/&gt;F: getConfig(), updateConfig(), onConfigChange()"]
+        src_utils_context_ts["context.ts&lt;br/&gt;3 defs | 136 LOC&lt;br/&gt;C: ContextKey, ContextManager&lt;br/&gt;F: getContextManager()"]
+        src_utils_cursorSetup_ts["cursorSetup.ts&lt;br/&gt;13 defs | 749 LOC&lt;br/&gt;F: isCursorIDE(), getBestPythonPath(), buildCursorMCPConfig(), +10"]
+        src_utils_logger_ts["logger.ts&lt;br/&gt;3 defs | 175 LOC&lt;br/&gt;C: LogLevel, Logger&lt;br/&gt;F: getLogger()"]
+    end
+
+    subgraph sg_views ["views (4 files, 5 defs)"]
+        src_views_alertsTreeProvider_ts["alertsTreeProvider.ts&lt;br/&gt;0 defs | 1 LOC"]
+        src_views_historyTreeProvider_ts["historyTreeProvider.ts&lt;br/&gt;0 defs | 1 LOC"]
+        src_views_jobStatusProvider_ts["jobStatusProvider.ts&lt;br/&gt;2 defs | 168 LOC&lt;br/&gt;C: JobTreeItem, JobStatusTreeProvider&lt;br/&gt;JobTreeItem extends vscode&lt;br/&gt;JobStatusTreeProvider extends vscode"]
+        src_views_welcomeViewProvider_ts["welcomeViewProvider.ts&lt;br/&gt;3 defs | 134 LOC&lt;br/&gt;C: WelcomeViewProvider&lt;br/&gt;F: startAnalysis(), openDocs()&lt;br/&gt;WelcomeViewProvider extends vscode"]
+    end
+
+    src_mcp_client_ts ==>|"48 [C:20, Imp:8, AA:7, TR:5, Ref:4, PT:3, RT:1]"| src_mcp_protocol_ts
+    src_jobs_jobManager_ts ==>|"31 [AA:15, C:5, Ref:4, Imp:3, TR:1, PT:1, I:1, As:1]"| src_mcp_protocol_ts
+    src_views_jobStatusProvider_ts ==>|"27 [C:10, AA:8, PT:6, Imp:3]"| src_jobs_jobManager_ts
+    src_views_jobStatusProvider_ts ==>|"27 [AA:20, C:5, Imp:2]"| src_mcp_protocol_ts
+    src_python_runtimeInstaller_ts ==>|"26 [C:23, Imp:2, PT:1]"| src_utils_logger_ts
+    src_mcp_client_ts ==>|"22 [AA:12, C:5, Imp:3, RT:1, TR:1]"| src_telemetry_telemetry_ts
+    src_commands_index_ts ==>|"20 [C:9, Imp:7, AA:4]"| src_utils_cursorSetup_ts
+    src_utils_agentSetup_ts ==>|"15 [C:7, Imp:5, AA:3]"| src_utils_cursorSetup_ts
+    src_extension_ts ==>|"14 [C:7, Imp:3, AA:2, PT:1, RT:1]"| src_mcp_client_ts
+    src_mcp_client_ts ==>|"13 [C:10, Imp:2, PT:1]"| src_utils_logger_ts
+    src_mcp_lifecycle_ts ==>|"12 [C:9, Imp:2, PT:1]"| src_utils_logger_ts
+    src_commands_index_ts ==>|"12 [C:8, Imp:2, AA:2]"| src_jobs_jobManager_ts
+    src_python_runtimeInstaller_ts ==>|"11 [C:8, AA:2, Imp:1]"| src_telemetry_telemetry_ts
+    src_statusBar_jobProgress_ts ==>|"11 [AA:5, Imp:2, PT:2, C:2]"| src_jobs_jobManager_ts
+    src_telemetry_telemetry_ts ==>|"10 [Imp:5, C:4, Ref:1]"| src_telemetry_config_ts
+    src_jobs_jobManager_ts ==>|"10 [C:7, Imp:2, PT:1]"| src_utils_logger_ts
+    src_extension_ts ==>|"10 [C:6, Imp:2, AA:1, RT:1]"| src_jobs_jobManager_ts
+    src_extension_ts ==>|"10 [C:6, Imp:3, AA:1]"| src_utils_context_ts
+    src_utils_cursorSetup_ts -->|"9 [C:7, Imp:2]"| src_utils_logger_ts
+    src_commands_index_ts -->|"9 [Imp:4, C:4, AA:1]"| src_utils_agentSetup_ts
+    src_extension_ts -->|"9 [C:6, Imp:2, RT:1]"| src_utils_logger_ts
+    src_jobs_jobManager_ts -->|"8 [C:5, Imp:2, PT:1]"| src_mcp_client_ts
+    src_statusBar_jobProgress_ts -->|"8 [C:5, AA:3]"| src_mcp_protocol_ts
+    src_mcp_serverProvider_ts -->|"8 [C:6, Imp:2]"| src_utils_logger_ts
+    src_tracking_workspaceEditTracker_ts -->|"8 [C:4, AA:3, Imp:1]"| src_telemetry_telemetry_ts
+    src_extension_ts -->|"8 [C:6, Imp:2]"| src_commands_index_ts
+    src_jobs_pollingService_ts -->|"8 [PT:3, Imp:2, AA:2, C:1]"| src_mcp_protocol_ts
+    src_jobs_pollingService_ts -->|"8 [C:5, Imp:2, PT:1]"| src_utils_logger_ts
+    src_mcp_lifecycle_ts -->|"7 [AA:3, C:3, Imp:1]"| src_telemetry_telemetry_ts
+    src_jobs_jobManager_ts -->|"7 [AA:3, C:3, Imp:1]"| src_telemetry_telemetry_ts
+    src_extension_ts -->|"7 [Imp:3, C:2, AA:2]"| src_utils_agentSetup_ts
+    src_extension_ts -->|"7 [C:5, Imp:1, AA:1]"| src_telemetry_telemetry_ts
+    src_utils_logger_ts -->|"6 [Imp:2, C:2, AA:2]"| src_utils_config_ts
+    src_mcp_lifecycle_ts -->|"6 [C:3, Imp:2, PT:1]"| src_mcp_client_ts
+    src_jobs_jobManager_ts -->|"6 [C:3, Imp:2, AA:1]"| src_utils_config_ts
+    src_commands_index_ts -->|"6 [C:4, Imp:2]"| src_utils_logger_ts
+    src_extension_ts -->|"6 [C:3, Imp:2, AA:1]"| src_utils_cursorSetup_ts
+    src_mcp_lifecycle_ts -->|"5 [Imp:2, C:2, AA:1]"| src_utils_config_ts
+    src_mcp_lifecycle_ts -->|"5 [Imp:2, C:2, TR:1]"| src_python_runtimeInstaller_ts
+    src_commands_index_ts -->|"5 [C:3, Imp:2]"| src_mcp_lifecycle_ts
+    src_commands_index_ts -->|"5 [C:3, Imp:1, AA:1]"| src_telemetry_telemetry_ts
+    src_extension_ts -->|"5 [C:3, Imp:2]"| src_mcp_lifecycle_ts
+    src_extension_ts -->|"5 [Imp:2, C:2, AA:1]"| src_utils_config_ts
+    src_jobs_pollingService_ts -->|"5 [Imp:2, C:2, PT:1]"| src_mcp_client_ts
+    src_telemetry_index_ts -->|"4 [Ref:3, TR:1]"| src_telemetry_telemetry_ts
+    src_telemetry_index_ts -->|"4 [Ref:4]"| src_telemetry_config_ts
+    src_mcp_client_ts -->|"4 [Imp:2, C:1, AA:1]"| src_utils_config_ts
+    src_commands_index_ts -->|"4 [Imp:2, C:2]"| src_mcp_client_ts
+    src_commands_index_ts -->|"4 [Imp:2, C:2]"| src_utils_config_ts
+    src_commands_index_ts -->|"4 [C:3, AA:1]"| src_mcp_protocol_ts
+    src_chat_participant_ts -->|"4 [Imp:2, PT:1, C:1]"| src_mcp_client_ts
+    src_extension_ts -->|"4 [Imp:2, C:2]"| src_statusBar_mcpStatus_ts
+    src_extension_ts -->|"4 [Imp:2, C:2]"| src_statusBar_jobProgress_ts
+    src_telemetry_telemetry_ts -->|"3 [Imp:2, C:1]"| src_utils_cursorSetup_ts
+    src_mcp_client_ts -->|"3 [Imp:2, C:1]"| src_telemetry_config_ts
+    src_statusBar_mcpStatus_ts -->|"3 [Imp:2, PT:1]"| src_mcp_protocol_ts
+    src_mcp_serverProvider_ts -->|"3 [C:2, Imp:1]"| src_telemetry_telemetry_ts
+    src_commands_index_ts -->|"3 [Imp:2, C:1]"| src_mcp_serverProvider_ts
+    src_chat_participant_ts -->|"3 [Imp:2, PT:1]"| src_mcp_lifecycle_ts
+    src_chat_participant_ts -->|"3 [Imp:2, PT:1]"| src_utils_logger_ts
+    src_chat_participant_ts -->|"3 [Imp:2, PT:1]"| src_jobs_jobManager_ts
+    src_chat_participant_ts -->|"3 [Imp:1, AA:1, C:1]"| src_telemetry_telemetry_ts
+    src_chat_participant_ts -->|"3 [Imp:2, C:1]"| src_extension_ts
+    src_extension_ts -->|"3 [Imp:2, C:1]"| src_views_jobStatusProvider_ts
+    src_extension_ts -->|"3 [Imp:2, C:1]"| src_chat_participant_ts
+    src_extension_ts -->|"3 [Imp:2, C:1]"| src_mcp_serverProvider_ts
+    src_extension_ts -->|"3 [Imp:1, C:1, RT:1]"| src_tracking_workspaceEditTracker_ts
+    src_extension_ts -->|"3 [C:2, AA:1]"| src_mcp_protocol_ts
+    src_commands_index_ts -->|"2 [Imp:2]"| src_utils_context_ts
+    src_tracking_index_ts -->|"2 [TR:1, Ref:1]"| src_tracking_workspaceEditTracker_ts
+    src_mcp_client_ts -->|"1 [Imp:1]"| src_telemetry_index_ts
+    src_python_runtimeInstaller_ts -->|"1 [Imp:1]"| src_telemetry_index_ts
+    src_mcp_lifecycle_ts -->|"1 [Imp:1]"| src_telemetry_index_ts
+    src_jobs_jobManager_ts -->|"1 [Imp:1]"| src_telemetry_index_ts
+    src_mcp_serverProvider_ts -->|"1 [Imp:1]"| src_telemetry_index_ts
+    src_commands_index_ts -->|"1 [Imp:1]"| src_telemetry_index_ts
+    src_chat_participant_ts -->|"1 [Imp:1]"| src_telemetry_index_ts
+    src_chat_participant_ts -->|"1 [C:1]"| src_tracking_workspaceEditTracker_ts
+    src_tracking_workspaceEditTracker_ts -->|"1 [Imp:1]"| src_telemetry_index_ts
+    src_extension_ts -->|"1 [Imp:1]"| src_telemetry_index_ts
+    src_extension_ts -->|"1 [Imp:1]"| src_tracking_index_ts
+
+    style src_chat_participant_ts fill:#dcfce7,stroke:#22c55e,color:#166534
+    style src_commands_index_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_extension_ts fill:#dcfce7,stroke:#22c55e,color:#166534
+    style src_jobs_jobManager_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_jobs_pollingService_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_mcp_client_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_mcp_lifecycle_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_mcp_protocol_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_mcp_serverProvider_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_python_runtimeInstaller_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_statusBar_jobProgress_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_statusBar_mcpStatus_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_telemetry_config_ts fill:#dcfce7,stroke:#22c55e,color:#166534
+    style src_telemetry_index_ts fill:#dcfce7,stroke:#22c55e,color:#166534
+    style src_telemetry_telemetry_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_tracking_index_ts fill:#dcfce7,stroke:#22c55e,color:#166534
+    style src_tracking_workspaceEditTracker_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_utils_agentSetup_ts fill:#dcfce7,stroke:#22c55e,color:#166534
+    style src_utils_config_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_utils_context_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_utils_cursorSetup_ts fill:#dcfce7,stroke:#22c55e,color:#166534
+    style src_utils_logger_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_views_alertsTreeProvider_ts fill:#dcfce7,stroke:#22c55e,color:#166534
+    style src_views_historyTreeProvider_ts fill:#dcfce7,stroke:#22c55e,color:#166534
+    style src_views_jobStatusProvider_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style src_views_welcomeViewProvider_ts fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+
+    linkStyle 0 stroke:#2563eb,stroke-width:3px
+    linkStyle 1 stroke:#d97706,stroke-width:3px
+    linkStyle 2 stroke:#2563eb,stroke-width:3px
+    linkStyle 3 stroke:#d97706,stroke-width:3px
+    linkStyle 4 stroke:#2563eb,stroke-width:3px
+    linkStyle 5 stroke:#d97706,stroke-width:3px
+    linkStyle 6 stroke:#2563eb,stroke-width:3px
+    linkStyle 7 stroke:#2563eb,stroke-width:3px
+    linkStyle 8 stroke:#2563eb,stroke-width:3px
+    linkStyle 9 stroke:#2563eb,stroke-width:3px
+    linkStyle 10 stroke:#2563eb,stroke-width:3px
+    linkStyle 11 stroke:#2563eb,stroke-width:3px
+    linkStyle 12 stroke:#2563eb,stroke-width:3px
+    linkStyle 13 stroke:#d97706,stroke-width:3px
+    linkStyle 14 stroke:#6b7280,stroke-width:3px
+    linkStyle 15 stroke:#2563eb,stroke-width:3px
+    linkStyle 16 stroke:#2563eb,stroke-width:3px
+    linkStyle 17 stroke:#2563eb,stroke-width:3px
+    linkStyle 18 stroke:#2563eb,stroke-width:2px
+    linkStyle 19 stroke:#6b7280,stroke-width:2px
+    linkStyle 20 stroke:#2563eb,stroke-width:2px
+    linkStyle 21 stroke:#2563eb,stroke-width:2px
+    linkStyle 22 stroke:#2563eb,stroke-width:2px
+    linkStyle 23 stroke:#2563eb,stroke-width:2px
+    linkStyle 24 stroke:#2563eb,stroke-width:2px
+    linkStyle 25 stroke:#2563eb,stroke-width:2px
+    linkStyle 26 stroke:#0891b2,stroke-width:2px
+    linkStyle 27 stroke:#2563eb,stroke-width:2px
+    linkStyle 28 stroke:#d97706,stroke-width:2px
+    linkStyle 29 stroke:#d97706,stroke-width:2px
+    linkStyle 30 stroke:#6b7280,stroke-width:2px
+    linkStyle 31 stroke:#2563eb,stroke-width:2px
+    linkStyle 32 stroke:#6b7280,stroke-width:2px
+    linkStyle 33 stroke:#2563eb,stroke-width:2px
+    linkStyle 34 stroke:#2563eb,stroke-width:2px
+    linkStyle 35 stroke:#2563eb,stroke-width:2px
+    linkStyle 36 stroke:#2563eb,stroke-width:2px
+    linkStyle 37 stroke:#6b7280,stroke-width:2px
+    linkStyle 38 stroke:#6b7280,stroke-width:2px
+    linkStyle 39 stroke:#2563eb,stroke-width:2px
+    linkStyle 40 stroke:#2563eb,stroke-width:2px
+    linkStyle 41 stroke:#2563eb,stroke-width:2px
+    linkStyle 42 stroke:#6b7280,stroke-width:2px
+    linkStyle 43 stroke:#6b7280,stroke-width:2px
+    linkStyle 44 stroke:#94a3b8,stroke-width:1px
+    linkStyle 45 stroke:#94a3b8,stroke-width:1px
+    linkStyle 46 stroke:#6b7280,stroke-width:1px
+    linkStyle 47 stroke:#6b7280,stroke-width:1px
+    linkStyle 48 stroke:#6b7280,stroke-width:1px
+    linkStyle 49 stroke:#2563eb,stroke-width:1px
+    linkStyle 50 stroke:#6b7280,stroke-width:1px
+    linkStyle 51 stroke:#6b7280,stroke-width:1px
+    linkStyle 52 stroke:#6b7280,stroke-width:1px
+    linkStyle 53 stroke:#6b7280,stroke-width:1px
+    linkStyle 54 stroke:#6b7280,stroke-width:1px
+    linkStyle 55 stroke:#6b7280,stroke-width:1px
+    linkStyle 56 stroke:#2563eb,stroke-width:1px
+    linkStyle 57 stroke:#6b7280,stroke-width:1px
+    linkStyle 58 stroke:#6b7280,stroke-width:1px
+    linkStyle 59 stroke:#6b7280,stroke-width:1px
+    linkStyle 60 stroke:#6b7280,stroke-width:1px
+    linkStyle 61 stroke:#6b7280,stroke-width:1px
+    linkStyle 62 stroke:#6b7280,stroke-width:1px
+    linkStyle 63 stroke:#6b7280,stroke-width:1px
+    linkStyle 64 stroke:#6b7280,stroke-width:1px
+    linkStyle 65 stroke:#6b7280,stroke-width:1px
+    linkStyle 66 stroke:#6b7280,stroke-width:1px
+    linkStyle 67 stroke:#2563eb,stroke-width:1px
+    linkStyle 68 stroke:#6b7280,stroke-width:1px
+    linkStyle 69 stroke:#059669,stroke-width:1px
+    linkStyle 70 stroke:#6b7280,stroke-width:1px
+    linkStyle 71 stroke:#6b7280,stroke-width:1px
+    linkStyle 72 stroke:#6b7280,stroke-width:1px
+    linkStyle 73 stroke:#6b7280,stroke-width:1px
+    linkStyle 74 stroke:#6b7280,stroke-width:1px
+    linkStyle 75 stroke:#6b7280,stroke-width:1px
+    linkStyle 76 stroke:#6b7280,stroke-width:1px
+    linkStyle 77 stroke:#2563eb,stroke-width:1px
+    linkStyle 78 stroke:#6b7280,stroke-width:1px
+    linkStyle 79 stroke:#6b7280,stroke-width:1px
+    linkStyle 80 stroke:#6b7280,stroke-width:1px
