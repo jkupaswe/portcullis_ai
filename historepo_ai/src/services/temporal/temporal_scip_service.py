@@ -148,7 +148,8 @@ class TemporalSCIPService:
     # Configuration
     MAX_PARALLEL_INDEXERS = 4  # Concurrent SCIP indexers (= max worktrees)
     INDEX_TIMEOUT_SECONDS = 1800  # 30 min per full index
-    MAX_COMMITS_DEFAULT = 100  # Analyze more commits with full indexing
+    MAX_COMMITS_DEFAULT = 50  # Default number of commits to analyze
+    MAX_COMMIT_DEPTH = 50  # Hard limit on maximum commit depth
     BATCH_SIZE = 10  # Process commits in batches
     USE_WORKTREES = True  # Enable worktree-based parallel indexing
     
@@ -519,7 +520,10 @@ class TemporalSCIPService:
         """
         if max_commits is None:
             max_commits = self.MAX_COMMITS_DEFAULT
-            
+
+        # Enforce maximum commit depth limit
+        max_commits = min(max_commits, self.MAX_COMMIT_DEPTH)
+
         start_time = time.time()
         errors = []
         
