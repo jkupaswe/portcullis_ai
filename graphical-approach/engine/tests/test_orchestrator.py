@@ -70,7 +70,7 @@ class TestResolveRepo:
         orch = EngineOrchestrator(github_repo="owner/repo", branch="main")
         result = orch._resolve_repo()
         assert result == tmp_path
-        mock_clone.assert_called_once_with("owner/repo", branch="main")
+        mock_clone.assert_called_once_with("owner/repo", branch="main", github_token=None)
 
 
 # ---------------------------------------------------------------------------

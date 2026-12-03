@@ -53,6 +53,8 @@ class EngineOrchestrator:
         repo_path: Optional[Path] = None,
         github_repo: Optional[str] = None,
         branch: Optional[str] = None,
+        commit_sha: Optional[str] = None,
+        github_token: Optional[str] = None,
         memgraph_port: int = 7687,
         output_path: Path = Path("portcullis_report.md"),
         keep_container: bool = False,
@@ -61,6 +63,8 @@ class EngineOrchestrator:
         self.repo_path = repo_path
         self.github_repo = github_repo
         self.branch = branch
+        self.commit_sha = commit_sha
+        self.github_token = github_token
         self.memgraph_port = memgraph_port
         self.output_path = output_path.resolve()
         self.keep_container = keep_container
@@ -436,6 +440,19 @@ class EngineOrchestrator:
         if self._cloned_dir and self._cloned_dir.exists():
             shutil.rmtree(self._cloned_dir, ignore_errors=True)
 
+    def collect_output_files(self) -> list[Path]:
+        """Return a list of all output artifact files produced by the run."""
+        output_dir = self.output_path.parent
+        known_artifacts = [
+            self.output_path,  # portcullis_report.md
+            output_dir / "nodes.csv",
+            output_dir / "edges.csv",
+            output_dir / "ontology_report.json",
+            output_dir / "dashboard_payload.json",
+            output_dir / "portcullis_llm_report.md",
+        ]
+        return [f for f in known_artifacts if f.exists()]
+
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
@@ -512,10 +529,33 @@ class EngineOrchestrator:
             return self.repo_path.resolve()
 
         if self.github_repo:
-            dest = clone_repo(self.github_repo, branch=self.branch)
+            dest = clone_repo(
+                self.github_repo,
+                branch=self.branch,
+                github_token=self.github_token,
+            )
             self._cloned_dir = dest
+            # If a specific commit SHA was requested, check it out
+            if self.commit_sha:
+                self._checkout_commit(dest, self.commit_sha)
             return dest
 
         raise ValueError(
             "No repository specified. Pass --repo, --local, or run from inside a Git repo."
         )
+
+    @staticmethod
+    def _checkout_commit(repo: Path, sha: str) -> None:
+        """Checkout a specific commit SHA in the cloned repo."""
+        import subprocess
+        result = subprocess.run(
+            ["git", "checkout", sha],
+            cwd=str(repo),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if result.returncode != 0:
+            logger.warning(
+                "Could not checkout commit %s: %s", sha, result.stderr.strip()
+            )
