@@ -1,60 +1,60 @@
 # Portcullis
 
-**Governance and guardrails for AI-Assisted Development**
+**Governance, codebase knowledge graphs, and deterministic architectural guardrails for AI-Assisted Development**
 
-[![VS Code](https://img.shields.io/badge/VS%20Code-Marketplace-007ACC.svg)](https://marketplace.visualstudio.com/)
-[![Open VSX](https://img.shields.io/badge/Open%20VSX-Registry-purple.svg)](https://open-vsx.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![VS Code](https://img.shields.io/badge/VS%20Code-Marketplace-007ACC.svg)](https://marketplace.visualstudio.com/items?itemName=portcullis.portcullis-vscode)
+[![Open VSX](https://img.shields.io/badge/Open%20VSX-Registry-purple.svg)](https://open-vsx.org/extension/portcullis/portcullis-vscode)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
 
 ## The Challenge
 
-AI coding assistants are powerful, but they work from a snapshot of your code. They don't know what your team knows:
+AI coding assistants are powerful, but they work from a narrow snapshot of your code. They don't know what your team knows:
 
 - Which files are stable vs. frequently changing
 - What downstream code depends on a given function
-- Why certain patterns exist in your architecture
-- Which changes have caused problems before
+- Why certain patterns and boundaries exist in your architecture
+- Which changes have caused production issues before
 
-**The result:** AI-generated code that looks correct but creates production issues when it conflicts with patterns your team has already learned the hard way.
+**The result:** AI-generated code that looks correct locally but breaks architectural boundaries or conflicts with patterns your team learned the hard way.
 
 ---
 
 ## What Portcullis Provides
 
-Portcullis adds a layer of codebase governance to your AI workflow. When you're about to make changes, it provides:
+Portcullis combines an **MCP server & IDE extension** for real-time agent context with a **graph-based architectural governance engine** for deterministic rule enforcement:
 
-### Risk Assessment
-Evaluates proposed changes and flags potential concerns before code is written.
+### 1. Real-Time Agent Context (MCP Server & IDE Extension)
+- **Risk Assessment:** Evaluates proposed changes and flags historical and cross-file concerns before code is written.
+- **Impact Visibility:** Shows downstream dependencies and blast radius across files via Tree-sitter and SCIP.
+- **Contextual Guidance:** Surfaces commit history and architectural rationale directly to coding agents in VS Code, Cursor, Copilot, and Codex CLI ([`historepo_ai/`](historepo_ai/README.md), [`historepo-vscode/`](historepo-vscode/README.md), [`portcullis-codex/`](portcullis-codex/)).
 
-### Impact Visibility
-Shows what other parts of the codebase may be affected by a change.
-
-### Contextual Guidance
-Surfaces relevant background that helps your AI make better decisions.
+### 2. Deterministic Architectural Governance Engine (`portcullis-engine`)
+- **Codebase Knowledge Graph:** Parses Python & TypeScript/JS with **Tree-sitter + SCIP**, ingests typed edges into an ephemeral **Memgraph** container, and runs centrality, PageRank, community, cycle, and architectural-drift analysis ([`graphical-approach/engine/`](graphical-approach/engine/README.md)).
+- **Ontology Rule Enforcement & CI Mode:** Evaluates YAML-driven architectural rules (layer boundaries, deny rules, coupling thresholds, role constraints) with non-interactive CI support (`--auto-approve`).
+- **Claude-Powered Synthesis:** Optionally uses the **Anthropic API** (`ANTHROPIC_API_KEY`) to propose starter ontologies and synthesize human-readable governance reports, plus JSON payloads for [`portcullis_ui/`](portcullis_ui/).
 
 ---
 
 ## Getting Started
 
-Portcullis is available in both the VS Code and Cursor extension marketplaces.
-
+### IDE Extension (VS Code & Cursor)
 1. Open the Extensions panel (`Ctrl/Cmd + Shift + X`)
-2. Search for **"Portcullis"**
-3. Click **Install**
-4. Initial setup runs automatically when you open a project
+2. Search for **"Portcullis"** (or install directly from [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=portcullis.portcullis-vscode) / [Open VSX](https://open-vsx.org/extension/portcullis/portcullis-vscode))
+3. Click **Install** — initial indexing runs automatically when you open a project
 
----
+### Architectural Governance CLI (`portcullis-engine`)
+```bash
+cd graphical-approach/engine
+pip install -e ".[llm]"
 
-## The Developer Experience
+# Analyze a local repo and generate graph + ontology governance reports
+portcullis-engine --local /path/to/repo
 
-Portcullis integrates directly with your AI assistant. When you request changes:
-
-- You'll see a **risk indicator** (low / medium / high / critical) with rationale
-- For elevated risks, you'll get **alternative approaches** to consider
-- You can proceed with any change—Portcullis advises, it doesn't block
-- Overrides require rationale, creating **accountability without friction**
+# CI mode (non-interactive ontology approval & rule evaluation)
+portcullis-engine --local /path/to/repo --auto-approve
+```
 
 ---
 
@@ -63,26 +63,22 @@ Portcullis integrates directly with your AI assistant. When you request changes:
 | Scenario | How Portcullis Helps |
 |----------|----------------------|
 | **Onboarding** | Get up to speed on unfamiliar code without asking teammates |
-| **Refactoring** | Understand impact before making structural changes |
-| **Fast-moving projects** | Keep architectural consistency when shipping quickly |
-| **Code review** | Validate AI-generated changes before committing |
+| **Refactoring** | Understand cross-file blast radius before making structural changes |
+| **Fast-moving projects** | Enforce architectural boundaries deterministically as code scales |
+| **Code review & CI** | Catch layer violations, cycles, and risky AI-generated diffs automatically |
 
 ---
 
-## What to Expect
+## Documentation
 
-- **Advisory model** — You stay in control; Portcullis provides recommendations
-- **Local processing** — Analysis happens on your machine; your code stays private
-- **Quick setup** — Initial indexing takes a few minutes; subsequent sessions start instantly
-
----
+- **Analysis & Ontology Engine:** [`graphical-approach/engine/README.md`](graphical-approach/engine/README.md)
+- **System Architecture:** [`ARCHITECTURE.md`](ARCHITECTURE.md)
+- **Technical Whitepaper:** [`TECHNICAL_WHITEPAPER.md`](TECHNICAL_WHITEPAPER.md)
 
 ## Support
 
 Questions? Reach out at **help@portcullisai.com**
 
----
-
 ## License
 
-MIT License
+MIT License — see [`LICENSE`](LICENSE).
