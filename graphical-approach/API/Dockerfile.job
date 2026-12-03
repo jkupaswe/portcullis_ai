@@ -1,0 +1,41 @@
+# ── Portcullis Engine Job (Cloud Run Job) ─────────────────────────────────────
+# Runs the analysis engine.  Memgraph must be configured as a sidecar container
+# in the Cloud Run Job definition (Cloud Run does not support Docker-in-Docker).
+#
+# Required env vars (set as overrides by the API service when triggering):
+#   GITHUB_REPO, GITHUB_TOKEN, GCS_BUCKET
+#
+# Optional env vars:
+#   BRANCH, COMMIT_SHA, IS_PUBLIC, GCS_OUTPUT_PREFIX,
+#   MEMGRAPH_HOST (default: localhost), MEMGRAPH_PORT (default: 7687)
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# System dependencies required by the engine
+RUN apt-get update && apt-get install -y --no-install-recommends \
+  git \
+  curl \
+  && rm -rf /var/lib/apt/lists/*
+
+# Install Node.js (for SCIP indexers)
+RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+  && apt-get install -y --no-install-recommends nodejs \
+  && rm -rf /var/lib/apt/lists/*
+
+# Install SCIP indexers
+RUN npm install -g @sourcegraph/scip-python @anthropic-ai/scip-typescript 2>/dev/null || true
+
+# Install the portcullis_engine from the engine directory
+COPY ../engine /tmp/engine
+RUN pip install --no-cache-dir /tmp/engine && rm -rf /tmp/engine
+
+# Install job dependencies (GCS client)
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir google-cloud-storage && rm /tmp/requirements.txt
+
+# Copy the job runner
+COPY job/ job/
+
+CMD ["python", "-m", "job.runner"]

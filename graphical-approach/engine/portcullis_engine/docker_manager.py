@@ -26,10 +26,29 @@ CONTAINER_PREFIX = "portcullis-memgraph"
 
 
 class MemgraphManager:
-    """Manage a disposable Memgraph Docker container."""
+    """Manage a disposable Memgraph Docker container.
 
-    def __init__(self, bolt_port: int = 7687) -> None:
+    Parameters
+    ----------
+    bolt_port:
+        Host port for the Memgraph Bolt protocol.
+    sidecar_mode:
+        When *True*, skip Docker lifecycle management and wait for an
+        externally-managed Memgraph instance (e.g. a Cloud Run sidecar
+        container) to become ready on ``bolt_port``.
+    memgraph_host:
+        Hostname of the Memgraph instance.  Defaults to ``localhost``.
+    """
+
+    def __init__(
+        self,
+        bolt_port: int = 7687,
+        sidecar_mode: bool = False,
+        memgraph_host: str = "localhost",
+    ) -> None:
         self.bolt_port = bolt_port
+        self.sidecar_mode = sidecar_mode
+        self.memgraph_host = memgraph_host
         self.container_name = f"{CONTAINER_PREFIX}-{uuid.uuid4().hex[:8]}"
         self._started = False
         self._external = False
@@ -43,10 +62,23 @@ class MemgraphManager:
         # Fast path: reuse an already-running Memgraph
         if self._bolt_is_ready():
             logger.info(
-                "Memgraph already reachable on localhost:%d – reusing.",
+                "Memgraph already reachable on %s:%d – reusing.",
+                self.memgraph_host,
                 self.bolt_port,
             )
             self._external = True
+            return
+
+        if self.sidecar_mode:
+            # In sidecar mode we never start Docker ourselves — just wait.
+            logger.info(
+                "Sidecar mode: waiting for Memgraph on %s:%d …",
+                self.memgraph_host,
+                self.bolt_port,
+            )
+            self._wait_for_bolt(timeout)
+            self._external = True
+            logger.info("Memgraph sidecar is ready.")
             return
 
         if not shutil.which("docker"):
@@ -109,7 +141,7 @@ class MemgraphManager:
 
     @property
     def bolt_uri(self) -> str:
-        return f"bolt://localhost:{self.bolt_port}"
+        return f"bolt://{self.memgraph_host}:{self.bolt_port}"
 
     # ------------------------------------------------------------------
     # Internals
@@ -149,7 +181,9 @@ class MemgraphManager:
         tcp_ready = False
         while time.monotonic() < deadline:
             try:
-                with socket.create_connection(("127.0.0.1", self.bolt_port), timeout=2):
+                with socket.create_connection(
+                    (self.memgraph_host, self.bolt_port), timeout=2,
+                ):
                     tcp_ready = True
                     break
             except OSError:
