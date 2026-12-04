@@ -318,6 +318,7 @@ class TemporalSCIPService:
         self,
         indexing_plan: List[Dict[str, Any]],
         languages: Optional[List[str]],
+        progress_callback: Optional[Callable[[float, str], None]] = None,
         cancel_check: Optional[Callable[[], bool]] = None
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
@@ -326,6 +327,11 @@ class TemporalSCIPService:
         For each commit in the plan:
         - If incremental: index only changed files, merge with base
         - If full: index all files
+        
+        Args:
+            indexing_plan: Plan with base commits and changed files
+            languages: Languages to index
+            progress_callback: Optional callback for progress updates
         """
         print(f"[TemporalSCIP] Using worktree-based INCREMENTAL parallel indexing", file=sys.stderr)
         
@@ -340,6 +346,7 @@ class TemporalSCIPService:
                 indexing_plan=indexing_plan,
                 languages=languages,
                 extractor_factory=extractor_factory,
+                progress_callback=progress_callback,
                 cancel_check=cancel_check
             )
             
@@ -1195,11 +1202,17 @@ class TemporalSCIPService:
             overall_progress = 0.10 + (sub_progress * 0.90)
             report_progress(overall_progress, sub_message)
         
-        # Index uncached commits using worktrees
+        # Index uncached commits using worktrees with incremental optimization
         if self._use_worktrees:
-            indexed_data, index_errors = await self._index_with_worktrees(
-                uncached, languages, 
-                progress_callback=indexing_progress_callback,  # Pass progress callback
+            # Build incremental indexing plan (finds cached ancestors and changed files)
+            indexing_plan = await self._build_incremental_indexing_plan(
+                uncached, cached, languages
+            )
+            
+            # Use incremental indexer with the plan
+            indexed_data, index_errors = await self._index_with_worktrees_incremental(
+                indexing_plan, languages,
+                progress_callback=indexing_progress_callback,
                 cancel_check=cancel_check
             )
         else:

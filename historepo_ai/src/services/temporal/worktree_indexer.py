@@ -1153,6 +1153,7 @@ class WorktreeIndexer:
         indexing_plan: List[Dict[str, Any]],
         languages: Optional[List[str]] = None,
         extractor_factory: Optional[callable] = None,
+        progress_callback: Optional[Callable[[float, str], None]] = None,
         cancel_check: Optional[Callable[[], bool]] = None
     ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
@@ -1167,24 +1168,34 @@ class WorktreeIndexer:
                 - is_incremental: Whether to use incremental indexing
             languages: Languages to index (None = auto-detect)
             extractor_factory: Factory function to create extractors
+            progress_callback: Optional callback for progress updates
         
         Returns:
             Tuple of (indexed_data, errors)
             - indexed_data: Dict[commit_hash, merged_index_data]
             - errors: List of error messages
         """
-        print(f"[WorktreeIndexer] Starting INCREMENTAL parallel indexing of {len(indexing_plan)} commits", file=sys.stderr)
+        def report_progress(progress: float, message: str):
+            """Report progress to callback."""
+            print(f"[WorktreeIndexer] {message}", file=sys.stderr)
+            if progress_callback:
+                try:
+                    progress_callback(progress, message)
+                except Exception as e:
+                    print(f"[WorktreeIndexer] Progress callback error: {e}", file=sys.stderr)
+        
+        report_progress(0.0, f"Starting INCREMENTAL parallel indexing of {len(indexing_plan)} commits")
         
         # Count incremental vs full
         incremental_count = sum(1 for p in indexing_plan if p.get("is_incremental"))
         full_count = len(indexing_plan) - incremental_count
         
-        print(f"[WorktreeIndexer]   - Incremental: {incremental_count}", file=sys.stderr)
-        print(f"[WorktreeIndexer]   - Full index: {full_count}", file=sys.stderr)
+        report_progress(0.0, f"  - Incremental: {incremental_count}")
+        report_progress(0.0, f"  - Full index: {full_count}")
 
         if cancel_check and cancel_check():
             raise AnalysisCancelled("Temporal analysis cancelled")
-        
+     
         indexed_data: Dict[str, Dict[str, Any]] = {}
         errors: List[str] = []
         
@@ -1222,6 +1233,8 @@ class WorktreeIndexer:
         # Process all tasks concurrently
         total = len(tasks)
         
+        report_progress(0.1, f"Creating {total} indexing tasks...")
+        
         async_tasks = [
             asyncio.wait_for(
                 index_with_semaphore(task),
@@ -1230,13 +1243,18 @@ class WorktreeIndexer:
             for task in tasks
         ]
         
+        report_progress(0.2, f"Indexing {total} commits in parallel (max {self.max_workers} workers)...")
+        
         results = await asyncio.gather(*async_tasks, return_exceptions=True)
 
         for result in results:
             if isinstance(result, AnalysisCancelled):
                 raise result
         
+        report_progress(0.8, "Processing indexing results...")
+        
         # Process results
+        completed = 0
         for task, result in zip(tasks, results):
             commit_hash = task.commit_hash
             plan = plan_by_commit[commit_hash]
@@ -1279,10 +1297,16 @@ class WorktreeIndexer:
             else:
                 error_msg = f"Unknown result type for {commit_hash[:8]}: {type(result)}"
                 errors.append(error_msg)
+            
+            # Report progress for each processed result
+            completed += 1
+            if completed % 5 == 0 or completed == total:  # Report every 5 commits or at end
+                result_progress = 0.8 + (completed / total) * 0.2  # 80-100%
+                report_progress(result_progress, 
+                              f"Processed {completed}/{total} commits "
+                              f"({len(indexed_data)} successful, {len(errors)} errors)")
         
-        print(f"[WorktreeIndexer] Incremental indexing complete:", file=sys.stderr)
-        print(f"[WorktreeIndexer]   - Successful: {len(indexed_data)}/{total}", file=sys.stderr)
-        print(f"[WorktreeIndexer]   - Errors: {len(errors)}", file=sys.stderr)
+        report_progress(1.0, f"Incremental indexing complete: {len(indexed_data)}/{total} successful")
         
         return indexed_data, errors
     
@@ -1346,8 +1370,20 @@ class WorktreeIndexer:
                     )
                 
                 duration = time.time() - start_time
+                duration_ms = duration * 1000
+                indexing_type = "incremental" if is_incremental else "full"
                 
                 if index_data:
+                    doc_count = len(index_data.get('documents', []))
+                    # Track successful indexing telemetry
+                    telemetry.commit_indexed(
+                        indexing_type=indexing_type,
+                        duration_ms=duration_ms,
+                        files_indexed=doc_count,
+                        success=True,
+                        commit_hash_prefix=commit_hash[:8]
+                    )
+
                     return WorktreeIndexResult(
                         commit_hash=commit_hash,
                         order=task.order,
@@ -1357,6 +1393,15 @@ class WorktreeIndexer:
                         worktree_path=wt_path
                     )
                 else:
+                    # Track failed indexing (empty result)
+                    telemetry.commit_indexed(
+                        indexing_type=indexing_type,
+                        duration_ms=duration_ms,
+                        success=False,
+                        commit_hash_prefix=commit_hash[:8],
+                        error_type="empty_index"
+                    )
+
                     return WorktreeIndexResult(
                         commit_hash=commit_hash,
                         order=task.order,
